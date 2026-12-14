@@ -1,0 +1,262 @@
+//! Normal GATT startup profiles. UUIDs are discovered; ATT handles are not fixed.
+//!
+//! The right profile follows the user's successful normal v12 MTU experiment.
+//! The left command characteristic is corroborated by the pinned Switch2Native
+//! source; its raw-HCI hardware acceptance is still NOT_RUN. No proprietary
+//! pairing/key-exchange or controller firmware modification is performed here.
+
+use std::collections::BTreeMap;
+
+use jc2_core::Side;
+use serde::{Deserialize, Serialize};
+
+use crate::TransportError;
+
+pub const LEFT_PROFILE_ID: &str = "joycon2-left-gatt-v1";
+pub const RIGHT_PROFILE_ID: &str = "joycon2-right-gatt-v12";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResponseCharacteristic {
+    pub uuid: String,
+    pub prefix_bytes: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GattProfile {
+    pub id: String,
+    pub side: Side,
+    pub service_uuid: String,
+    pub input_uuid: String,
+    pub common_input_uuid: Option<String>,
+    pub control_uuid: String,
+    pub command_uuid: String,
+    pub command_prefix_bytes: usize,
+    pub responses: Vec<ResponseCharacteristic>,
+    pub report_rate_descriptor_uuid: String,
+    pub feature_flags: u8,
+    pub input_mode: u8,
+    /// Opaque vendor descriptor value, not a duration or a promise of report Hz.
+    pub report_rate_value: u16,
+    pub request_motion_configuration: bool,
+}
+
+impl GattProfile {
+    pub fn for_side(side: Side) -> Self {
+        let right = side == Side::Right;
+        let mut responses = vec![ResponseCharacteristic {
+            uuid: "c765a961-d9d8-4d36-a20a-5315b111836a".into(),
+            prefix_bytes: 0,
+        }];
+        if right {
+            responses.push(ResponseCharacteristic {
+                uuid: "640ca58e-0e88-410c-a7f3-426faf2b690b".into(),
+                prefix_bytes: 15,
+            });
+        }
+        Self {
+            id: if right {
+                RIGHT_PROFILE_ID
+            } else {
+                LEFT_PROFILE_ID
+            }
+            .into(),
+            side,
+            service_uuid: "ab7de9be-89fe-49ad-828f-118f09df7fd0".into(),
+            input_uuid: if right {
+                "d5a9e01e-2ffc-4cca-b20c-8b67142bf442"
+            } else {
+                "cc1bbbb5-7354-4d32-a716-a81cb241a32a"
+            }
+            .into(),
+            common_input_uuid: Some("ab7de9be-89fe-49ad-828f-118f09df7fd2".into()),
+            control_uuid: "00c5af5d-1964-4e30-8f51-1956f96bd282".into(),
+            command_uuid: if right {
+                "65a724b3-f1e7-4a61-8078-a342376b27ff"
+            } else {
+                "649d4ac9-8eb7-4e6c-af44-1ea54fe5f005"
+            }
+            .into(),
+            command_prefix_bytes: if right { 17 } else { 0 },
+            responses,
+            report_rate_descriptor_uuid: "679d5510-5a24-4dee-9557-95df80486ecb".into(),
+            feature_flags: 0x37,
+            input_mode: 0x09,
+            report_rate_value: 0x0085,
+            request_motion_configuration: true,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), TransportError> {
+        if self.id.is_empty()
+            || self.responses.is_empty()
+            || self.responses.len() > 4
+            || self.command_prefix_bytes > 32
+            || self.responses.iter().any(|r| r.prefix_bytes > 32)
+        {
+            return Err(TransportError::Configuration(
+                "invalid GATT profile limits".into(),
+            ));
+        }
+        for value in [
+            &self.service_uuid,
+            &self.input_uuid,
+            &self.control_uuid,
+            &self.command_uuid,
+            &self.report_rate_descriptor_uuid,
+        ]
+        .into_iter()
+        .chain(self.common_input_uuid.iter())
+        .chain(self.responses.iter().map(|r| &r.uuid))
+        {
+            uuid::Uuid::parse_str(value).map_err(|_| {
+                TransportError::Configuration(format!("invalid UUID in profile {}", self.id))
+            })?;
+        }
+        Ok(())
+    }
+
+    pub fn startup_commands(&self) -> Vec<ControllerCommand> {
+        vec![
+            ControllerCommand::new(0x0c, 0x02, &[self.feature_flags, 0, 0, 0]),
+            ControllerCommand::new(0x11, 0x01, &[]),
+            ControllerCommand::new(0x0c, 0x04, &[self.feature_flags, 0, 0, 0]),
+            ControllerCommand::new(0x03, 0x0a, &[self.input_mode, 0, 0, 0]),
+        ]
+    }
+
+    pub fn frame_command(&self, command: &ControllerCommand) -> Vec<u8> {
+        let mut wire = vec![0; self.command_prefix_bytes];
+        wire.extend_from_slice(&command.bytes);
+        wire
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfileRegistry {
+    profiles: BTreeMap<String, GattProfile>,
+}
+
+impl Default for ProfileRegistry {
+    fn default() -> Self {
+        let profiles = [Side::Left, Side::Right]
+            .into_iter()
+            .map(GattProfile::for_side)
+            .map(|profile| (profile.id.clone(), profile))
+            .collect();
+        Self { profiles }
+    }
+}
+
+impl ProfileRegistry {
+    pub fn register(&mut self, profile: GattProfile) -> Result<(), TransportError> {
+        profile.validate()?;
+        if self.profiles.contains_key(&profile.id) {
+            return Err(TransportError::Configuration(
+                "profile ID is already registered; use a new versioned ID".into(),
+            ));
+        }
+        self.profiles.insert(profile.id.clone(), profile);
+        Ok(())
+    }
+
+    pub fn resolve(&self, id: &str, side: Side) -> Result<&GattProfile, TransportError> {
+        let profile = self.profiles.get(id).ok_or_else(|| {
+            TransportError::Configuration(format!("unknown controller profile {id}"))
+        })?;
+        profile.validate()?;
+        if profile.side != side {
+            return Err(TransportError::Configuration(
+                "controller side and GATT profile disagree".into(),
+            ));
+        }
+        Ok(profile)
+    }
+
+    pub fn profiles(&self) -> impl Iterator<Item = &GattProfile> {
+        self.profiles.values()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ControllerCommand {
+    pub id: u8,
+    pub bytes: Vec<u8>,
+}
+
+impl ControllerCommand {
+    pub fn new(id: u8, subcommand: u8, payload: &[u8]) -> Self {
+        assert!(
+            payload.len() <= 255,
+            "controller command payload exceeds protocol length"
+        );
+        let mut bytes = vec![id, 0x91, 1, subcommand, 0, payload.len() as u8, 0, 0];
+        bytes.extend_from_slice(payload);
+        Self { id, bytes }
+    }
+}
+
+/// Both known response characteristics are accepted, but only for the serialized
+/// outstanding command. Subcommand correlation is not established by the source.
+pub(crate) fn response_payload(
+    value: &[u8],
+    prefix: usize,
+    expected_command: u8,
+) -> Option<Result<&[u8], TransportError>> {
+    let body = value.get(prefix..)?;
+    if body.len() < 8 || body[0] != expected_command {
+        return None;
+    }
+    if body[1] != 1 {
+        return Some(Err(TransportError::Bluetooth(format!(
+            "controller rejected command 0x{expected_command:02x} (status 0x{:02x})",
+            body[1]
+        ))));
+    }
+    Some(Ok(&body[8..]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normal_right_startup_reproduces_documented_wire_bytes() {
+        let profile = GattProfile::for_side(Side::Right);
+        let commands = profile.startup_commands();
+        assert_eq!(
+            commands[0].bytes,
+            [0x0c, 0x91, 1, 2, 0, 4, 0, 0, 0x37, 0, 0, 0]
+        );
+        assert_eq!(commands[1].bytes, [0x11, 0x91, 1, 1, 0, 0, 0, 0]);
+        assert_eq!(
+            commands[3].bytes,
+            [3, 0x91, 1, 0x0a, 0, 4, 0, 0, 9, 0, 0, 0]
+        );
+        let wire = profile.frame_command(&commands[0]);
+        assert_eq!(&wire[..17], &[0; 17]);
+        assert_eq!(&wire[17..], commands[0].bytes);
+        assert_eq!(profile.report_rate_value.to_le_bytes(), [0x85, 0]);
+        assert_eq!(GattProfile::for_side(Side::Left).command_prefix_bytes, 0);
+    }
+
+    #[test]
+    fn acknowledgements_cannot_match_unrelated_or_truncated_reports() {
+        assert!(response_payload(&[0x11, 1, 0, 3, 0, 0, 0, 0], 0, 0x0c).is_none());
+        assert!(response_payload(&[0x0c, 1], 0, 0x0c).is_none());
+        let mut second = vec![0; 15];
+        second.extend_from_slice(&[0x0c, 1, 0, 4, 0, 0, 0, 0, 0xaa]);
+        assert_eq!(
+            response_payload(&second, 15, 0x0c).unwrap().unwrap(),
+            [0xaa]
+        );
+        second[16] = 2;
+        assert!(response_payload(&second, 15, 0x0c).unwrap().is_err());
+    }
+
+    #[test]
+    fn unknown_profile_and_side_mismatch_fail_explicitly() {
+        let registry = ProfileRegistry::default();
+        assert!(registry.resolve("unknown", Side::Left).is_err());
+        assert!(registry.resolve(RIGHT_PROFILE_ID, Side::Left).is_err());
+    }
+}

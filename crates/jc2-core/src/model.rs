@@ -1,0 +1,128 @@
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeSet, fmt};
+
+macro_rules! identity {
+    ($name:ident) => {
+        #[derive(
+            Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+        )]
+        #[serde(transparent)]
+        pub struct $name(pub String);
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+        impl From<&str> for $name {
+            fn from(value: &str) -> Self {
+                Self(value.to_owned())
+            }
+        }
+    };
+}
+identity!(AdapterId);
+identity!(ControllerId);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportFormat {
+    RawGatt,
+    ReportIdPrefixed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawReport {
+    pub adapter_id: AdapterId,
+    pub controller_id: ControllerId,
+    pub side: Side,
+    pub format: ReportFormat,
+    /// Monotonic microseconds on the acquisition process clock, never wall time.
+    pub received_micros: u64,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Button {
+    A,
+    B,
+    X,
+    Y,
+    L,
+    R,
+    Zl,
+    Zr,
+    Plus,
+    Minus,
+    Home,
+    Capture,
+    Chat,
+    Sl,
+    Sr,
+    StickLeft,
+    StickRight,
+    DpadUp,
+    DpadDown,
+    DpadLeft,
+    DpadRight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpticalInput {
+    pub dx: i16,
+    pub dy: i16,
+    /// Uninterpreted observed surface byte; no universal threshold is assumed.
+    pub surface: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlInput {
+    pub controller_id: ControllerId,
+    pub side: Side,
+    pub received_micros: u64,
+    pub buttons: BTreeSet<Button>,
+    pub stick_raw: [u16; 2],
+    pub optical: Option<OpticalInput>,
+}
+
+/// USB keyboard usages include modifiers 0xe0..=0xe7. Mouse deltas are consumable,
+/// not persistent state; an output must apply each event exactly once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum OutputEvent {
+    Keyboard {
+        pressed: Vec<u8>,
+    },
+    Mouse {
+        buttons: u8,
+        dx: i32,
+        dy: i32,
+        wheel: i16,
+        horizontal_wheel: i16,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperatingMode {
+    #[default]
+    BothControllers,
+    LeftControllerOnly,
+    Paused,
+}
+
+impl OperatingMode {
+    pub fn includes(self, side: Side) -> bool {
+        match self {
+            Self::BothControllers => true,
+            Self::LeftControllerOnly => side == Side::Left,
+            Self::Paused => false,
+        }
+    }
+}

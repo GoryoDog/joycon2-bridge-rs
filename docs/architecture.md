@@ -1,0 +1,147 @@
+# Initial architecture
+
+The canonical contract is [`.ael/system.k`](../.ael/system.k), authored with
+Agentic Engineering Language 0.2.0. This document explains that contract. Changes
+to ownership, interfaces, invariants or scope start in AEL and are reviewed with
+their implementation and meaningful test bindings.
+
+## Process and component boundaries
+
+```mermaid
+flowchart TD
+    UI["Native Rust GUI"] -->|"authenticated local control"| Engine["Rust engine process"]
+    USB["Selected USB adapters"] --> Transport["jc2-transport: independent workers"]
+    Transport -->|"timestamped raw reports"| Engine
+    Engine --> Codec["jc2-codec: decoder per controller"]
+    Codec --> Core["jc2-core: source-aware mapping"]
+    Core --> Output["jc2-output: virtual HID session"]
+    Output --> VIIPER["VIIPER native sidecar"]
+    VIIPER -->|"loopback USB/IP"| Owned["Owned virtual controller and hub"]
+    Owned --> HID["Windows keyboard and mouse"]
+    Setup["Explicit elevated setup helper"] --> Owned
+```
+
+The GUI is not in the input data path. It makes bounded control requests from a
+background job, displays snapshots, and can exit without taking down acquisition.
+The engine holds the state-directory lock, starts one acquisition worker per
+configured controller, owns decoder and mapping state, and owns the output
+session. It requests worker cancellation, releases and neutralizes generated
+input, joins the workers, then retires its control endpoint. The VIIPER child is
+separately contained in a Windows job so
+the owned sidecar terminates if its engine process is lost.
+
+The normal engine never installs drivers. The user starts the setup helper
+explicitly. Its elevation, inventory, immutable package verification, ownership
+ledger and exact device plan are separate from ordinary report handling.
+
+## Crate contracts
+
+| Crate | Owns | Boundary |
+| --- | --- | --- |
+| `jc2-core` | IDs, configuration, canonical controls, operating modes and source-aware input mapping | Pure deterministic code; no USB, UI or Windows API dependencies |
+| `jc2-codec` | Raw framing, control extraction, packed motion, provenance, per-controller motion history | Decodes supplied bytes; never enumerates hardware or emits input |
+| `jc2-transport` | Device enumeration, normal HCI initialization, GATT profiles, scans, link lifecycle and mock adapters | Produces raw reports and link events; no application decoding dependency |
+| `jc2-output` | VIIPER session, USB/IP attachment, signed material validation, owned-hub planning and Windows executor | Emits canonical events and performs explicitly requested setup only |
+| `jc2-app` | Process lifecycle, local control, persistence, calibration policy, CLI and native GUI | Composes the other crates; GUI redraw performs no acquisition/output work |
+
+## Identities and expansion
+
+Adapters and controllers have separate stable logical IDs. Each adapter also has
+an exact discovery selector, and each controller has an explicit Bluetooth peer
+address and address kind. Enumeration position is never identity. Configuration
+uses collections, not two-element arrays; a test validates twelve logical
+adapter/controller pairs.
+
+The initial transport policy is **one controller per adapter**. The default
+configuration contains L/R and two adapters, but the worker registry, decoder
+registry, snapshots and source ownership all use IDs. Future support for several
+controllers on one radio changes the transport allocation policy; it does not
+require combining unrelated decoder states. Future non-Realtek adapters add
+initialization profiles with their own evidence rather than inheriting an
+unverified UB500 claim.
+
+## Raw HCI and changing report interpretations
+
+Windows acquisition uses an explicitly selected WinUSB-accessible adapter through
+`nusb`, `bt-hci-usb` and Trouble. Normal RTL8761BU initialization reads the matching
+vendor epatch variant and configuration; no controller firmware modification is
+part of this architecture. UUID discovery and versioned GATT profiles keep ATT
+handles separate from stable protocol identifiers. Link interval and negotiated
+MTU are observations, not promises of sensor/report frequency.
+
+Each decoder receives `RawReport` with logical adapter/controller IDs, side,
+explicit framing and a monotonic host timestamp. It keeps the raw bytes and
+unknown fields. Valid button releases survive a malformed motion section.
+Motion history commits only when the full motion section validates.
+
+The initial algorithm is
+`phase2-2026-12-15-density-accel-bit0-gyro-bit1`. Its correction, source revision,
+configuration response, intervals and unconfirmed meanings are described in
+[the codec contract](research/codec.md). The engine uses reported codec sample
+intervals for gyro displacement and does not replace them with GUI frame time.
+Explicit two-second rest calibration stores a fixed bias and provenance; there
+is no continuously adapting bias that can absorb slow intentional motion.
+
+To revise the interpretation, change the versioned codec/profile, add independent
+expected vectors, run the conformance and replay tests, and record the new
+evidence in AEL. Private captures remain local. Public CI uses synthetic and
+attributable public vectors.
+
+## Timing and input ownership
+
+Key and mouse-button state is aggregated across active sources. Releasing one
+source cannot release a key still owned by another. Relative movement is consumed
+once and accumulated with fractional remainders. Duplicate and older observations
+are rejected using retained watermarks, including after source retirement.
+
+The runtime checks queued report age before decoding/mapping it. A stalled sink
+cannot produce a delayed burst of old button presses or mouse motion. The default
+input timeout is 500 ms, independently of the GUI polling interval. Disconnect,
+reconnect, timeout, pause and shutdown explicitly retire appropriate state.
+An output failure latches the session terminally; it cannot continue silently
+with a retired sink. Cleanup records its actual success even when capture flush
+or configuration persistence fails.
+
+## Local control and persistence
+
+The engine publishes an ephemeral loopback endpoint and a fresh random token in
+its private application state directory. Requests and responses are bounded and
+timed. Windows directory ACLs and Unix permissions protect that endpoint.
+The UI sends mode, mapping, calibration, recording and stop commands; raw input
+does not travel through the GUI control connection.
+
+Configuration writes use a unique, exclusively created temporary file, a flushed
+complete serialization and atomic replacement. Dirty state is cleared only on
+successful persistence and is flushed during shutdown. Recording is opt-in and
+written locally. Replay uses an in-memory sink and never emits OS input.
+
+## Virtual HID and the filter boundary
+
+VIIPER is the existing native Go server, using its official Rust client and binary
+streams. Both server endpoints are loopback-only. Automatic attachment is
+disabled. Rust attaches the virtual devices through the exact interface of the
+recorded managed USB/IP controller rather than choosing the first enumerated
+controller.
+
+The build/release path extracts four hash-pinned upstream driver files without
+executing the installer. Runtime setup verifies those bundled files and their
+Windows trust/catalog relationships, then registers only owned device instances.
+Filter configuration is scoped to the owned virtual
+root hub. No USB class filter, physical root-hub filter, INF modification, test
+certificate or boot-policy change is part of provisioning. Foreign or ambiguous
+inventory and shared-driver version mismatches block the operation. Ownership
+evidence survives a removal that requires a restart.
+
+The scoped design reduces the set of devices this installer changes. It does not
+diagnose the historical G600 incident or establish physical coexistence. Those
+claims require the acceptance cases in [the register](ael/acceptance.md).
+
+## Native visual design
+
+The English `joycon2-native-liquid-design` skill adapts the requested Google
+Gemini frontend workflow to Rust/egui. Its implementation contract is
+[native-ui.md](design/native-ui.md): measured white/light-gray surfaces, restrained
+glass, real controls, one principal motion per control, exact spring parameters,
+keyboard access, and motion/transparency preferences. Review images are rendered
+by the actual native app using explicitly simulated display state. They are not
+claims that devices were connected during capture.

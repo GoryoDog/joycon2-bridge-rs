@@ -1,0 +1,18 @@
+Joy-Con 2 Bridge native transport
+
+The normal Realtek epatch container loader was informed by/adapted from:
+Google Bumble, bumble/drivers/rtk.py
+Copyright 2021-2023 Google LLC
+Licensed under the Apache License, Version 2.0.
+Source blob: 24bb78b3a911ebcd7d8474bef79ce605b029f035
+https://github.com/google/bumble/blob/main/bumble/drivers/rtk.py
+
+This Rust implementation adds bounded reads, strict range/project/ROM validation,
+explicit failures and per-adapter initialization. It does not include vendor
+firmware binaries. The normal transfer fragment boundary/index semantics are
+cross-checked against Linux drivers/bluetooth/btrtl.c.
+
+Joy-Con GATT constants and startup commands come from the user's normal v12
+experiment and the GPL-3.0-only Switch2Native source pinned in this repository's
+research provenance. Private captures, example device addresses, proprietary
+pairing keys and later firmware experiments are not incorporated.

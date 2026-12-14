@@ -1,0 +1,1271 @@
+use std::path::PathBuf;
+
+use eframe::egui::{
+    self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke,
+    StrokeKind, Ui, pos2, vec2,
+};
+use jc2_core::{Button, KeyBinding, MouseBinding, OperatingMode, Side};
+use jc2_transport::BluetoothAddressKind;
+
+use super::{
+    NativeApp, Page,
+    widgets::{self, ButtonSpec, SliderSpec, caption, heading},
+};
+use crate::ipc::EngineCommand;
+
+impl NativeApp {
+    pub(super) fn render(&mut self, context: &egui::Context) {
+        self.layout.controls.clear();
+        egui::CentralPanel::default()
+            .frame(
+                Frame::new()
+                    .fill(widgets::BACKGROUND)
+                    .inner_margin(Margin::same(32)),
+            )
+            .show(context, |ui| {
+                self.header(ui);
+                ui.add_space(24.0);
+                self.toolbar(ui);
+                ui.add_space(24.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("controller-workspace")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        if let Some((message, error)) = &self.message {
+                            let abbreviated: String = message.chars().take(220).collect();
+                            Frame::new()
+                                .fill(if *error {
+                                    Color32::from_rgb(255, 244, 241)
+                                } else {
+                                    Color32::from_rgb(242, 246, 252)
+                                })
+                                .corner_radius(12)
+                                .inner_margin(Margin::same(16))
+                                .show(ui, |ui| {
+                                    ui.label(RichText::new(abbreviated).color(if *error {
+                                        widgets::ERROR
+                                    } else {
+                                        widgets::TEXT
+                                    }));
+                                    if message.chars().count() > 220 {
+                                        egui::CollapsingHeader::new("Details")
+                                            .id_salt("message-details")
+                                            .show(ui, |ui| {
+                                                ui.label(message);
+                                            });
+                                    }
+                                });
+                            ui.add_space(16.0);
+                        }
+                        match self.page {
+                            Page::Workspace => self.workspace(ui),
+                            Page::Diagnostics => self.diagnostics(ui),
+                        }
+                    });
+            });
+        self.appearance(context);
+    }
+
+    fn header(&mut self, ui: &mut Ui) {
+        let effects = self.effects();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Joy-Con 2 Bridge").size(30.0).strong());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if widgets::button(
+                    ui,
+                    "appearance",
+                    ButtonSpec::secondary("Appearance", 112.0).quiet(),
+                    effects,
+                )
+                .1
+                {
+                    self.appearance_open = true;
+                }
+                if widgets::button(
+                    ui,
+                    "diagnostics",
+                    ButtonSpec::secondary("Diagnostics", 112.0).quiet(),
+                    effects,
+                )
+                .1
+                {
+                    self.page = Page::Diagnostics;
+                }
+                if widgets::button(
+                    ui,
+                    "workspace",
+                    ButtonSpec::secondary("Controllers", 112.0).quiet(),
+                    effects,
+                )
+                .1
+                {
+                    self.page = Page::Workspace;
+                }
+            });
+        });
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui) {
+        let running = self.running();
+        let complete = self.config.missing_setup().is_empty();
+        let effects = self.effects();
+        let label = if self.action_pending {
+            "Working…"
+        } else if running {
+            "Stop"
+        } else if self.mock_mode && !self.preview() {
+            "Start preview"
+        } else {
+            "Start"
+        };
+        let enabled = self.loaded
+            && self.status_known
+            && !self.action_pending
+            && (running || self.mock_mode || complete)
+            && self.scanning.is_empty();
+        ui.horizontal(|ui| {
+            let available = (ui.available_width() - 176.0).max(200.0);
+            ui.allocate_ui_with_layout(
+                vec2(available, 48.0),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    heading(
+                        ui,
+                        if running {
+                            "Bridge is running"
+                        } else if complete {
+                            "Ready to connect"
+                        } else {
+                            "Set up your controllers"
+                        },
+                    );
+                    if self.preview() {
+                        caption(ui, "Preview · simulated controllers · no device access");
+                    } else if self.snapshot.as_ref().is_some_and(|snapshot| snapshot.mock) {
+                        caption(ui, "Simulation is active. No desktop input is sent.");
+                    } else if running {
+                        caption(ui, "You can close this window. Your controls keep working.");
+                    } else {
+                        caption(
+                            ui,
+                            "Choose an adapter and controller for each side, then start.",
+                        );
+                    }
+                },
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (response, activated) = widgets::button(
+                    ui,
+                    "engine-action",
+                    ButtonSpec::primary(label).enabled(enabled),
+                    effects,
+                );
+                self.layout.primary = Some(response.rect);
+                self.layout.controls.push(response.rect);
+                if activated {
+                    self.start_or_stop(ui.ctx());
+                }
+            });
+        });
+    }
+
+    fn workspace(&mut self, ui: &mut Ui) {
+        heading(ui, "Operation mode");
+        ui.add_space(8.0);
+        let effects = self.effects();
+        let mut mode = self.config.mode;
+        let response =
+            widgets::mode_selector(ui, &mut mode, effects, self.loaded && !self.action_pending);
+        self.layout.modes = Some(response.rects);
+        self.layout.controls.extend(response.rects);
+        if response.changed {
+            self.change_mode(ui.ctx(), mode);
+        }
+        ui.add_space(8.0);
+        caption(
+            ui,
+            match mode {
+                OperatingMode::BothControllers => "Use both controllers for keyboard and mouse.",
+                OperatingMode::LeftControllerOnly => {
+                    "Use the left controller. The right stays connected."
+                }
+                OperatingMode::Paused => "Desktop output is paused. Connections stay open.",
+            },
+        );
+        ui.add_space(24.0);
+        self.controller_group(ui);
+        ui.add_space(24.0);
+        ui.add_enabled_ui(!self.action_pending, |ui| {
+            self.tuning(ui);
+            ui.add_space(24.0);
+            self.mapping_editor(ui);
+        });
+        ui.add_space(16.0);
+        let enabled = !self.action_pending && (self.mapping_dirty || self.setup_dirty);
+        if widgets::button(
+            ui,
+            "apply-mapping",
+            ButtonSpec::secondary("Apply changes", 152.0).enabled(enabled),
+            effects,
+        )
+        .1
+        {
+            self.apply_mapping(ui.ctx());
+        }
+        ui.add_space(24.0);
+    }
+
+    fn controller_group(&mut self, ui: &mut Ui) {
+        let effects = self.effects();
+        Frame::new()
+            .fill(widgets::SURFACE)
+            .corner_radius(20)
+            .inner_margin(Margin::same(24))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    heading(ui, "Controllers");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::button(
+                            ui,
+                            "connection-settings",
+                            ButtonSpec::secondary(
+                                if self.setup_open {
+                                    "Hide setup"
+                                } else {
+                                    "Connection setup"
+                                },
+                                156.0,
+                            )
+                            .compact()
+                            .quiet(),
+                            effects,
+                        )
+                        .1
+                        {
+                            self.setup_open = !self.setup_open;
+                        }
+                    });
+                });
+                ui.add_space(16.0);
+                let count = self.config.controllers.len();
+                for start in (0..count).step_by(2) {
+                    ui.columns(2, |columns| {
+                        for (column, index) in (start..(start + 2).min(count)).enumerate() {
+                            columns[column].push_id(index, |ui| self.controller_tile(ui, index));
+                        }
+                    });
+                    if start + 2 < count {
+                        ui.add_space(24.0);
+                    }
+                }
+                if self.setup_open {
+                    ui.add_space(24.0);
+                    self.output_setup(ui);
+                }
+            });
+    }
+
+    fn controller_tile(&mut self, ui: &mut Ui, index: usize) {
+        let controller = self.config.controllers[index].clone();
+        let adapter_index = self
+            .config
+            .adapters
+            .iter()
+            .position(|adapter| adapter.id == controller.adapter_id);
+        let view = self
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.controllers.get(&controller.id))
+            .cloned();
+        let state = view
+            .as_ref()
+            .map_or("Not connected", |view| match view.state.as_str() {
+                "streaming" => "Connected",
+                "connecting" | "initializing" | "discovering" | "opening" => "Connecting…",
+                "reconnecting" => "Reconnecting…",
+                "failed" => "Needs attention",
+                "stale" => "Waiting for input",
+                _ => "Not connected",
+            });
+        let effects = self.effects();
+        ui.horizontal(|ui| {
+            controller_icon(ui, controller.side);
+            ui.vertical(|ui| {
+                heading(
+                    ui,
+                    match controller.side {
+                        Side::Left => "Left Joy-Con 2",
+                        Side::Right => "Right Joy-Con 2",
+                    },
+                );
+                caption(ui, state);
+                if self.config.mode == OperatingMode::LeftControllerOnly
+                    && controller.side == Side::Right
+                {
+                    caption(ui, "Not used in this mode");
+                } else if let Some(view) = &view
+                    && !view.buttons.is_empty()
+                {
+                    caption(
+                        ui,
+                        view.buttons
+                            .iter()
+                            .map(|button| button_label(*button))
+                            .collect::<Vec<_>>()
+                            .join(" · "),
+                    );
+                }
+            });
+        });
+        ui.add_space(8.0);
+        if !self.setup_open {
+            let enabled = self.running()
+                && !self.mock_mode
+                && !self.action_pending
+                && view.as_ref().is_some_and(|view| view.state == "streaming");
+            if widgets::button(
+                ui,
+                ("calibrate", &controller.id.0),
+                ButtonSpec::secondary("Calibrate gyro", 144.0)
+                    .compact()
+                    .enabled(enabled),
+                effects,
+            )
+            .1
+            {
+                self.command(
+                    ui.ctx(),
+                    EngineCommand::CalibrateGyro {
+                        controller_id: controller.id.clone(),
+                    },
+                );
+            }
+            if let Some(view) = &view
+                && view.calibration != "not calibrated"
+                && view.calibration != "Preview only"
+            {
+                caption(ui, &view.calibration);
+            }
+            return;
+        }
+        let Some(adapter_index) = adapter_index else {
+            ui.label(RichText::new("Adapter configuration is missing.").color(widgets::ERROR));
+            return;
+        };
+        let editable = self.loaded
+            && self.status_known
+            && !self.running()
+            && !self.action_pending
+            && self.scanning.is_empty();
+        ui.add_enabled_ui(editable, |ui| {
+            caption(ui, "USB adapter");
+            let mut selected = self.config.adapters[adapter_index].device_id.clone();
+            let selected_label = self
+                .adapters
+                .iter()
+                .find(|adapter| Some(&adapter.id.0) == selected.as_ref())
+                .map(adapter_label)
+                .unwrap_or_else(|| {
+                    if selected.is_some() {
+                        "Saved adapter".into()
+                    } else {
+                        "Select an adapter".into()
+                    }
+                });
+            let response = egui::ComboBox::from_id_salt("usb-adapter")
+                .width(ui.available_width())
+                .selected_text(selected_label)
+                .show_ui(ui, |ui| {
+                    for adapter in &self.adapters {
+                        ui.selectable_value(
+                            &mut selected,
+                            Some(adapter.id.0.clone()),
+                            adapter_label(adapter),
+                        )
+                        .on_hover_text(&adapter.id.0);
+                    }
+                    if self.adapters.is_empty() {
+                        ui.label("No UB500 adapters found.");
+                    }
+                });
+            self.layout.controls.push(response.response.rect);
+            if selected != self.config.adapters[adapter_index].device_id {
+                self.config.adapters[adapter_index].device_id = selected;
+                self.setup_dirty = true;
+            }
+            ui.add_space(8.0);
+            caption(ui, "Bluetooth controller");
+            let mut address = self.config.controllers[index]
+                .bluetooth_address
+                .clone()
+                .unwrap_or_default();
+            let response = ui.add_sized(
+                [ui.available_width(), 40.0],
+                egui::TextEdit::singleline(&mut address)
+                    .hint_text("Select below, or enter an address"),
+            );
+            self.layout.controls.push(response.rect);
+            if response.changed() {
+                self.config.controllers[index].bluetooth_address =
+                    (!address.trim().is_empty()).then(|| address.trim().to_uppercase());
+                self.setup_dirty = true;
+            }
+            if let Some(peers) = self.peers.get(&controller.id)
+                && !peers.is_empty()
+            {
+                let mut chosen = None;
+                egui::ComboBox::from_id_salt("nearby-controller")
+                    .width(ui.available_width())
+                    .selected_text("Choose a discovered controller")
+                    .show_ui(ui, |ui| {
+                        for peer in peers {
+                            let label = format!(
+                                "{} · {}",
+                                peer.name.as_deref().unwrap_or("Unnamed device"),
+                                peer.peer.address
+                            );
+                            if ui.selectable_label(false, label).clicked() {
+                                chosen = Some(peer.peer.clone());
+                            }
+                        }
+                    });
+                if let Some(peer) = chosen {
+                    self.config.controllers[index].bluetooth_address = Some(peer.address);
+                    self.config.controllers[index].address_is_random =
+                        peer.kind == BluetoothAddressKind::Random;
+                    self.setup_dirty = true;
+                }
+            }
+        });
+        ui.add_space(8.0);
+        let searching = self.scanning.contains(&controller.id);
+        let device = self.config.adapters[adapter_index].device_id.clone();
+        let enabled = editable && device.is_some();
+        if widgets::button(
+            ui,
+            ("scan", &controller.id.0),
+            ButtonSpec::secondary(
+                if searching {
+                    "Looking for controllers…"
+                } else {
+                    "Find controller"
+                },
+                200.0,
+            )
+            .compact()
+            .enabled(enabled),
+            effects,
+        )
+        .1 && let Some(device) = device
+        {
+            self.scan_controller(
+                ui.ctx(),
+                controller.id.clone(),
+                device,
+                self.config.adapters[adapter_index]
+                    .firmware_directory
+                    .clone(),
+            );
+        }
+        egui::CollapsingHeader::new("Connection details")
+            .id_salt("details")
+            .show(ui, |ui| {
+                ui.add_enabled_ui(editable, |ui| {
+                    let response = ui.checkbox(
+                        &mut self.config.controllers[index].address_is_random,
+                        "Random Bluetooth address",
+                    );
+                    if response.changed() {
+                        self.setup_dirty = true;
+                    }
+                    caption(ui, "Vendor firmware folder");
+                    let mut path = self.config.adapters[adapter_index]
+                        .firmware_directory
+                        .as_ref()
+                        .map(|path| path.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let response = ui.add_sized(
+                        [ui.available_width(), 40.0],
+                        egui::TextEdit::singleline(&mut path)
+                            .hint_text("Folder containing rtl8761bu_fw.bin"),
+                    );
+                    if response.changed() {
+                        self.config.adapters[adapter_index].firmware_directory =
+                            (!path.trim().is_empty()).then(|| PathBuf::from(path.trim()));
+                        self.setup_dirty = true;
+                    }
+                    caption(
+                        ui,
+                        "A cold adapter needs the unmodified vendor firmware files.",
+                    );
+                });
+                if let Some(view) = &view
+                    && let Some(error) = &view.last_error
+                {
+                    ui.label(RichText::new(error).size(13.0).color(widgets::ERROR));
+                }
+            });
+    }
+
+    fn output_setup(&mut self, ui: &mut Ui) {
+        let effects = self.effects();
+        let idle = self.status_known
+            && !self.running()
+            && !self.action_pending
+            && self.scanning.is_empty();
+        ui.separator();
+        ui.add_space(16.0);
+        heading(ui, "Virtual keyboard & mouse");
+        caption(
+            ui,
+            if self.config.output.managed_controller_instance.is_some() {
+                "An owned virtual controller is recorded."
+            } else {
+                "Set up the Windows output devices before your first connection."
+            },
+        );
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if widgets::button(
+                ui,
+                "driver-setup",
+                ButtonSpec::secondary("Set up output devices", 196.0).enabled(idle),
+                effects,
+            )
+            .1
+            {
+                self.setup_driver(ui.ctx());
+            }
+            if widgets::button(
+                ui,
+                "reload-setup",
+                ButtonSpec::secondary("Reload setup", 140.0).enabled(idle),
+                effects,
+            )
+            .1
+            {
+                self.reload_config(ui.ctx());
+            }
+            if widgets::button(
+                ui,
+                "refresh-adapters",
+                ButtonSpec::secondary(
+                    if self.adapters_pending {
+                        "Refreshing…"
+                    } else {
+                        "Refresh adapters"
+                    },
+                    160.0,
+                )
+                .enabled(idle && !self.adapters_pending),
+                effects,
+            )
+            .1
+            {
+                self.refresh_adapters(ui.ctx());
+            }
+            if widgets::button(
+                ui,
+                "save-setup",
+                ButtonSpec::secondary("Save setup", 128.0).enabled(idle && self.setup_dirty),
+                effects,
+            )
+            .1
+            {
+                self.save_setup(ui.ctx());
+            }
+        });
+        caption(
+            ui,
+            "Output setup opens a separate Windows administrator prompt.",
+        );
+        egui::CollapsingHeader::new("Setup options")
+            .id_salt("output-options")
+            .show(ui, |ui| {
+                ui.add_enabled_ui(idle, |ui| {
+                    if widgets::switch_row(
+                        ui,
+                        "simulated-controllers",
+                        "Use simulated controllers",
+                        &mut self.mock_mode,
+                        effects,
+                    )
+                    .changed()
+                    {
+                        self.message = Some((
+                            if self.mock_mode {
+                                "Simulation uses generated input and sends no desktop actions."
+                            } else {
+                                "Native controllers selected."
+                            }
+                            .into(),
+                            false,
+                        ));
+                    }
+                    caption(ui, "Driver bundle folder");
+                    let mut bundle = self
+                        .config
+                        .output
+                        .driver_bundle_directory
+                        .as_ref()
+                        .map(|path| path.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 40.0],
+                            egui::TextEdit::singleline(&mut bundle)
+                                .hint_text("Use the bundled signed driver package"),
+                        )
+                        .changed()
+                    {
+                        self.config.output.driver_bundle_directory =
+                            (!bundle.trim().is_empty()).then(|| PathBuf::from(bundle.trim()));
+                        self.setup_dirty = true;
+                    }
+                    caption(ui, "VIIPER executable");
+                    let mut executable = self
+                        .config
+                        .output
+                        .viiper_executable
+                        .to_string_lossy()
+                        .into_owned();
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 40.0],
+                            egui::TextEdit::singleline(&mut executable),
+                        )
+                        .changed()
+                    {
+                        self.config.output.viiper_executable = PathBuf::from(executable);
+                        self.setup_dirty = true;
+                    }
+                });
+            });
+    }
+
+    fn tuning(&mut self, ui: &mut Ui) {
+        let effects = self.effects();
+        heading(ui, "Make it feel right");
+        ui.add_space(16.0);
+        ui.columns(2, |columns| {
+            columns[0].set_max_width(columns[0].available_width() - 16.0);
+            for (salt, label, value) in [
+                (
+                    "left-keys",
+                    "Left stick keyboard",
+                    &mut self.config.mapping.left_stick_wasd,
+                ),
+                (
+                    "stick-pointer",
+                    "Right stick pointer",
+                    &mut self.config.mapping.right_stick_mouse,
+                ),
+                (
+                    "gyro-pointer",
+                    "Gyro pointer",
+                    &mut self.config.mapping.gyro_mouse,
+                ),
+                (
+                    "optical-pointer",
+                    "Optical mouse",
+                    &mut self.config.mapping.optical_mouse,
+                ),
+            ] {
+                let response = widgets::switch_row(&mut columns[0], salt, label, value, effects);
+                self.layout.controls.push(response.rect);
+                if response.changed() {
+                    self.mapping_dirty = true;
+                }
+            }
+            let mut speed = self.config.mapping.stick_mouse_counts_per_second / 900.0;
+            let response = widgets::slider(
+                &mut columns[1],
+                "pointer-speed",
+                &mut speed,
+                SliderSpec {
+                    label: "Pointer speed",
+                    range: 0.25..=2.5,
+                    suffix: "×",
+                },
+                effects,
+            );
+            self.layout.slider = Some(response.track);
+            self.layout.controls.push(response.track);
+            if response.changed {
+                self.config.mapping.stick_mouse_counts_per_second = speed * 900.0;
+                self.mapping_dirty = true;
+            }
+            columns[1].add_space(8.0);
+            let mut deadzone = self.config.mapping.stick_deadzone * 100.0;
+            let response = widgets::slider(
+                &mut columns[1],
+                "deadzone",
+                &mut deadzone,
+                SliderSpec {
+                    label: "Stick dead zone",
+                    range: 0.0..=40.0,
+                    suffix: "%",
+                },
+                effects,
+            );
+            self.layout.controls.push(response.track);
+            if response.changed {
+                self.config.mapping.stick_deadzone = deadzone / 100.0;
+                self.mapping_dirty = true;
+            }
+            if self.config.mapping.gyro_mouse {
+                columns[1].add_space(8.0);
+                let mut sensitivity = self.config.mapping.gyro_counts_per_radian / 900.0;
+                if widgets::slider(
+                    &mut columns[1],
+                    "gyro-sensitivity",
+                    &mut sensitivity,
+                    SliderSpec {
+                        label: "Gyro sensitivity",
+                        range: 0.1..=3.0,
+                        suffix: "×",
+                    },
+                    effects,
+                )
+                .changed
+                {
+                    self.config.mapping.gyro_counts_per_radian = sensitivity * 900.0;
+                    self.mapping_dirty = true;
+                }
+                caption(
+                    &mut columns[1],
+                    "Calibrate the controller at rest before using gyro input.",
+                );
+            }
+            if self.config.mapping.optical_mouse {
+                columns[1].add_space(8.0);
+                if widgets::slider(
+                    &mut columns[1],
+                    "optical-gain",
+                    &mut self.config.mapping.optical_gain,
+                    SliderSpec {
+                        label: "Optical sensitivity",
+                        range: 0.1..=3.0,
+                        suffix: "×",
+                    },
+                    effects,
+                )
+                .changed
+                {
+                    self.mapping_dirty = true;
+                }
+            }
+        });
+    }
+
+    fn mapping_editor(&mut self, ui: &mut Ui) {
+        let effects = self.effects();
+        egui::CollapsingHeader::new(RichText::new("Button mappings").size(19.0).strong())
+            .id_salt("mapping-editor")
+            .show(ui, |ui| {
+                caption(
+                    ui,
+                    "Choose a controller button and the key or mouse click it sends.",
+                );
+                ui.add_space(16.0);
+                heading(ui, "Keyboard");
+                let mut remove = None;
+                for (index, binding) in self.config.mapping.keys.iter_mut().enumerate() {
+                    ui.push_id(("key", index), |ui| {
+                        ui.horizontal(|ui| {
+                            if side_picker(ui, &mut binding.side) {
+                                self.mapping_dirty = true;
+                            }
+                            if controller_button_picker(ui, binding.side, &mut binding.button) {
+                                self.mapping_dirty = true;
+                            }
+                            let before = binding.usage;
+                            egui::ComboBox::from_id_salt("key-usage")
+                                .width(160.0)
+                                .selected_text(key_label(binding.usage))
+                                .show_ui(ui, |ui| {
+                                    for (usage, label) in key_choices() {
+                                        ui.selectable_value(&mut binding.usage, usage, label);
+                                    }
+                                });
+                            if before != binding.usage {
+                                self.mapping_dirty = true;
+                            }
+                            if widgets::button(
+                                ui,
+                                "remove",
+                                ButtonSpec::secondary("Remove", 96.0).compact().quiet(),
+                                effects,
+                            )
+                            .1
+                            {
+                                remove = Some(index);
+                            }
+                        });
+                    });
+                }
+                if let Some(index) = remove {
+                    self.config.mapping.keys.remove(index);
+                    self.mapping_dirty = true;
+                }
+                ui.add_space(8.0);
+                if widgets::button(
+                    ui,
+                    "add-key",
+                    ButtonSpec::secondary("Add key binding", 160.0).compact(),
+                    effects,
+                )
+                .1
+                {
+                    self.config.mapping.keys.push(KeyBinding {
+                        side: Side::Left,
+                        button: Button::Capture,
+                        usage: 0x29,
+                    });
+                    self.mapping_dirty = true;
+                }
+                ui.add_space(24.0);
+                heading(ui, "Mouse buttons");
+                let mut remove = None;
+                for (index, binding) in self.config.mapping.mouse_buttons.iter_mut().enumerate() {
+                    ui.push_id(("mouse", index), |ui| {
+                        ui.horizontal(|ui| {
+                            if side_picker(ui, &mut binding.side) {
+                                self.mapping_dirty = true;
+                            }
+                            if controller_button_picker(ui, binding.side, &mut binding.button) {
+                                self.mapping_dirty = true;
+                            }
+                            let before = binding.mask;
+                            egui::ComboBox::from_id_salt("mouse-button")
+                                .width(160.0)
+                                .selected_text(mouse_label(binding.mask))
+                                .show_ui(ui, |ui| {
+                                    for (mask, label) in [
+                                        (1, "Left click"),
+                                        (2, "Right click"),
+                                        (4, "Middle click"),
+                                        (8, "Back"),
+                                        (16, "Forward"),
+                                    ] {
+                                        ui.selectable_value(&mut binding.mask, mask, label);
+                                    }
+                                });
+                            if before != binding.mask {
+                                self.mapping_dirty = true;
+                            }
+                            if widgets::button(
+                                ui,
+                                "remove",
+                                ButtonSpec::secondary("Remove", 96.0).compact().quiet(),
+                                effects,
+                            )
+                            .1
+                            {
+                                remove = Some(index);
+                            }
+                        });
+                    });
+                }
+                if let Some(index) = remove {
+                    self.config.mapping.mouse_buttons.remove(index);
+                    self.mapping_dirty = true;
+                }
+                ui.add_space(8.0);
+                if widgets::button(
+                    ui,
+                    "add-mouse",
+                    ButtonSpec::secondary("Add mouse binding", 184.0).compact(),
+                    effects,
+                )
+                .1
+                {
+                    self.config.mapping.mouse_buttons.push(MouseBinding {
+                        side: Side::Right,
+                        button: Button::A,
+                        mask: 1,
+                    });
+                    self.mapping_dirty = true;
+                }
+            });
+    }
+
+    fn diagnostics(&mut self, ui: &mut Ui) {
+        let effects = self.effects();
+        heading(ui, "Diagnostics");
+        caption(
+            ui,
+            "Connection details and local recording for troubleshooting.",
+        );
+        ui.add_space(24.0);
+        if let Some(snapshot) = self.snapshot.clone() {
+            ui.label(format!("Engine: {}", snapshot.phase));
+            ui.label(format!("Version: {}", snapshot.version));
+            ui.label(format!("Decoder: {}", snapshot.decoder_revision));
+            caption(
+                ui,
+                if snapshot.mock {
+                    "Simulation data is shown. No physical hardware result is implied."
+                } else if snapshot.hardware_verified {
+                    "Hardware acceptance recorded."
+                } else {
+                    "Physical hardware acceptance is still pending for this build."
+                },
+            );
+            ui.add_space(16.0);
+            egui::Grid::new("controller-diagnostics")
+                .num_columns(5)
+                .spacing(vec2(24.0, 12.0))
+                .show(ui, |ui| {
+                    for label in ["Controller", "State", "Reports", "Interval", "MTU"] {
+                        ui.label(RichText::new(label).strong());
+                    }
+                    ui.end_row();
+                    for (id, view) in &snapshot.controllers {
+                        ui.label(&id.0);
+                        ui.label(&view.state);
+                        ui.label(view.reports.to_string());
+                        ui.label(view.connection_interval_us.map_or_else(
+                            || "—".into(),
+                            |value| format!("{:.2} ms", value as f64 / 1000.0),
+                        ));
+                        ui.label(
+                            view.att_mtu
+                                .map_or_else(|| "—".into(), |value| value.to_string()),
+                        );
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(24.0);
+            let mut recording = snapshot.recording;
+            ui.add_enabled_ui(snapshot.running && !self.action_pending, |ui| {
+                if widgets::switch_row(
+                    ui,
+                    "record-input",
+                    "Record controller input locally",
+                    &mut recording,
+                    effects,
+                )
+                .changed()
+                {
+                    self.command(ui.ctx(), EngineCommand::SetRecording { enabled: recording });
+                }
+            });
+            caption(ui, "Captures stay in your local application data folder.");
+            ui.add_space(24.0);
+            heading(ui, "Messages");
+            for message in snapshot.messages.iter().rev().take(12) {
+                ui.label(message);
+            }
+        } else {
+            ui.label("The background engine is not connected.");
+            caption(ui, "Start from Controllers after completing setup.");
+        }
+        if let Some((message, error)) = &self.message {
+            ui.add_space(16.0);
+            ui.label(RichText::new(message).color(if *error {
+                widgets::ERROR
+            } else {
+                widgets::TEXT
+            }));
+        }
+        ui.add_space(24.0);
+        caption(ui, format!("Configuration: {}", self.config_path.display()));
+        caption(ui, format!("Local data: {}", self.state_dir.display()));
+        caption(
+            ui,
+            "The engine continues when this window closes. Use Stop to finish.",
+        );
+    }
+
+    fn appearance(&mut self, context: &egui::Context) {
+        if !self.appearance_open {
+            return;
+        }
+        let effects = self.effects();
+        let mut open = true;
+        let mut changed = false;
+        egui::Window::new("Appearance")
+            .open(&mut open)
+            .resizable(false)
+            .default_width(420.0)
+            .collapsible(false)
+            .show(context, |ui| {
+                caption(ui, "These preferences do not change controller behavior.");
+                ui.add_space(16.0);
+                let mut motion = self.preferences.reduced_motion(self.system_preferences);
+                if widgets::switch_row(ui, "reduce-motion", "Reduce motion", &mut motion, effects)
+                    .changed()
+                {
+                    self.preferences.motion_override = Some(motion);
+                    changed = true;
+                }
+                let mut transparency = self
+                    .preferences
+                    .reduced_transparency(self.system_preferences);
+                if widgets::switch_row(
+                    ui,
+                    "reduce-transparency",
+                    "Reduce transparency",
+                    &mut transparency,
+                    effects,
+                )
+                .changed()
+                {
+                    self.preferences.transparency_override = Some(transparency);
+                    changed = true;
+                }
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    ui.label("Interface size");
+                    let before = self.preferences.scale;
+                    egui::ComboBox::from_id_salt("interface-scale")
+                        .width(120.0)
+                        .selected_text(format!("{:.0}%", self.preferences.scale * 100.0))
+                        .show_ui(ui, |ui| {
+                            for value in [1.0, 1.25, 1.5, 1.75, 2.0] {
+                                ui.selectable_value(
+                                    &mut self.preferences.scale,
+                                    value,
+                                    format!("{:.0}%", value * 100.0),
+                                );
+                            }
+                        });
+                    if before != self.preferences.scale {
+                        changed = true;
+                        context.set_zoom_factor(self.preferences.scale);
+                    }
+                });
+                ui.add_space(24.0);
+                if widgets::button(
+                    ui,
+                    "system-defaults",
+                    ButtonSpec::secondary("Use system defaults", 192.0),
+                    effects,
+                )
+                .1
+                {
+                    self.preferences.motion_override = None;
+                    self.preferences.transparency_override = None;
+                    changed = true;
+                }
+                caption(
+                    ui,
+                    "Unset appearance overrides follow available Windows preferences.",
+                );
+            });
+        self.appearance_open = open;
+        if changed {
+            self.save_preferences(context);
+        }
+    }
+}
+
+fn controller_icon(ui: &mut Ui, side: Side) {
+    let (rect, _) = ui.allocate_exact_size(vec2(48.0, 64.0), Sense::hover());
+    let body = Rect::from_center_size(rect.center(), vec2(32.0, 60.0));
+    ui.painter().rect_filled(
+        body,
+        CornerRadius::same(12),
+        Color32::from_rgb(249, 249, 252),
+    );
+    ui.painter().rect_stroke(
+        body,
+        CornerRadius::same(12),
+        Stroke::new(1.0_f32, Color32::from_rgb(192, 196, 205)),
+        StrokeKind::Inside,
+    );
+    ui.painter().circle_filled(
+        pos2(
+            body.center().x,
+            body.top() + if side == Side::Left { 18.0 } else { 42.0 },
+        ),
+        6.0,
+        Color32::from_rgb(118, 124, 136),
+    );
+    let cross = pos2(
+        body.center().x,
+        body.top() + if side == Side::Left { 43.0 } else { 17.0 },
+    );
+    for offset in [
+        vec2(-5.0, 0.0),
+        vec2(5.0, 0.0),
+        vec2(0.0, -5.0),
+        vec2(0.0, 5.0),
+    ] {
+        ui.painter()
+            .circle_filled(cross + offset, 2.0, Color32::from_rgb(118, 124, 136));
+    }
+}
+
+fn adapter_label(adapter: &jc2_transport::AdapterInfo) -> String {
+    let port = adapter
+        .location
+        .rsplit(':')
+        .next()
+        .unwrap_or(&adapter.location)
+        .trim_matches(['[', ']'])
+        .replace(", ", ".");
+    format!(
+        "{} · port {}",
+        adapter.product.as_deref().unwrap_or("UB500"),
+        port
+    )
+}
+
+fn side_picker(ui: &mut Ui, side: &mut Side) -> bool {
+    let previous = *side;
+    egui::ComboBox::from_id_salt("binding-side")
+        .width(104.0)
+        .selected_text(if *side == Side::Left { "Left" } else { "Right" })
+        .show_ui(ui, |ui| {
+            ui.selectable_value(side, Side::Left, "Left");
+            ui.selectable_value(side, Side::Right, "Right");
+        });
+    previous != *side
+}
+
+fn side_buttons(side: Side) -> &'static [Button] {
+    if side == Side::Left {
+        &[
+            Button::L,
+            Button::Zl,
+            Button::Minus,
+            Button::Capture,
+            Button::Sl,
+            Button::Sr,
+            Button::StickLeft,
+            Button::DpadUp,
+            Button::DpadDown,
+            Button::DpadLeft,
+            Button::DpadRight,
+        ]
+    } else {
+        &[
+            Button::A,
+            Button::B,
+            Button::X,
+            Button::Y,
+            Button::R,
+            Button::Zr,
+            Button::Plus,
+            Button::Home,
+            Button::Chat,
+            Button::Sl,
+            Button::Sr,
+            Button::StickRight,
+        ]
+    }
+}
+
+fn controller_button_picker(ui: &mut Ui, side: Side, button: &mut Button) -> bool {
+    let previous = *button;
+    if !side_buttons(side).contains(button) {
+        *button = side_buttons(side)[0];
+    }
+    egui::ComboBox::from_id_salt("binding-button")
+        .width(152.0)
+        .selected_text(button_label(*button))
+        .show_ui(ui, |ui| {
+            for value in side_buttons(side) {
+                ui.selectable_value(button, *value, button_label(*value));
+            }
+        });
+    previous != *button
+}
+
+fn button_label(button: Button) -> &'static str {
+    match button {
+        Button::A => "A",
+        Button::B => "B",
+        Button::X => "X",
+        Button::Y => "Y",
+        Button::L => "L",
+        Button::R => "R",
+        Button::Zl => "ZL",
+        Button::Zr => "ZR",
+        Button::Plus => "+",
+        Button::Minus => "−",
+        Button::Home => "Home",
+        Button::Capture => "Capture",
+        Button::Chat => "Chat",
+        Button::Sl => "SL",
+        Button::Sr => "SR",
+        Button::StickLeft | Button::StickRight => "Stick click",
+        Button::DpadUp => "D-pad up",
+        Button::DpadDown => "D-pad down",
+        Button::DpadLeft => "D-pad left",
+        Button::DpadRight => "D-pad right",
+    }
+}
+
+fn key_choices() -> Vec<(u8, String)> {
+    let mut choices: Vec<_> = (0..26)
+        .map(|index| (4 + index, ((b'A' + index) as char).to_string()))
+        .collect();
+    choices.extend((0..10).map(|index| {
+        (
+            30 + index,
+            if index == 9 {
+                "0".into()
+            } else {
+                (index + 1).to_string()
+            },
+        )
+    }));
+    choices.extend(
+        [
+            (0x28, "Enter"),
+            (0x29, "Escape"),
+            (0x2a, "Backspace"),
+            (0x2b, "Tab"),
+            (0x2c, "Space"),
+            (0x4f, "Right arrow"),
+            (0x50, "Left arrow"),
+            (0x51, "Down arrow"),
+            (0x52, "Up arrow"),
+            (0xe0, "Left Control"),
+            (0xe1, "Left Shift"),
+            (0xe2, "Left Alt"),
+            (0xe3, "Left Windows"),
+            (0xe4, "Right Control"),
+            (0xe5, "Right Shift"),
+            (0xe6, "Right Alt"),
+        ]
+        .map(|(usage, label)| (usage, label.into())),
+    );
+    choices
+}
+
+fn key_label(usage: u8) -> String {
+    key_choices()
+        .into_iter()
+        .find(|(candidate, _)| *candidate == usage)
+        .map_or_else(|| format!("HID usage {usage:02X}"), |(_, label)| label)
+}
+fn mouse_label(mask: u8) -> &'static str {
+    match mask {
+        1 => "Left click",
+        2 => "Right click",
+        4 => "Middle click",
+        8 => "Back",
+        16 => "Forward",
+        _ => "Combined buttons",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editable_key_choices_have_independent_hid_usage_values() {
+        assert_eq!(key_label(4), "A");
+        assert_eq!(key_label(0x2c), "Space");
+        assert_eq!(key_label(0xe1), "Left Shift");
+        assert!(side_buttons(Side::Left).contains(&Button::Zl));
+        assert!(!side_buttons(Side::Left).contains(&Button::A));
+        assert_eq!(mouse_label(2), "Right click");
+    }
+}

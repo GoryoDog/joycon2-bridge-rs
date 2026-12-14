@@ -1,0 +1,38 @@
+[package]
+name = "jc2-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Native Joy-Con 2 desktop bridge"
+
+[[bin]]
+name = "joycon2-bridge"
+path = "src/main.rs"
+
+[features]
+default = ["gui"]
+gui = ["dep:eframe", "dep:image"]
+
+[dependencies]
+jc2-core = { path = "../jc2-core" }
+jc2-codec = { path = "../jc2-codec" }
+jc2-transport = { path = "../jc2-transport" }
+jc2-output = { path = "../jc2-output" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+clap = { version = "4", features = ["derive"] }
+directories = "6"
+fs2 = "0.4"
+rand = "0.9"
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "accesskit"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Console"] }
+
+[dev-dependencies]
+tempfile = "3"

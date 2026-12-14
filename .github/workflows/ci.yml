@@ -1,0 +1,204 @@
+name: Validate and package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  RELEASE_TAG: v0.1.0-rc.1
+
+jobs:
+  linux:
+    name: Linux contracts and mocks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Native GUI build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev libudev-dev
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: AEL 0.2.0 locked contract check
+        run: |
+          npm ci
+          AEL_BIN="$PWD/node_modules/.bin/ael" bash scripts/check-ael.sh
+      - name: Formatting
+        run: |
+          cargo fmt --all -- --check
+          cargo fmt --manifest-path release/extractor/Cargo.toml -- --check
+      - name: Clippy
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path release/extractor/Cargo.toml --all-targets --locked --target-dir dist/extractor-target -- -D warnings
+      - name: Unit and integration tests
+        run: |
+          cargo test --workspace --all-targets --locked
+          cargo test --manifest-path release/extractor/Cargo.toml --locked --target-dir dist/extractor-target
+          node --test scripts/package-release.test.mjs scripts/prepare-driver-bundle.test.mjs
+      - name: Deterministic command-line smoke
+        run: |
+          cargo build -p jc2-app --locked
+          node scripts/package-release-smoke.mjs --app target/debug/joycon2-bridge
+      - name: Extract and verify unchanged upstream driver bytes
+        run: node scripts/prepare-driver-bundle.mjs --cache dist/cache --output dist/driver-bundle
+
+  windows:
+    name: Windows native GUI and signed bundle
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Formatting
+        shell: bash
+        run: |
+          cargo fmt --all -- --check
+          cargo fmt --manifest-path release/extractor/Cargo.toml -- --check
+      - name: Clippy
+        shell: bash
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path release/extractor/Cargo.toml --all-targets --locked --target-dir dist/extractor-target -- -D warnings
+      - name: Unit and integration tests
+        shell: bash
+        run: |
+          cargo test --workspace --all-targets --locked
+          cargo test --manifest-path release/extractor/Cargo.toml --locked --target-dir dist/extractor-target
+          node --test scripts/package-release.test.mjs scripts/prepare-driver-bundle.test.mjs
+      - name: Build actual native GUI release executable
+        run: cargo build --release --locked -p jc2-app
+      - name: Deterministic command-line smoke
+        run: node scripts/package-release-smoke.mjs --app target/release/joycon2-bridge.exe
+      - name: Extract four unchanged signed driver files without installation
+        run: node scripts/prepare-driver-bundle.mjs --cache dist/cache --output dist/driver-bundle
+      - name: Verify upstream catalog and filter signatures without loading drivers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('usbip2_ude.cat', 'usbip2_filter.sys')) {
+            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path 'dist/driver-bundle' $name)
+            if ($signature.Status -ne 'Valid') { throw "Invalid upstream signature for ${name}: $($signature.Status)" }
+            Write-Output "$name : $($signature.Status) : $($signature.SignerCertificate.Subject)"
+          }
+      - name: Package explicit runtime allowlist
+        run: node scripts/package-release.mjs binary --app target/release/joycon2-bridge.exe --drivers dist/driver-bundle --cache dist/cache --output dist/windows-release --commit ${{ github.sha }} --validation CI_VERIFIED
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-runtime
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/windows-release/joycon2-bridge-v0.1.0-rc.1-windows-x64.zip
+            dist/windows-release/SHA256SUMS
+
+  sources:
+    name: Corresponding source archive
+    needs: [linux, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.2'
+          cache: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Package exact committed source and vendored dependencies
+        run: node scripts/package-release.mjs sources --cache dist/cache --output dist/source-release --commit "$GITHUB_SHA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: corresponding-source
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/source-release/joycon2-bridge-v0.1.0-rc.1-corresponding-source.tar.gz
+            dist/source-release/SHA256SUMS
+
+  release:
+    name: Publish explicit release commit as prerelease
+    needs: [linux, windows, sources]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-runtime
+          path: dist/artifacts/windows-runtime
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: corresponding-source
+          path: dist/artifacts/corresponding-source
+      - name: Verify outputs and exact source revision
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          (cd dist/artifacts/windows-runtime && sha256sum --check SHA256SUMS)
+          (cd dist/artifacts/corresponding-source && sha256sum --check SHA256SUMS)
+          mkdir -p dist/publish
+          cp "dist/artifacts/windows-runtime/joycon2-bridge-${RELEASE_TAG}-windows-x64.zip" dist/publish/
+          cp "dist/artifacts/corresponding-source/joycon2-bridge-${RELEASE_TAG}-corresponding-source.tar.gz" dist/publish/
+          node scripts/package-release.mjs checksums --output dist/publish
+      - name: Create a new prerelease without replacing existing tags or assets
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'The release tag already exists; refusing to replace it.' >&2
+            exit 1
+          fi
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'A release with this tag already exists; refusing to replace it.' >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease \
+            --title "Joy-Con 2 Bridge $RELEASE_TAG — hardware NOT_RUN" \
+            --notes-file "release/notes-${RELEASE_TAG}.md" \
+            "dist/publish/joycon2-bridge-${RELEASE_TAG}-windows-x64.zip" \
+            "dist/publish/joycon2-bridge-${RELEASE_TAG}-corresponding-source.tar.gz" \
+            dist/publish/SHA256SUMS
+      - name: Verify uploaded bytes before publication
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > dist/created-release.json
+          node scripts/package-release.mjs verify-receipt --metadata dist/created-release.json --output dist/publish --commit "$GITHUB_SHA"
+      - name: Publish the verified prerelease
+        run: |
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false --prerelease --latest=false
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object.sha')" = "$GITHUB_SHA"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,targetCommitish

@@ -1,0 +1,92 @@
+# Native controller acquisition
+
+This crate implements an actual USB HCI and BLE/GATT path. It is not a wrapper
+around Python or the Windows Bluetooth GATT service. Physical validation of this
+Rust path remains **NOT_RUN** until it is exercised with the target Windows PC,
+two UB500 adapters and the left/right controllers.
+
+## Ownership and startup
+
+`enumerate_adapters` lists the established UB500 USB ID `2357:0604`.
+`spawn_adapter` opens only the exact recorded USB instance identity. Windows must
+already expose that dedicated adapter through WinUSB. This crate does not install
+or replace drivers. Moving an adapter without a USB serial number to another
+port may require assigning its new identity in configuration.
+
+`AdapterBinding.device_id` holds this physical selector; `adapter_id` remains the
+application's logical identity in all controller events when a port is remapped.
+
+Each adapter runs on its own thread with a current-thread Tokio runtime and a
+separate Trouble host. A process ownership lease prevents duplicate opens. USB
+handles are reopened after connection failure. Shutdown schedules disconnect and
+allows a short drain before dropping handles. The event consumer must release a
+source's held input on `Disconnected`, `Failed` and `Stopped`.
+
+The host uses the physical adapter's public Bluetooth address. A bounded scan is
+available through `spawn_scan`; an idle adapter is required. Selecting a discovered
+address does not pair or authenticate the controller. This initial path uses the
+normal GATT initialization supported by the previous v12 experiment; it does not
+perform Nintendo proprietary pairing/key exchange. A controller requiring that
+state will produce an explicit connection/GATT failure.
+
+## Realtek initialization
+
+For a cold RTL8761BU, configure a directory containing unmodified vendor files:
+
+- `rtl8761bu_fw.bin` is required.
+- `rtl8761bu_config.bin` is optional for this established chip profile.
+
+The loader validates the known ROM/HCI identity, Realtek epatch container, project
+ID, variant and all ranges before issuing the normal firmware download commands.
+It never rewrites the supplied files. An already running controller is not forced
+back into ROM. Other Realtek families are deliberately rejected until a separate
+reviewed adapter profile is added. No firmware binary is bundled or downloaded by
+this crate.
+
+The upstream linux-firmware WHENCE identifies these binaries under Realtek's
+`LICENCE.rtlwifi_firmware.txt`. That license has copyright redistribution conditions
+and a limited patent clause. Firmware packaging is a separate release decision;
+the application's GPL license does not relicense vendor firmware.
+
+## GATT framing and timing
+
+The initial profile registry contains versioned left/right definitions. The right
+uses the established 17-byte zero prefix on its combined command characteristic.
+The left uses the generic command characteristic established in Switch2Native; a
+left combined-command UUID or prefix is not assumed.
+
+Both request an ordinary 7.5 ms connection interval by default and expose the
+actual negotiated interval in events. A per-thread bounded packet pool uses 521
+bytes so Trouble requests ATT MTU 517 **before** discovery/startup. Only packed
+left/right characteristics are emitted as `RawReport` with `RawGatt` framing.
+The common input characteristic is not mislabeled as a packed report.
+
+`received_micros` is the host timestamp when this process consumes the GATT
+notification, using one monotonic epoch shared by adapter threads. It is not a
+sensor sample time or a measured radio latency. No 200 Hz or dual-controller rate
+is promised. A full consumer queue ends acquisition explicitly instead of silently
+dropping button reports. Underlying radio loss and host-stack notification loss
+still require hardware characterization.
+
+## Source provenance
+
+- Trouble stable tag `trouble-host-v0.8.0`, commit
+  `42e3e04de00db3951b126741e1f3602bfdf5df47` (MIT OR Apache-2.0):
+  <https://github.com/embassy-rs/trouble/tree/trouble-host-v0.8.0>
+- `bt-hci` 0.10.1 and `bt-hci-usb` 0.2.0 (MIT OR Apache-2.0):
+  <https://github.com/embassy-rs/bt-hci>
+- Realtek container format reference, Google Bumble (Apache-2.0), source blob
+  `24bb78b3a911ebcd7d8474bef79ce605b029f035`:
+  <https://github.com/google/bumble/blob/main/bumble/drivers/rtk.py>
+- Normal transfer boundary/index behavior, Linux `btrtl.c` (GPL-2.0):
+  <https://github.com/torvalds/linux/blob/master/drivers/bluetooth/btrtl.c>
+- The user-supplied normal `12_Bumble_JoyCon2_7p5ms_MTU.py` baseline establishes the
+  right startup sequence. Private device addresses and captures are not included.
+- Public Switch2Native sources establish left generic-command UUID and the normal
+  motion-configuration command; the repository's research provenance pins that
+  GPL-3.0-only reference. No later firmware experiment is incorporated.
+
+Pure tests cover container validation, fragment boundaries, address/UUID byte
+order, command framing, ACK matching, ownership and deterministic reconnect/stop.
+They establish software behavior only. Windows build results and hardware
+acceptance are tracked separately in the repository's release evidence.

@@ -1,0 +1,13 @@
+{
+  "capture_path": "ViewportCommand::Screenshot -> Event::Screenshot",
+  "hardware_accessed": false,
+  "interaction": "egui pointer input for mode/pressed/slider states",
+  "logical_height": 780.0,
+  "logical_width": 1120.0,
+  "pixel_height": 1170,
+  "pixel_width": 1680,
+  "pixels_per_point": 1.5,
+  "renderer": "eframe 0.33 / egui_glow",
+  "simulated_preview": true,
+  "state": "connected"
+}

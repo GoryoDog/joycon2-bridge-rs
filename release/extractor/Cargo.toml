@@ -1,0 +1,15 @@
+[package]
+name = "jc2-driver-extractor"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "GPL-3.0-only"
+description = "Development-only extraction of four hash-pinned usbip-win2 driver files"
+
+# Keep build tooling out of the application's runtime workspace and dependency graph.
+[workspace]
+
+[dependencies]
+innospect = "=0.3.0"
+sha2 = "=0.11.3"

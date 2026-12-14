@@ -1,0 +1,88 @@
+# Release contents and verification
+
+This is a Windows x64 prerelease. Hardware acceptance is **NOT_RUN**. Automated
+tests and a successful native Windows build do not establish radio timing,
+controller interoperability, successful driver loading, or coexistence with a
+physical mouse. Read `RELEASE_NOTES.md` and the main README before setup.
+
+## Portable layout
+
+Keep the archive's directory structure intact:
+
+| Path | Purpose |
+| --- | --- |
+| `joycon2-bridge.exe` | Rust desktop application and command-line tools |
+| `viiper.exe` | Pinned native VIIPER 0.10.0 sidecar |
+| `drivers/usbip-win2/usbip2_ude.inf` | Unchanged upstream virtual-controller package |
+| `drivers/usbip-win2/usbip2_ude.sys` | Unchanged virtual-controller driver |
+| `drivers/usbip-win2/usbip2_ude.cat` | Upstream signature catalog |
+| `drivers/usbip-win2/usbip2_filter.sys` | Unchanged signed filter binary |
+| `release-manifest.json` | Source revision, per-file hashes, pinned components and evidence status |
+| `licenses/` | Original upstream license texts |
+| `docs/` | Allowlisted setup, architecture, validation, design and research text |
+| `docs/design/screenshots/` | Seven native preview images with matching metadata; simulated display state |
+| `.ael/system.k` | Readable architecture contract referenced by the documentation |
+
+The stock usbip installer and its root-hub filter INF are absent. Driver setup is
+an explicit application operation scoped to the recorded managed virtual hub.
+Provisioning may be unsupported on a particular Windows configuration; the
+application must stop with a diagnostic in that case. The archive itself does
+not install a driver or modify the machine.
+
+Use `SHA256SUMS` from the release to verify both downloadable archives. The
+embedded manifest covers every runtime file except the manifest itself. It
+records upstream signed-file hashes without rewriting the INF, catalog or
+binaries. Windows CI checks the catalog and embedded filter signature without
+loading either driver. Runtime setup also checks Windows trust and catalog
+association before provisioning. These checks are distinct from hardware
+acceptance.
+
+## Build and package
+
+Development requires Rust 1.100.1 and Node 24. The application has no Python
+runtime dependency. Node, Cargo, the Inno parser and AEL are development tools.
+
+The standalone extractor uses `innospect =0.3.0` from the committed Cargo lock.
+It accepts only the exact SHA-256-pinned public usbip installer, reads it as an
+archive, selects four exact `{tmp}` entries and never executes setup code. A
+second hash check in the JavaScript orchestration verifies all extracted files.
+
+```sh
+node --test scripts/package-release.test.mjs scripts/prepare-driver-bundle.test.mjs
+node scripts/prepare-driver-bundle.mjs --cache dist/cache --output dist/driver-bundle
+cargo build --release --locked -p jc2-app
+node scripts/package-release-smoke.mjs --app target/release/joycon2-bridge.exe
+node scripts/package-release.mjs binary --app target/release/joycon2-bridge.exe --drivers dist/driver-bundle --commit FULL_COMMIT_SHA --output dist/windows-release
+```
+
+The binary packaging command is intended for a Windows build. It refuses a
+non-PE application, missing notices, a dirty tracked worktree, a source revision
+other than HEAD, changed driver bytes, extra driver files, and unsafe archive
+names. The ZIP uses the commit timestamp, sorted entries and deterministic
+compression; this does not claim that independently compiled Rust or upstream
+executables are bit-for-bit reproducible.
+
+On Linux, the `sources` command packages only explicitly allowed committed
+project files and vendors the Rust runtime/build dependencies plus VIIPER's Go
+modules. It includes pinned upstream source and license texts. Use Go 1.27.2 for
+the source packaging step. All source URLs, release bytes and four driver hashes
+are recorded in `upstream-assets.json`; cached assets with a mismatch are rejected
+without replacement. The corresponding-source archive contains its own build
+instructions and source manifest.
+
+## CI and publication
+
+Every main-branch push and pull request runs Linux/Windows formatting, Clippy,
+tests, packaging contract tests and deterministic mock smoke. Windows builds the
+actual eframe GUI executable and creates a reviewable artifact. Linux also checks
+the locked AEL 0.2.0 contract. Neither job pairs a controller or installs a driver.
+
+Only a successful push to `main` whose head commit message contains `[release]`
+can reach the source and publication jobs. Publication uses that exact
+`GITHUB_SHA`, creates a draft prerelease, and uploads the runtime ZIP,
+corresponding source archive and checksums. It checks the draft target and the
+server-reported SHA-256/size of every upload before publishing. It refuses an
+existing tag or release and does not overwrite assets. A failed upload or
+receipt check leaves a draft for review; it does not publish a partial release.
+A rerun after publication stops at the existing-tag guard. Ordinary pushes and
+manual workflow runs do not publish releases.

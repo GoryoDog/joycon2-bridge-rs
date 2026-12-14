@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { inflateRawSync } from 'node:zlib';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { crc32, makeZip, readManifest, repoRoot, safeArchiveName } from './package-release-lib.mjs';
+import { RUNTIME_DOCUMENTS, RUNTIME_REVIEW_ASSETS, sourceAllowed, validateReleaseReceipt } from './package-release.mjs';
+import { assertDemo } from './package-release-smoke.mjs';
+
+test('ZIP uses the standard CRC-32 vector and deterministic sorted entries', () => {
+  assert.equal(crc32(Buffer.from('123456789')), 0xcbf43926);
+  const a = { name: 'LICENSE', data: Buffer.from('license text\n') };
+  const b = { name: 'drivers/usbip-win2/usbip2_ude.inf', data: Buffer.from('unchanged driver bytes') };
+  const zip = makeZip([b, a], 1_797_300_000);
+  assert.deepEqual(zip, makeZip([a, b], 1_797_300_000));
+  assert.equal(zip.readUInt32LE(0), 0x04034b50);
+  assert.equal(zip.readUInt16LE(8), 8);
+  const compressedSize = zip.readUInt32LE(18), nameLength = zip.readUInt16LE(26);
+  assert.equal(zip.subarray(30, 30 + nameLength).toString(), 'drivers/usbip-win2/usbip2_ude.inf');
+  assert.deepEqual(inflateRawSync(zip.subarray(30 + nameLength, 30 + nameLength + compressedSize)), b.data);
+  assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50);
+  assert.equal(zip.readUInt16LE(zip.length - 12), 2);
+});
+
+test('ZIP refuses traversal, alternate Windows paths and case-colliding entries', () => {
+  for (const name of ['../secret', 'a/../secret', '/absolute', 'a\\b', 'C:/file', 'a//b', 'a\0b']) {
+    assert.throws(() => safeArchiveName(name), /Unsafe/);
+  }
+  assert.throws(() => makeZip([{ name: 'README.md', data: '' }, { name: 'readme.md', data: '' }], 1_797_300_000), /Duplicate/);
+});
+
+test('corresponding-source allowlist excludes local data and generated outputs', () => {
+  for (const name of ['Cargo.lock', '.ael/system.k', 'crates/jc2-codec/fixtures/public-native-vectors.json', 'release/extractor/src/main.rs']) assert(sourceAllowed(name), name);
+  for (const name of ['private/capture.json', 'research-inputs/capture.json', 'crates/jc2-codec/session.pcapng', 'release/extractor/target/a.exe', 'docs/.env', 'dist/app.exe', 'unreviewed.txt']) assert(!sourceAllowed(name), name);
+});
+
+test('offline GUI review links include matching simulated-preview images and metadata', async () => {
+  const document = 'docs/design/verification.md';
+  assert(RUNTIME_DOCUMENTS.includes(document));
+  const text = await readFile(path.join(repoRoot, document), 'utf8');
+  const links = [...text.matchAll(/\]\((screenshots\/[^)]+\.png)\)/g)].map((match) => match[1]);
+  assert.equal(links.length, 7);
+  assert.equal(RUNTIME_REVIEW_ASSETS.length, 14);
+  for (const link of links) {
+    const image = path.posix.join(path.posix.dirname(document), link);
+    const metadata = image.replace(/\.png$/, '.json');
+    assert(RUNTIME_REVIEW_ASSETS.includes(image), image);
+    assert(RUNTIME_REVIEW_ASSETS.includes(metadata), metadata);
+    const png = await readFile(path.join(repoRoot, image));
+    const information = JSON.parse(await readFile(path.join(repoRoot, metadata), 'utf8'));
+    assert.deepEqual(png.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    assert.equal(png.subarray(12, 16).toString('ascii'), 'IHDR');
+    assert.equal(png.readUInt32BE(16), information.pixel_width);
+    assert.equal(png.readUInt32BE(20), information.pixel_height);
+    assert.equal(information.simulated_preview, true);
+    assert.equal(information.hardware_accessed, false);
+  }
+});
+
+test('packaged driver hashes agree with the runtime verification contract', async () => {
+  const manifest = await readManifest();
+  const runtime = await readFile(path.join(repoRoot, 'crates/jc2-output/src/installer.rs'), 'utf8');
+  const extractor = await readFile(path.join(repoRoot, 'release/extractor/src/main.rs'), 'utf8');
+  assert.deepEqual(Object.keys(manifest.usbip_win2.files).sort(), ['usbip2_filter.sys', 'usbip2_ude.cat', 'usbip2_ude.inf', 'usbip2_ude.sys']);
+  for (const [name, hash] of Object.entries(manifest.usbip_win2.files)) {
+    assert(runtime.includes(`"${name}"`), name);
+    assert(runtime.includes(hash), `${name} hash`);
+  }
+  assert(extractor.includes(manifest.usbip_win2.asset.sha256));
+});
+
+function neutralDemo() {
+  return {
+    snapshot: { running: false, mock: true, hardware_verified: false, neutralized: true, held_keys: 0, phase: 'stopped', controllers: { 'joycon-left': { reports: 30 }, 'joycon-right': { reports: 30 } } },
+    events: [{ type: 'keyboard', pressed: [225] }, { type: 'mouse', buttons: 1, dx: 4, dy: -2 }, { type: 'keyboard', pressed: [] }, { type: 'mouse', buttons: 0, dx: 0, dy: 0 }],
+  };
+}
+
+test('smoke acceptance rejects lost controller reports and held output', () => {
+  assert.doesNotThrow(() => assertDemo(neutralDemo()));
+  const missing = neutralDemo(); missing.snapshot.controllers['joycon-right'].reports = 29;
+  assert.throws(() => assertDemo(missing));
+  const held = neutralDemo(); held.events.at(-1).buttons = 1;
+  assert.throws(() => assertDemo(held));
+  const inflated = neutralDemo(); inflated.snapshot.hardware_verified = true;
+  assert.throws(() => assertDemo(inflated));
+});
+
+test('publication requires an exact draft target and complete hash-matching uploads', () => {
+  const commit = 'a'.repeat(40), hash = 'b'.repeat(64);
+  const expected = { tag: 'v0.1.0-rc.1', commit, assets: { 'source.tar.gz': { size: 123, sha256: hash } } };
+  const receipt = { tag_name: expected.tag, target_commitish: commit, draft: true, prerelease: true, assets: [{ name: 'source.tar.gz', state: 'uploaded', size: 123, digest: `sha256:${hash}` }] };
+  assert.doesNotThrow(() => validateReleaseReceipt(receipt, expected));
+  for (const changed of [
+    { ...receipt, target_commitish: 'main' },
+    { ...receipt, draft: false },
+    { ...receipt, assets: [] },
+    { ...receipt, assets: [{ ...receipt.assets[0], digest: `sha256:${'c'.repeat(64)}` }] },
+  ]) assert.throws(() => validateReleaseReceipt(changed, expected));
+});

@@ -1,0 +1,441 @@
+{
+  "entities": {
+    "constraint.authenticated_local_ui_control": {
+      "verifier_symbols": {
+        "crates::jc2-app::src::ipc::tests::authenticated_status_survives_client_disconnect_and_rejects_wrong_token": {
+          "file": "crates/jc2-app/src/ipc.rs",
+          "signature_hash": "7396d684bd36fdb5cf3288e462b5a2914af9dd4471da8deb9f137ca1631289c1",
+          "body_hash": "bab89db3d4d4b7aee34a3e0259bbf31df4fea30f7556099a4f0bd9f8fd366b97"
+        },
+        "crates::jc2-app::src::windows_privacy::tests::private_state_directory_reopens_and_nested_capture_inherits_private_access": {
+          "file": "crates/jc2-app/src/windows_privacy.rs",
+          "signature_hash": "cd149d67e6ec9643cac6301c349d1ffa355cf627d379441cc23f8ee273278a40",
+          "body_hash": "650ed12a707f642d606f964dfd35e9c95638ac7d6849892b26060f1365b3fcf4"
+        },
+        "crates::jc2-app::src::windows_privacy::tests::protected_state_acl_rejects_an_added_broad_principal": {
+          "file": "crates/jc2-app/src/windows_privacy.rs",
+          "signature_hash": "6ac6791d0fe99fd52ae5fc24803c022bd9768e24cd4f7ad83250d8f8512d59f8",
+          "body_hash": "4f1e278648d5dc59558e86a199edf5b296c735333000a9a4c0fe002122213205"
+        },
+        "crates::jc2-app::src::windows_privacy::tests::unrelated_nonempty_directory_is_not_adopted_or_rewritten": {
+          "file": "crates/jc2-app/src/windows_privacy.rs",
+          "signature_hash": "db34420fbc6a4fafe3f6bdfe18e77da03906f06fcffd796e86644f01fb06b870",
+          "body_hash": "8cf4da8e435950aa7a6d975f41d5155aab0a54b67cd99ee7d22285d276dbe9b9"
+        }
+      }
+    },
+    "constraint.local_control_endpoints": {
+      "verifier_symbols": {
+        "crates::jc2-output::src::viiper::tests::managed_sidecar_disables_automatic_attach_and_broad_listeners": {
+          "file": "crates/jc2-output/src/viiper.rs",
+          "signature_hash": "b4b2aa4d68e25d55e0c0e62498fd9f0e0cc1c17e5cda540a5a8d03baaece5907",
+          "body_hash": "094efc0dfdc8324a1209c057d3809e35c1b5938212468776e754901d6ee8d1a0"
+        }
+      }
+    },
+    "constraint.native_accessible_visuals": {
+      "verifier_symbols": {
+        "crates::jc2-app::src::ui::jobs::tests::explicit_preferences_override_system_without_changing_device_config": {
+          "file": "crates/jc2-app/src/ui/jobs.rs",
+          "signature_hash": "77b37c910e4291a9e35093564f08a71e29f685bf491b83b0799f79588fb6bcaa",
+          "body_hash": "716a77f57cc27a4913a0b1e16c3a1dd422f5b14cfa5bb04bf7bc1df1ad2067a5"
+        },
+        "crates::jc2-app::src::ui::motion::tests::reduced_motion_snaps_without_velocity": {
+          "file": "crates/jc2-app/src/ui/motion.rs",
+          "signature_hash": "92d72a4d5095c80543420e7f968543294886d8f4b92ccb0419887efb2d2a4f14",
+          "body_hash": "9ea1dc8368f6d4d21ea983765987f60d738a52618f20b071e3f9f3dc3b80b4f5"
+        },
+        "crates::jc2-app::src::ui::motion::tests::specified_press_spring_settles_and_does_not_keep_repainting": {
+          "file": "crates/jc2-app/src/ui/motion.rs",
+          "signature_hash": "374263489f05df69b3fd147d3ae187adbb78725a37882a5ec4ddfc71ae7268d8",
+          "body_hash": "fe3e8bfa99fa6ff0bd0f0c70dabad0090dd6a056106f5cf68a080f855ce904dd"
+        },
+        "crates::jc2-app::src::ui::tests::native_capture_events_drive_mode_press_and_slider_without_engine_work": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "696c4506879dd240a40c218acd3e9acfa185c313f976d327a848f754edfa224f",
+          "body_hash": "223415beb772daf6a14e09f0293a467ef626d194603a8e785b4c355b2fa9aeb9"
+        },
+        "crates::jc2-app::src::ui::tests::opening_native_gui_does_not_claim_connected_hardware": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "b5407a857104af5b27799da695cf03a92b1bfdcb479860d7aa17e7bc84e441a1",
+          "body_hash": "b520e791ddc0985c6a3af20eee43bf2af21b4fdeff972ace764260a290a7f43b"
+        },
+        "crates::jc2-app::src::ui::tests::workspace_layout_preserves_primary_mode_and_controller_controls_at_required_sizes": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "32fa33ba3e6a87cd9bfe61501163ab6873e03681b97b4289178eaf37d9cc6ad2",
+          "body_hash": "1b7872cd2f11f659072571c76c99eec91be75c767c060633788eeaa56977cc03"
+        },
+        "crates::jc2-app::src::ui::widgets::tests::foreground_and_primary_action_meet_normal_text_contrast": {
+          "file": "crates/jc2-app/src/ui/widgets.rs",
+          "signature_hash": "ad7a4a1f3a3f4195b7b429211db3eb5e55b2ebb68f807a9db23b6691f06143b8",
+          "body_hash": "f1edb0ef94e19eeb9cbbd3b5c47715cc89b6ebdf20af511734d5e0ad09418b8c"
+        },
+        "crates::jc2-app::src::ui::widgets::tests::keyboard_mode_moves_one_segment_per_key_and_switch_and_slider_are_operable": {
+          "file": "crates/jc2-app/src/ui/widgets.rs",
+          "signature_hash": "5cfe2c5411aa152465f77b1df75ebade4d09568c5ceafd99dc79efa8e887972b",
+          "body_hash": "d3e16669ffeff9d2613f0831bcb132fb7b3c49f81434ff3f25656b82f5ad87cf"
+        }
+      }
+    },
+    "invariant.owned_install_plans": {
+      "verifier_symbols": {
+        "crates::jc2-output::src::installer::tests::absent_owned_device_allows_only_ledger_finalization_and_never_adoption": {
+          "file": "crates/jc2-output/src/installer.rs",
+          "signature_hash": "fe15df9a7edcd45120230fa6e273e97e8f0a806fc1e17f33c5236406caed9cc8",
+          "body_hash": "5ab89261db95003bc2e193f1fda8e79792e4200d8b4f274bb23e70473591ec43"
+        },
+        "crates::jc2-output::src::installer::tests::busy_or_global_installations_fail_without_broader_fallback": {
+          "file": "crates/jc2-output/src/installer.rs",
+          "signature_hash": "e20945d8c87ccfe3f667547071addaf3232f58890365f0ff0d2341da735d5722",
+          "body_hash": "610fc1be40204a8025e58655ab99dbebecc44902a1ce310e44ce673bf308d67c"
+        },
+        "crates::jc2-output::src::installer::tests::creating_a_scoped_controller_cannot_upgrade_a_foreign_shared_driver": {
+          "file": "crates/jc2-output/src/installer.rs",
+          "signature_hash": "dc2b8570002e792bb331cc4892f28dcaed27854516cfe1f35271e517ee625356",
+          "body_hash": "8ed3234f8bba3e3e99a35a2e942f7f7ea0242e8e6d1cc144ea932818ec0f150c"
+        },
+        "crates::jc2-output::src::installer::tests::physical_or_foreign_matching_devices_are_not_adopted": {
+          "file": "crates/jc2-output/src/installer.rs",
+          "signature_hash": "27ce990fffaa5875132405f158ad415d159690e7768ea9ed60372edc013e35ba",
+          "body_hash": "894307c19670f575a97180a4820379bb25bd4b3cecccc3311e43a3cd5d362885"
+        }
+      }
+    },
+    "invariant.source_owned_key_release": {
+      "verifier_symbols": {
+        "crates::jc2-core::src::mapping::tests::last_source_owns_release_of_shared_key": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "fcbdacca31cd17ede850fcdf8c2af6ad4a4a17daae4ca0e247f29dbd7615037c",
+          "body_hash": "a273e0b200e4c9c303aa34150a027dacd941869eb973294d53ca2ec2e90cdfd9"
+        }
+      }
+    },
+    "component.app": {
+      "signatures": {
+        "crates::jc2-app::src::runtime::Processor": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "99b44f5d0398215a1c7bbc8a0fa528e820cb4c20b93045d6b009c4e45543c6f7"
+        },
+        "crates::jc2-app::src::windows_privacy::ensure_private_directory": {
+          "file": "crates/jc2-app/src/windows_privacy.rs",
+          "signature_hash": "4632ad697ec94d1cca3af20caf305977287e5045115963df77f319e5353e117a"
+        }
+      },
+      "verifier_symbols": {
+        "crates::jc2-app::src::runtime::tests::command_output_failure_latches_terminal_state": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "6a42241e86248e83aac6fccb132aca4e44f523e3cc1156d682de99447fca3fc0",
+          "body_hash": "14ceab24057ec4102b26910ae0a527d71163a7403ee245ebe2c8768fb95c1efe"
+        },
+        "crates::jc2-app::src::runtime::tests::failed_save_stays_dirty_and_shutdown_persists_last_command": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "b8aeaa54a5bbc7d600145f6a497f5f5273e5701d4d15ac241ad5c39ba6965872",
+          "body_hash": "9f16dc15c6e1a06c50be9f7204bf2b00e6d000347b1f5f5000f5538a657907ea"
+        },
+        "crates::jc2-app::src::runtime::tests::full_mock_pipeline_decodes_both_controllers_and_releases_output": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "9592787b2b76129302851c7d22e05888cb1201ea0a4e273729ebeb20a1b5d2b1",
+          "body_hash": "edaeee1c9b8e758f7ee396f079002fa022f33630bf9537e690e87e13a074afd1"
+        },
+        "crates::jc2-app::src::runtime::tests::recording_flush_failure_still_finalizes_lifecycle": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "3c3ae4f472daab2200de74bab8423eefcab1caf458e4718f16540e502012efa9",
+          "body_hash": "db2121f89226128113c606ebf05505fd7c251c9061a01055be88855d14814443"
+        }
+      }
+    },
+    "component.codec": {
+      "signatures": {
+        "crates::jc2-codec::src::lib::Decoder::decode": {
+          "file": "crates/jc2-codec/src/lib.rs",
+          "signature_hash": "b186f21f52c597006b6ae08d527fee6f3496bbd490a3418b43a69e07f54a2669"
+        }
+      },
+      "verifier_symbols": {
+        "crates::jc2-codec::tests::codec_contract::duplicate_reordered_and_long_gap_samples_do_not_invent_motion": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "e4cefc9bb4d9e4e93b0461129f932457121af97a18391e49f2c96f656e866d06",
+          "body_hash": "48f3811617a4ca31ff358ed029fe3797edee0a2dc1c68824eb5a959e87443a45"
+        },
+        "crates::jc2-codec::tests::codec_contract::malformed_motion_preserves_button_release_and_does_not_commit_history": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "0e7485c4704c7d079a78055905a9625eda49f2c2fa86df2552565eccb8c7d274",
+          "body_hash": "e506de57e59b7029dea3e3cc28dde6e00f7fbc3e2375c2439941ffec375958b2"
+        },
+        "crates::jc2-codec::tests::codec_contract::raw_gatt_and_prefixed_reports_have_explicit_equivalent_framing": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "003713f433842efde97ab591e04ac4059ae9f3332d62c8845511566adc8b9ba9",
+          "body_hash": "60d043e8294ee5de0a18dc4688572b8c377015ce89ccaecd2c2f1e2cd72773f6"
+        }
+      }
+    },
+    "component.core": {
+      "signatures": {
+        "crates::jc2-core::src::mapping::MappingEngine": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "db06d76fed5bbe9ae5e9e19810ef0a24c1448059637ffa40cef4cc3047387e6f"
+        }
+      },
+      "verifier_symbols": {
+        "crates::jc2-core::src::mapping::tests::relative_deltas_are_additive_and_not_replayed_by_status_updates": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "2cb74ac410b10d45f8f3d50fe644eb285f9aeaec75c65e6cf82952d817c3ecc8",
+          "body_hash": "98886b84bc05722f84bdc644b4ad73c97511d14b2ad718f9567c34cd7cdcdcac"
+        },
+        "crates::jc2-core::src::mapping::tests::short_tap_keeps_both_edges_without_a_gui_tick": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "d86bfcd6554bbbf9e27a63b3e7f33fe61a3d1c2417a5af1dd0d0fa679890cb41",
+          "body_hash": "8cbd5962a299550ed21aeb2e96a67e6d05946d38cbfeb45b27b266cf44d154e3"
+        }
+      }
+    },
+    "component.output": {
+      "signatures": {
+        "crates::jc2-output::src::viiper::ViiperSink": {
+          "file": "crates/jc2-output/src/viiper.rs",
+          "signature_hash": "1beb4628c056770b503a0381100ac081f5cc0aa5ee3929752f40f728bb73302a"
+        }
+      },
+      "verifier_symbols": {
+        "crates::jc2-output::tests::viiper_protocol::tcp_lifecycle_preserves_reports_and_detaches_only_owned_devices": {
+          "file": "crates/jc2-output/tests/viiper_protocol.rs",
+          "signature_hash": "53fa85cde583c9b48511df72ac5c257cec0978be450d98d41fe5f4715d40a16e",
+          "body_hash": "caf16f56977a58eb9c9b8fec8c86e4605e6df6ef56033a99c71d996bea79157b"
+        }
+      }
+    },
+    "component.release_tools": {
+      "signatures": {
+        "release::extractor::src::main::extract": {
+          "file": "release/extractor/src/main.rs",
+          "signature_hash": "ffa24857f188a6f7cb91e37aa490ca75e164debe9d6ea5213f1009b1283ab65f"
+        }
+      },
+      "verifier_files": {
+        "scripts/package-release.test.mjs": {
+          "content_hash": "f82255e5ab47bd085900be014d1966666f87311c8d898425ff2b39097883bca5"
+        },
+        "scripts/prepare-driver-bundle.test.mjs": {
+          "content_hash": "c2306a242da062804af54ed5e25536eb0ed96de6b843732b32353b18fafdd358"
+        }
+      },
+      "verifier_symbols": {
+        "release::extractor::src::main::tests::excludes_the_global_filter_inf_and_non_tmp_entries": {
+          "file": "release/extractor/src/main.rs",
+          "signature_hash": "740389ee7ea033e9810af05d9327d8144565f9579ed428e137f434620ab9734a",
+          "body_hash": "2e6fbdc6a439b2730efb811b5de8ba8e60ee2eed53ee898ea0d70647d1f44fe3"
+        },
+        "release::extractor::src::main::tests::rejects_wrong_size_or_wrong_content_before_archive_parsing": {
+          "file": "release/extractor/src/main.rs",
+          "signature_hash": "37e42c70d9d045b132962f5c1b60d9eb4fe00d71031de2d9f18b9806dc12032f",
+          "body_hash": "d1fbabe3be6075b65c60e77194f70f4e6058c3542152d90ea03a8cac17372e79"
+        }
+      }
+    },
+    "component.transport": {
+      "signatures": {
+        "crates::jc2-transport::src::lib::spawn_adapter": {
+          "file": "crates/jc2-transport/src/lib.rs",
+          "signature_hash": "1c67429c68a79559b4287c6f41c55c3bb94c81fc8c596692de4280693601da36"
+        },
+        "crates::jc2-transport::src::native::open_adapter": {
+          "file": "crates/jc2-transport/src/native.rs",
+          "signature_hash": "448242daeeab924f17d240cd05b8650e42e6cdffbb6da79b10d0e9eb68e5edff"
+        }
+      },
+      "verifier_symbols": {
+        "crates::jc2-transport::src::firmware::tests::rejects_malformed_firmware_before_any_download": {
+          "file": "crates/jc2-transport/src/firmware.rs",
+          "signature_hash": "0a1ba957b9f09455be777034655fce28774bbbf2adb7694013ed9109e8765693",
+          "body_hash": "9d3a7837d4bd208e2f490e5fb59af6fba0d369588f326812f75fa9564a804aff"
+        },
+        "crates::jc2-transport::src::lib::tests::lease_prevents_duplicate_owners_but_allows_independent_adapters": {
+          "file": "crates/jc2-transport/src/lib.rs",
+          "signature_hash": "9357698adc36399c9e382b262b1d4af0ab6e5d6de7c2a492232ac82870d908b6",
+          "body_hash": "e08f77f3f515fdb738ae573da280a8efc94fd72a6f49ac9e8ee28dfd21a8dcfe"
+        },
+        "crates::jc2-transport::src::mock::tests::disconnect_precedes_reconnected_reports_with_preserved_timestamps": {
+          "file": "crates/jc2-transport/src/mock.rs",
+          "signature_hash": "2bf0476be3cb4d618afb710c16ea87b8605addb8a4e0c4fc101ec32acebc5b42",
+          "body_hash": "67450f7f219cfd302ffe54bbb999bd6c9d742fb6c4bec68a1d36bc4c6b418d2e"
+        }
+      }
+    },
+    "interface.engine_control_protocol": {
+      "signatures": {
+        "crates::jc2-app::src::ipc::Endpoint": {
+          "file": "crates/jc2-app/src/ipc.rs",
+          "signature_hash": "1cde5611bbe397caa9cfe0b4cd5d1dc94815ead770634175a40398234da16ddd"
+        },
+        "crates::jc2-app::src::ipc::Request": {
+          "file": "crates/jc2-app/src/ipc.rs",
+          "signature_hash": "4b805db4816948a18c69aafc304b9fe8066cd411d180d90d37823db96fec22a0"
+        }
+      }
+    },
+    "interface.usbip_owned_controller": {
+      "signatures": {
+        "crates::jc2-output::src::usbip::PluginRequest": {
+          "file": "crates/jc2-output/src/usbip.rs",
+          "signature_hash": "795a154b202f04a6140b5bcdca2c3fa9cdd67ede1bae32cd471cd8c947df734b"
+        },
+        "crates::jc2-output::src::usbip::parse_imported_locations": {
+          "file": "crates/jc2-output/src/usbip.rs",
+          "signature_hash": "703b2dd7e72647d9304df89c8daf2fec2a9a98cedb357cd755b0a406d1d20689"
+        }
+      },
+      "verifier_symbols": {
+        "crates::jc2-output::src::usbip::tests::import_inventory_uses_single_row_size_and_attach_returns_only_port": {
+          "file": "crates/jc2-output/src/usbip.rs",
+          "signature_hash": "80956f15b77147a83066bedb5a17647aac3f6cdba419b6973f4abe4bcb4e0553",
+          "body_hash": "561ca25e4ad95215b1fc6f3bedf0214edd523e9ea214adf94bbc052305799c82"
+        },
+        "crates::jc2-output::src::usbip::tests::pinned_abi_has_correct_offsets_and_rejects_remote_hosts": {
+          "file": "crates/jc2-output/src/usbip.rs",
+          "signature_hash": "d933920cf86a037380e55869b832d0bc4a0d9093b10d8f2bbb4fb1d5af60e228",
+          "body_hash": "69c8790af1d152bda6500d02460b634698093fb584592fd932d676a4e1b3591a"
+        }
+      }
+    },
+    "state.core::held_sources": {
+      "signatures": {
+        "crates::jc2-core::src::mapping::MappingEngine": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "db06d76fed5bbe9ae5e9e19810ef0a24c1448059637ffa40cef4cc3047387e6f"
+        }
+      }
+    },
+    "state.output::ownership_ledger": {
+      "signatures": {
+        "crates::jc2-output::src::installer::OwnershipLedger": {
+          "file": "crates/jc2-output/src/installer.rs",
+          "signature_hash": "51e2866c605b4d3a382ae63c6712357626dfd6c01bc691fd78134b1a55a505d5"
+        }
+      }
+    },
+    "state.output::session": {
+      "signatures": {
+        "crates::jc2-output::src::viiper::Session": {
+          "file": "crates/jc2-output/src/viiper.rs",
+          "signature_hash": "6503e2e99c711f8b1daa0b5b4a225f53f46578e5e5587b214ff03350cf316bce"
+        }
+      }
+    },
+    "operation.app::process_report": {
+      "signatures": {
+        "crates::jc2-app::src::runtime::Processor::report": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "f87c291448a57d02bd4d7d41996f2fe039b9d26f3390b912e694ef6950c81f3c"
+        }
+      },
+      "verifier_symbols": {
+        "crates::jc2-app::src::runtime::tests::delayed_queue_cannot_replay_old_presses_or_relative_motion": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "33d76b4d58e6095effb7a5fce4abe74f43de69ac9d0c426ca7e22b0b4c5d5e1d",
+          "body_hash": "06c1002a64400eec3a3fe2b53038756fe1fa1a2d0ff0d248a83ea3cb42d9f734"
+        },
+        "crates::jc2-app::src::runtime::tests::malformed_motion_does_not_drop_a_valid_key_release": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "9bc4cf9e9515abbc0fd8472977fe89874bfa92c3383d31c0f1afdcabe74b08f6",
+          "body_hash": "21a7aca87d4bc8d75a146d8e4fd287f7789f9a04d9a08a72aa8c6434b06b8ec8"
+        }
+      }
+    },
+    "operation.core::map_input": {
+      "signatures": {
+        "crates::jc2-core::src::mapping::MappingEngine::apply": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "45a557023a2a05116c4c38321fd06f2b80321b2cb63694ee6c680a32c8e7686f"
+        }
+      },
+      "verifier_symbols": {
+        "crates::jc2-core::src::mapping::tests::duplicate_optical_observation_is_consumed_once": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "3f9626f2eed123e3a6283ec99d3e9fbfc9fd52e2d9f7c336873427aac8bbf92d",
+          "body_hash": "703e69a5d8c903ec77395cc7da87c21bb914e4aa142942b6ef9c90ac33179e2b"
+        },
+        "crates::jc2-core::src::mapping::tests::retired_sources_reject_old_and_duplicate_observations": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "251bf6b5caad20f3c57e36c5d4c21b9dc186b0eac060fc2b8db31f249251b5e5",
+          "body_hash": "b79f0555a04261fe5daed49d8953a5caadcc07e9d25337df7c35d74ce3a15df9"
+        }
+      }
+    },
+    "operation.core::retire_source": {
+      "signatures": {
+        "crates::jc2-core::src::mapping::MappingEngine::expire": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "7a162719056da5c3550703ef64442b257dc438814360fa5eddeb52462bf55fb5"
+        },
+        "crates::jc2-core::src::mapping::MappingEngine::release_controller": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "4b3378cc77a654d9b915525ccd22cba861186649b0c2f19f6867d6b243ec20a5"
+        }
+      }
+    },
+    "operation.output::apply_install": {
+      "signatures": {
+        "crates::jc2-output::src::windows::apply": {
+          "file": "crates/jc2-output/src/windows.rs",
+          "signature_hash": "4abd72cbd1162f208d70fee856ed38f52c327f75dcfe0b1c354c7399db9152e7"
+        }
+      }
+    },
+    "operation.output::close": {
+      "signatures": {
+        "crates::jc2-output::src::viiper::Session::close": {
+          "file": "crates/jc2-output/src/viiper.rs",
+          "signature_hash": "b01b171d2ae9dd34d693210e35491e3dd4b242df63cafd07b704c630e4492943"
+        }
+      },
+      "verifier_symbols": {
+        "crates::jc2-output::src::windows::tests::closing_job_terminates_the_owned_child_without_process_name_matching": {
+          "file": "crates/jc2-output/src/windows.rs",
+          "signature_hash": "95d6c2ffccb28c9398f7cf82033e7d023283d86cce7fc556d4b44c6d1567e01d",
+          "body_hash": "57c5717bd5dfd73c85ed69ee60da53c86dee22104d48ec3ba2b97ecb76fd7600"
+        },
+        "crates::jc2-output::tests::viiper_protocol::partial_connect_failure_releases_first_attachment_and_owned_bus": {
+          "file": "crates/jc2-output/tests/viiper_protocol.rs",
+          "signature_hash": "dc145573fde4cf03da677552f15182765bd1181334370c4d8cc01d9d7f06010c",
+          "body_hash": "9e2aafca698a04544ebffdb9521affc0291f8bee0fa41bdc716284643e2ed806"
+        }
+      }
+    },
+    "operation.output::connect": {
+      "signatures": {
+        "crates::jc2-output::src::viiper::Session::connect": {
+          "file": "crates/jc2-output/src/viiper.rs",
+          "signature_hash": "e90e95c65ee66ef384d5c7d7be281fd5c031d6151e627065755317935aa7325d"
+        }
+      }
+    },
+    "operation.output::plan_install": {
+      "signatures": {
+        "crates::jc2-output::src::installer::plan": {
+          "file": "crates/jc2-output/src/installer.rs",
+          "signature_hash": "3f780cb9815564a895280cc45a458b0b27bb934506342d7ff132160655f17857"
+        }
+      }
+    },
+    "operation.output::send": {
+      "signatures": {
+        "crates::jc2-output::src::viiper::Session::send": {
+          "file": "crates/jc2-output/src/viiper.rs",
+          "signature_hash": "00daa8ccbed266bbd86324a469e9e726eb6ee1957f9a70dfed4af5a3ade37e49"
+        }
+      },
+      "verifier_symbols": {
+        "crates::jc2-output::src::viiper::tests::large_mouse_deltas_are_additive_without_repeating_wheels": {
+          "file": "crates/jc2-output/src/viiper.rs",
+          "signature_hash": "211699fc6cc024fe9cc5c7fa2c314c810b29e3f2010ab229a9d7d5605edc4173",
+          "body_hash": "9e359f5796b81ad0db317a997ebe9be2c24a96b95ade5e053cfb70f2abd04176"
+        },
+        "crates::jc2-output::src::viiper::tests::modifier_usages_and_keys_use_separate_fields": {
+          "file": "crates/jc2-output/src/viiper.rs",
+          "signature_hash": "a106c19591517caf9daffb6f93a02a534f2c864f9486d09a592558091f1890f4",
+          "body_hash": "aa0e29f81cccf12e124b51ae3932d0faee075697847a9f91709c3e694e620d5e"
+        }
+      }
+    }
+  }
+}

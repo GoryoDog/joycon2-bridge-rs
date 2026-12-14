@@ -1,1 +1,69 @@
-# joycon2-bridge-rs
+# Joy-Con 2 Bridge
+
+Joy-Con 2 をキーボード・マウス入力として使う、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
+
+**現在は `0.1.0-rc.1` の初期プレリリースです。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
+
+- [リリースと Windows パッケージ](https://github.com/GoryoDog/joycon2-bridge-rs/releases)
+- [CI の実行結果](https://github.com/GoryoDog/joycon2-bridge-rs/actions)
+- [セットアップと運用](docs/setup.md)
+- [アーキテクチャ](docs/architecture.md) / [AEL の正本](.ael/system.k)
+- [検証結果と残る実機確認](docs/validation.md)
+
+![Native GUI with explicitly simulated controller state](docs/design/screenshots/connected.png)
+
+実際の Rust GUI を描画したレビュー画像です。表示状態はモックで、実機接続の証拠ではありません。
+
+## 初期版の機能
+
+| 項目 | 内容 |
+| --- | --- |
+| 接続 | アダプタを個別に選択し、各アダプタへ 1 台の Joy-Con 2 を割り当てる。再接続も各系統で独立。 |
+| 操作モード | 両手、左手のみ、一時停止。左手のみのモードで通常の右手マウスと併用できる。 |
+| キー入力 | 左スティックの WASD、ボタンから HID キーへの割り当て編集。 |
+| マウス入力 | 右スティック、ボタン、任意で光学相対移動・ジャイロ移動。感度を変更できる。 |
+| センサー | バージョン付きのデコーダ、設定値の出所表示、明示的な静止キャリブレーション。 |
+| 終了・切断 | その入力源が保持しているキーとボタンを解放。古い入力や相対移動を再生しない。 |
+| 診断 | 接続状態、設定確認、ローカルでの生レポート記録とオフライン再生。 |
+| モック | 実機・ドライバ・OS 入力を使わずに、同じ解析・割り当て経路を試験する。 |
+| GUI | Rust / egui の明るいリキッドデザイン。動きを減らす・透明度を減らす設定を用意。 |
+
+光学・ジャイロのマウス入力は初期値では無効です。解析が確定していないフィールドを磁気方位や温度として扱わず、未確認の値は出所とともに保持します。
+
+## まず画面とモックを試す
+
+リリース ZIP を展開して `joycon2-bridge.exe` を開きます。フォルダー構成は保持してください。GUI のモック起動では OS に入力を送りません。コマンドで確認する場合は PowerShell から次を実行できます。
+
+```powershell
+.\joycon2-bridge.exe demo --json
+.\joycon2-bridge.exe doctor --json
+```
+
+`demo` は左右各 30 レポートを解析し、キー・マウスの押下と解放をメモリ上で確認します。`doctor` は現在の構成を読み取ります。どちらもドライバをインストールしません。
+
+## 実機セットアップの前提
+
+入力側は、選択した UB500 をユーザー空間から専有する Raw HCI 経路です。Windows の通常 Bluetooth スタックで接続した HID を読み取る方式ではありません。対象アダプタに対する適切な WinUSB バインディングと、対応する通常の Realtek ファームウェアファイルが必要です。**この初期パッケージはアダプタのドライバを自動で置き換えません。** 現在の WinUSB 構成が利用できる環境を初期の対象とし、未設定の場合は前提を満たしてから進めます。
+
+出力側のセットアップは GUI の明示的な操作で実施します。アプリが所有権を記録した仮想コントローラー／ハブだけにフィルタを設定します。共有ドライバの不一致、既存の広域フィルタ、所有権が不明なデバイスがある場合は理由を表示して停止します。元の usbip インストーラーを実行する代替経路はありません。
+
+G600 / G HUB の過去の不具合原因は未特定です。今回の変更はフィルタの適用範囲を限定する実装であり、その不具合が実機で解消したという判定ではありません。詳しい手順、終了方法、再起動が必要な場合の扱いは [セットアップ](docs/setup.md) を参照してください。
+
+## 開発
+
+Rust のバージョンは `rust-toolchain.toml`、依存関係は `Cargo.lock`、設計ツールは `package-lock.json` で固定します。Node / AEL / Go / アーカイブ抽出ツールは開発・配布用で、利用者の実行環境には不要です。
+
+```sh
+cargo test --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo fmt --all -- --check
+npm ci
+AEL_BIN="$PWD/node_modules/.bin/ael" bash scripts/check-ael.sh
+cargo run -p jc2-app -- demo --json
+```
+
+Linux で GUI をビルドする場合のシステム依存は CI の `Native GUI build prerequisites` に記載しています。Windows 配布物は Windows CI の MSVC ツールチェーンでビルドします。開発・変更の手順は [AGENTS.md](AGENTS.md)、設計変更の手順は [AEL 運用規約](docs/ael/README.md) を正本とします。
+
+## ライセンスと出所
+
+本体は GPL-3.0-only です。変更した上流コード、VIIPER、usbip-win2、通常ファームウェアの形式、設計スキルの出所を [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) に記載しています。配布時は Windows バイナリと対応ソースアーカイブを同じリリースに掲載します。私有の解析ログ、実デバイスのアドレス、ペアリング情報は公開物に含めません。

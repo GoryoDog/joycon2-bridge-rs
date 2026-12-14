@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "release": "v0.1.0-rc.1",
+  "target": "x86_64-pc-windows-msvc",
+  "rust_toolchain": "1.100.1",
+  "viiper": {
+    "version": "0.10.0",
+    "commit": "84adecba3a7e109a02a76a8c4ba63192adb9080a",
+    "asset": {
+      "filename": "viiper-windows-amd64.exe",
+      "url": "https://github.com/Alia5/VIIPER/releases/download/v0.10.0/viiper-windows-amd64.exe",
+      "sha256": "e9e534de9884f1db265970ad7ae9acbc972fb7974bac7d011ddd428da8ff75be",
+      "size": 13886280
+    },
+    "source": {
+      "filename": "viiper-source.tar.gz",
+      "url": "https://github.com/Alia5/VIIPER/archive/84adecba3a7e109a02a76a8c4ba63192adb9080a.tar.gz",
+      "sha256": "98d3641c36fd999dddef9fd5fecee333fa5a1bd681c27c9c0d2e87f27d14c7f9",
+      "archive_root": "VIIPER-84adecba3a7e109a02a76a8c4ba63192adb9080a"
+    },
+    "go_toolchain": "1.27.2"
+  },
+  "usbip_win2": {
+    "version": "0.9.8.1",
+    "commit": "55e1fa7f0c2157017b02dc1f3236e98169a535e4",
+    "vcpkg_commit": "127402f1c75bb3d5ff6bce04b285faa4930a5aca",
+    "asset": {
+      "filename": "USBip-0.9.8.1-x64.exe",
+      "url": "https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/USBip-0.9.8.1-x64.exe",
+      "sha256": "38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a",
+      "size": 26083632
+    },
+    "source": {
+      "filename": "usbip-win2-source.tar.gz",
+      "url": "https://github.com/vadimgrn/usbip-win2/archive/55e1fa7f0c2157017b02dc1f3236e98169a535e4.tar.gz",
+      "sha256": "8ede57738de77921695362741f69a310fd09e01c6e6fdf5b074f6442336553c2",
+      "archive_root": "usbip-win2-55e1fa7f0c2157017b02dc1f3236e98169a535e4"
+    },
+    "files": {
+      "usbip2_ude.inf": "1ae9e8dc497929de1a6be1291ae1dca6a19e7fd6c0351e8c266f65dd91f15073",
+      "usbip2_ude.sys": "abd4fc43dce40e027e4acc884cbfe92433e026206f6565c5ee5284a39441169a",
+      "usbip2_ude.cat": "84dd6cc5985857adf1514a9ee202210ff3ee1384c9be40fd49d6810e23e25f3a",
+      "usbip2_filter.sys": "b93a5fc3c23d56f9b49634742374e32f269e53f764caa2d5fcb43e3259f7eced"
+    }
+  },
+  "extractor": {
+    "crate": "innospect",
+    "version": "0.3.0",
+    "commit": "2e286a43d30cc4a350e02cf45713552b771b56d4",
+    "source_url": "https://github.com/ATRAPSLLC/innospect/tree/2e286a43d30cc4a350e02cf45713552b771b56d4",
+    "license": "Apache-2.0",
+    "usage": "Development-only parser; never executes an installer or installs a driver."
+  }
+}
