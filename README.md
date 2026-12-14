@@ -2,9 +2,10 @@
 
 Joy-Con 2 をキーボード・マウス入力として使う、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
 
-**現在のリリース候補は `0.1.0-rc.2` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
+**公開済みの初期プレリリースは `0.1.0-rc.2` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
 
-- [リリースと Windows パッケージ](https://github.com/GoryoDog/joycon2-bridge-rs/releases)
+- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.2/joycon2-bridge-v0.1.0-rc.2-windows-x64.zip)
+- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.2)
 - [CI の実行結果](https://github.com/GoryoDog/joycon2-bridge-rs/actions)
 - [セットアップと運用](docs/setup.md)
 - [アーキテクチャ](docs/architecture.md) / [AEL の正本](.ael/system.k)

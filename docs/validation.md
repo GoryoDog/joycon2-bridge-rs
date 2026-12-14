@@ -14,8 +14,8 @@ history; the latter carries no sample while retaining history. The `rc.1` codec
 retained history in both cases. That behavior is corrected in `rc.2`, with
 separate regressions and decoder revision `phase3-2026-12-15-zero-length-reset`.
 The new length-zero regression fails before the fix; the distinct duration-zero
-case passes before and after it. It does not imply
-a new controlled mid-session hardware observation.
+case passes before and after it. This does not imply a new controlled
+mid-session hardware observation.
 
 The remaining Phase3 findings preserve the prior density correction and explicit
 800 Hz assumption/controller-configuration provenance. Common report `0x05`,
@@ -29,11 +29,66 @@ Local `rc.2` integration passed 86 workspace Rust tests (app 21, process lifecyc
 denied, and formatting. These commands used `--locked --offline` and
 `--target-dir target/integration`. The reviewed AEL 0.2.0 candidate gate passed
 with 50 entities, zero errors/warnings, 193/193 public symbols and 49/49 verifier
-anchors. Release contract tests passed all 16 cases. Ordinary strict AEL and
-fresh Windows CI, package hashes and publication evidence are recorded only
-after execution. The successful CI results below apply
-only to their exact historical source revision and are not tests of the changed
-decoder.
+anchors. Release contract tests passed all 16 cases. The executed ordinary AEL,
+fresh RC2 software CI, public asset hashes and publication are recorded below.
+Historical RC1 results remain separately identified and are not tests of the
+changed decoder.
+
+## Published RC2 release
+
+[Public prerelease v0.1.0-rc.2](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.2)
+was observed published at **2026-12-15 04:51:44 JST**. GitHub release ID is
+`482209348`; `draft:false`, `prerelease:true`, and the exact target is
+`91165cc167bf3b8b840ad9cc14985d762f3be93f`. The Git tag points directly to that
+same commit. [Workflow 49376372561](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561)
+completed successfully, including source job `151966325953` and publication job
+`151967163820`. The workflow verified all uploaded hashes/sizes before publication
+and rechecked the public receipt and actual tag afterward.
+
+| Public asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `joycon2-bridge-v0.1.0-rc.2-windows-x64.zip` | 10,323,943 | `73fdaffbe0346ac07d0c122aa52d6bc2ee40e7947ce99f7e6e91e07e27cfa96b` |
+| `joycon2-bridge-v0.1.0-rc.2-corresponding-source.tar.gz` | 82,510,463 | `33422035a3493dbbe0c915720aec88c6829edb0840bb8494bf255659e79a6682` |
+| `SHA256SUMS` | 230 | `b33b4dfdd35903b2c510aa3736a5d8269942eef2dd09dc379a4e0e285de89ff5` |
+
+The independent [machine-readable artifact audit](https://github.com/GoryoDog/joycon2-bridge-rs/blob/main/docs/validation/rc2-artifact-audit.json)
+also passed after downloading the actual CI artifacts. It checked the runtime's
+43-member allowlist, CRCs, all manifest sizes/hashes, seven native images and
+metadata, 20 committed text files and the real PE imports against CI dumpbin.
+It checked all 104 source Git blobs, 485 locked Rust packages and 24,703 vendored
+file hashes, 781 original upstream files, 1,129 Go vendor files and 818 license or
+copying files. The source archive contains the exact Phase3 revision and 17 codec
+tests. No new operator-document link failure was found.
+
+The downloaded bytes were also checked with the committed draft/public receipt
+CLI against the independently read live release and Git tag. Both passed. The
+historical RC1 release remained a draft with its original source and assets.
+
+These are the public RC2 bytes, distinct from the historical RC1 artifacts below.
+The post-publication documentation commit records completed observations; it does
+not change the release tag, application or corresponding-source archive.
+
+## RC2 software validation
+
+Verified source: `91165cc167bf3b8b840ad9cc14985d762f3be93f`.
+[Workflow 49376372561](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561)
+executed the Phase3 boundary correction and the corrected release-by-ID tooling.
+
+| Executed RC2 gate | Observed result |
+| --- | --- |
+| [Linux job 151962749897](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561/job/151962749897) | PASS: 86 workspace Rust tests, 2 extractor tests, 16 Node contract tests, formatting, Clippy, executable mock smoke and unchanged driver-file extraction |
+| [Windows job 151962748672](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561/job/151962748672) | PASS: 90 workspace Rust tests, 2 extractor tests, 16 Node contract tests, formatting, Clippy, actual native GUI release build, executable smoke, signed-file trust and runtime packaging |
+| AEL ordinary strict/depth check | PASS in this CI: 50 entities, zero errors/warnings, 193/193 public symbols covered, 49/49 verifier anchors resolved |
+| Phase3 motion boundaries | Both L/R regressions passed: length zero clears only motion history; four-byte duration zero preserves history, clock and epoch |
+| Windows state/lifecycle/TCP | All three real DACL tests, owned-child job termination, separate-process engine lifecycle and both fragmented-socket regressions passed |
+| [Actual RC2 PE import inspection](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561/artifacts/16802008335) | PASS: no external MSVC redistributable or debug CRT dependency in the optimized executable |
+| Windows catalog/filter trust | Both unchanged upstream files report `Valid`, signed by `Microsoft Windows Hardware Compatibility Publisher` |
+
+The release build used the explicit MSVC target and static CRT flags. The actual
+executable smoke observed 30 reports per controller, key/button press and release,
+neutral stop and `hardware_verified:false`. These jobs did not install a driver,
+emit OS input or access physical controllers. Driver loading and G600 coexistence
+remain unperformed hardware acceptance cases.
 
 ## Historical rc.1 software CI (unpublished)
 

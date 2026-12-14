@@ -1,0 +1,314 @@
+{
+  "schema_version": 1,
+  "release": "v0.1.0-rc.2",
+  "source_commit": "91165cc167bf3b8b840ad9cc14985d762f3be93f",
+  "ci_run": "https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561",
+  "hardware_status": "NOT_RUN",
+  "runtime": {
+    "status": "PASS",
+    "source_commit": "91165cc167bf3b8b840ad9cc14985d762f3be93f",
+    "runtime_archive": {
+      "file": "joycon2-bridge-v0.1.0-rc.2-windows-x64.zip",
+      "size": 10323943,
+      "sha256": "73fdaffbe0346ac07d0c122aa52d6bc2ee40e7947ce99f7e6e91e07e27cfa96b",
+      "members": 43,
+      "crc": "PASS"
+    },
+    "github_artifact": {
+      "size": 10306608,
+      "sha256": "0f63543280bd0f4cb64390e1e1c39c5f50fb6c4e5bfe573fd8441e25ae6f3aaa"
+    },
+    "validation": {
+      "automated": "CI_VERIFIED",
+      "hardware": "NOT_RUN",
+      "hardware_verified": false,
+      "bluetooth_timing": "NOT_RUN",
+      "signed_driver_loading": "NOT_RUN",
+      "physical_device_coexistence": "NOT_RUN",
+      "ci_run": "https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561"
+    },
+    "pngs": [
+      {
+        "file": "docs/design/screenshots/setup.png",
+        "pixels": [
+          1120,
+          780
+        ],
+        "scale": 1.0,
+        "state": "setup"
+      },
+      {
+        "file": "docs/design/screenshots/connected.png",
+        "pixels": [
+          1120,
+          780
+        ],
+        "scale": 1.0,
+        "state": "connected"
+      },
+      {
+        "file": "docs/design/screenshots/mode.png",
+        "pixels": [
+          1120,
+          780
+        ],
+        "scale": 1.0,
+        "state": "mode"
+      },
+      {
+        "file": "docs/design/screenshots/pressed.png",
+        "pixels": [
+          1120,
+          780
+        ],
+        "scale": 1.0,
+        "state": "pressed"
+      },
+      {
+        "file": "docs/design/screenshots/slider.png",
+        "pixels": [
+          1120,
+          780
+        ],
+        "scale": 1.0,
+        "state": "slider"
+      },
+      {
+        "file": "docs/design/screenshots/compact.png",
+        "pixels": [
+          900,
+          660
+        ],
+        "scale": 1.0,
+        "state": "connected"
+      },
+      {
+        "file": "docs/design/screenshots/scaled.png",
+        "pixels": [
+          1680,
+          1170
+        ],
+        "scale": 1.5,
+        "state": "connected"
+      }
+    ],
+    "local_document_links_checked": 35,
+    "preserved_upstream_relative_links": [
+      {
+        "source": "docs/research/native-upstream-notices.md",
+        "href": "COPYRIGHT.md",
+        "resolved": "docs/research/COPYRIGHT.md"
+      },
+      {
+        "source": "docs/research/native-upstream-notices.md",
+        "href": "docs/PROVENANCE.md",
+        "resolved": "docs/research/docs/PROVENANCE.md"
+      },
+      {
+        "source": "docs/research/native-upstream-notices.md",
+        "href": "installer/INNO-LICENSE.txt",
+        "resolved": "docs/research/installer/INNO-LICENSE.txt"
+      }
+    ],
+    "broken_operator_links": [],
+    "png_json_line_endings_only": [
+      "setup",
+      "connected",
+      "mode",
+      "pressed",
+      "slider",
+      "compact",
+      "scaled"
+    ],
+    "committed_text_files_checked": 20,
+    "pe": {
+      "joycon2-bridge.exe": {
+        "size": 8960000,
+        "sha256": "b16f4248fe0db9f78da1d39315caacab76ce3b19ce167b19ee34b2548c6de1d5",
+        "imports": [
+          "advapi32.dll",
+          "ADVAPI32.dll",
+          "api-ms-win-core-synch-l1-2-0.dll",
+          "bcrypt.dll",
+          "bcryptprimitives.dll",
+          "cfgmgr32.dll",
+          "dwmapi.dll",
+          "gdi32.dll",
+          "GDI32.dll",
+          "imm32.dll",
+          "kernel32.dll",
+          "KERNEL32.dll",
+          "newdev.dll",
+          "ntdll.dll",
+          "ole32.dll",
+          "oleaut32.dll",
+          "OPENGL32.dll",
+          "setupapi.dll",
+          "shell32.dll",
+          "shlwapi.dll",
+          "uiautomationcore.dll",
+          "user32.dll",
+          "USER32.dll",
+          "uxtheme.dll",
+          "wintrust.dll",
+          "winusb.dll",
+          "ws2_32.dll"
+        ]
+      },
+      "viiper.exe": {
+        "size": 13886280,
+        "sha256": "e9e534de9884f1db265970ad7ae9acbc972fb7974bac7d011ddd428da8ff75be",
+        "imports": [
+          "kernel32.dll"
+        ]
+      }
+    },
+    "ci_dumpbin_comparison": "MATCH",
+    "errors": [],
+    "executed_windows_binaries": false,
+    "installed_drivers": false
+  },
+  "source": {
+    "status": "PASS",
+    "source_commit": "91165cc167bf3b8b840ad9cc14985d762f3be93f",
+    "github_artifact": {
+      "id": 16802522510,
+      "sha256": "28ffdf64f7a668b7305051dce4b8eaf312c5845ee077573728f27843859d78ac",
+      "size": 82052847
+    },
+    "decoder_revision": "phase3-2026-12-15-zero-length-reset",
+    "declared_codec_integration_tests": 17,
+    "archive": "joycon2-bridge-v0.1.0-rc.2-corresponding-source.tar.gz",
+    "archive_size_bytes": 82510463,
+    "sha256": "33422035a3493dbbe0c915720aec88c6829edb0840bb8494bf255659e79a6682",
+    "source_date_epoch": 1797277509,
+    "regular_files": 27205,
+    "directories": 5045,
+    "uncompressed_file_bytes": 622290710,
+    "gzip_crc_valid": true,
+    "safe_symlink_or_hardlink_count": 0,
+    "source_files_matching_git_blobs": 104,
+    "manifest_project_files": 104,
+    "source_manifest_upstream_pins_match": true,
+    "build_instructions_static_crt_and_explicit_msvc_target": true,
+    "rust_vendor_config_valid": true,
+    "vendored_rust_packages_matching_lock_checksums": 485,
+    "vendored_rust_file_checksums_checked": 24703,
+    "upstream_original_files_matching_pinned_archives": {
+      "viiper": 467,
+      "usbip": 314
+    },
+    "upstream_source_archive_sha256": {
+      "viiper": "98d3641c36fd999dddef9fd5fecee333fa5a1bd681c27c9c0d2e87f27d14c7f9",
+      "usbip": "8ede57738de77921695362741f69a310fd09e01c6e6fdf5b074f6442336553c2"
+    },
+    "go_vendor_modules_present": true,
+    "go_vendor_regular_files": 1129,
+    "original_go_mod_and_go_sum_preserved": true,
+    "license_or_copying_files": 818,
+    "hardware_status": "NOT_RUN",
+    "windows_binaries_executed": false,
+    "builds_or_installations_run": false,
+    "issues": []
+  },
+  "publication": {
+    "status": "PASS",
+    "source_commit": "91165cc167bf3b8b840ad9cc14985d762f3be93f",
+    "run_id": 49376372561,
+    "publication_job_id": 151967163820,
+    "release_id": 482209348,
+    "release_url": "https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.2",
+    "published_at": "2026-12-14T19:51:44Z",
+    "artifact_id": 16801919164,
+    "artifact_size": 7357,
+    "artifact_sha256": "06350b46fed83bc0c1ff73545f3f005df0fb934d102f6ae2ade9788444c370ce",
+    "receipt_members": [
+      "created-release.json",
+      "published-release.json",
+      "published-tag.json"
+    ],
+    "same_draft_and_public_asset_ids_and_bytes": true,
+    "independent_api_matches": true,
+    "tag_points_to_exact_commit": true,
+    "assets": [
+      {
+        "id": 881449518,
+        "name": "joycon2-bridge-v0.1.0-rc.2-windows-x64.zip",
+        "state": "uploaded",
+        "size": 10323943,
+        "digest": "sha256:73fdaffbe0346ac07d0c122aa52d6bc2ee40e7947ce99f7e6e91e07e27cfa96b"
+      },
+      {
+        "id": 881449521,
+        "name": "joycon2-bridge-v0.1.0-rc.2-corresponding-source.tar.gz",
+        "state": "uploaded",
+        "size": 82510463,
+        "digest": "sha256:33422035a3493dbbe0c915720aec88c6829edb0840bb8494bf255659e79a6682"
+      },
+      {
+        "id": 881449522,
+        "name": "SHA256SUMS",
+        "state": "uploaded",
+        "size": 230,
+        "digest": "sha256:b33b4dfdd35903b2c510aa3736a5d8269942eef2dd09dc379a4e0e285de89ff5"
+      }
+    ],
+    "historical_rc1_unchanged_and_unpublished": true,
+    "historical_rc1_release_id": 482172198,
+    "local_receipt_verification_against_actual_downloaded_archives": true
+  },
+  "receipt_cli": {
+    "status": "PASS",
+    "source": "Actual CI artifact bytes audited independently, no duplicate archive downloads",
+    "commands": [
+      {
+        "command": [
+          "node",
+          "scripts/package-release.mjs",
+          "checksums",
+          "--output",
+          "dist/release-qa-rc2/receipt-assets"
+        ],
+        "stdout": "",
+        "exit_code": 0
+      },
+      {
+        "command": [
+          "node",
+          "scripts/package-release.mjs",
+          "verify-receipt",
+          "--metadata",
+          "dist/release-qa-rc2/receipts/created-release.json",
+          "--output",
+          "dist/release-qa-rc2/receipt-assets",
+          "--commit",
+          "91165cc167bf3b8b840ad9cc14985d762f3be93f",
+          "--release-id",
+          "482209348"
+        ],
+        "stdout": "Verified draft prerelease target and all uploaded asset hashes",
+        "exit_code": 0
+      },
+      {
+        "command": [
+          "node",
+          "scripts/package-release.mjs",
+          "verify-published-receipt",
+          "--metadata",
+          "dist/release-qa-rc2/published-release-api.json",
+          "--tag-ref",
+          "dist/release-qa-rc2/published-tag-api.json",
+          "--output",
+          "dist/release-qa-rc2/receipt-assets",
+          "--commit",
+          "91165cc167bf3b8b840ad9cc14985d762f3be93f",
+          "--release-id",
+          "482209348"
+        ],
+        "stdout": "Verified published prerelease target and all uploaded asset hashes",
+        "exit_code": 0
+      }
+    ]
+  },
+  "path_note": "Execution paths under the repository root are normalized to relative paths; reported hashes, sizes, statuses and results are unchanged."
+}

@@ -4,16 +4,29 @@ Owner authorization: 2026-12-15, initial Windows bridge, CI and release deployme
 
 | ID | Work | Owner | Status |
 | --- | --- | --- | --- |
-| JC2-001 | AEL specification and acceptance contracts | Output/spec | LOCAL_CONTRACT_VERIFIED |
-| JC2-002 | Reviewed Phase2 codec and regression fixtures | Protocol | LOCAL_MOCK_VERIFIED |
-| JC2-003 | Dual-adapter raw USB HCI/BLE transport | Transport | LOCAL_MOCK_VERIFIED / WINDOWS_COMPILE_VERIFIED |
-| JC2-004 | Canonical model, configuration and source-aware mapping | Integrator | LOCAL_MOCK_VERIFIED |
-| JC2-005 | VIIPER output and scoped Windows installation | Output/spec | LOCAL_MOCK_VERIFIED / WINDOWS_COMPILE_VERIFIED |
-| JC2-006 | Background runtime, IPC and CLI | Integrator | LOCAL_MOCK_VERIFIED |
-| JC2-006-UI | Native liquid GUI, English skill, rendered review | Transport/UI + Integrator | LOCAL_MOCK_VERIFIED / NATIVE_RENDER_REVIEWED |
-| JC2-007 | Deterministic integration tests and Windows CI | Protocol/release + Integrator | RC1_CI_VERIFIED / RC2_PENDING |
-| JC2-008 | Review, package and publish prerelease | Protocol/release + Integrator | RC1_UNPUBLISHED / RC2_IN_PROGRESS |
+| JC2-001 | AEL specification and acceptance contracts | Output/spec | CI_VERIFIED |
+| JC2-002 | Reviewed Phase2 numerical codec, Phase3 boundaries and regression fixtures | Protocol + Transport | CI_VERIFIED (mocks) |
+| JC2-003 | Dual-adapter raw USB HCI/BLE transport | Transport | CI_VERIFIED (mocks and native Windows build) |
+| JC2-004 | Canonical model, configuration and source-aware mapping | Integrator | CI_VERIFIED (mocks) |
+| JC2-005 | VIIPER output and scoped Windows installation | Output/spec | CI_VERIFIED (mocks and native Windows build) |
+| JC2-006 | Background runtime, IPC and CLI | Integrator | CI_VERIFIED (mocks) |
+| JC2-006-UI | Native liquid GUI, English skill, rendered review | Transport/UI + Integrator | CI_VERIFIED / NATIVE_RENDER_REVIEWED |
+| JC2-007 | Deterministic integration tests and Windows CI | Protocol/release + Integrator | CI_VERIFIED (RC2 `91165cc`) |
+| JC2-008 | Review, package and publish prerelease | Protocol/release + Integrator | PUBLISHED_PRERELEASE (RC2 `91165cc`) |
 | JC2-HW | Two UB500 + L/R + physical G600 acceptance | Owner hardware | NOT_RUN |
 
 Workers do not change another owner's files without a handoff. The integrator alone
 updates this record, shared APIs, manifests, the dependency lock and publication.
+
+## Published result
+
+[Public prerelease v0.1.0-rc.2](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.2)
+uses source `91165cc167bf3b8b840ad9cc14985d762f3be93f`.
+[Workflow 49376372561](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561)
+completed all four jobs successfully: Linux validation, Windows validation and
+runtime packaging, corresponding source, and verified publication. The rc.1
+candidate remains unpublished. The later documentation-only completion commit
+records these observed results and does not retag or rebuild the release.
+
+Physical acceptance, including G600 / G HUB coexistence, remains `NOT_RUN`; this
+release completes software implementation, automated acceptance and distribution.

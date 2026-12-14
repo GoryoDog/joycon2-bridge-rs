@@ -5,12 +5,14 @@ the required evidence; a source implementation or test name is not an execution
 result. Automated software results do not establish driver loading, physical input
 delivery, or device coexistence.
 
-## Current target: v0.1.0-rc.2
+## Current prerelease: v0.1.0-rc.2
 
-The current release target is **v0.1.0-rc.2**. Its fresh CI, archive verification,
-and publication are **`NOT_RUN`** until evidence for its own source revision is
-recorded. The earlier **v0.1.0-rc.1 draft was not published**; its execution
-results below are retained as historical evidence and do not qualify RC2.
+[v0.1.0-rc.2][release] is a published prerelease. Its fresh Linux/Windows software
+gates, uploaded-asset receipts, and exact published tag are **`CI_VERIFIED`** at
+the revision below. Independent inspection of the actual runtime/source archives
+and receipt verification against those downloaded bytes also passed. All
+physical-hardware cases remain **`NOT_RUN`**. The earlier **v0.1.0-rc.1 draft was
+not published**; its separate historical record does not qualify RC2.
 
 RC2 incorporates the reviewed motion boundary correction: raw GATT motion length
 zero resets only motion/clock history and advances the motion epoch; a valid
@@ -18,22 +20,56 @@ four-byte duration-zero motion block retains that history. The next first
 quaternion after a length-zero boundary seeds orientation without inventing a
 cross-boundary gyro delta. Independent regressions cover both cases while keeping
 valid controls, report provenance, and controller-session identity intact.
-The AEL invariant is `motion_history_boundary`; its verifier bindings do not
-substitute for executing those regressions.
+The AEL invariant is `motion_history_boundary`. Both regressions were executed
+successfully in the fresh Linux and Windows jobs; binding resolution alone is
+not the evidence of that execution.
 
-## Historical RC1 execution evidence
+## RC2 execution evidence
 
-Revision: [`74ae284dd75b461ee0e4982459c133623c8984a3`][revision].
-Observed on 2026-12-15 JST in [workflow run `49369440874`][run].
+Revision: [`91165cc167bf3b8b840ad9cc14985d762f3be93f`][revision].
+Observed on 2026-12-15 JST in [workflow run `49376372561`][run].
 
 | Evidence | Observed result |
 | --- | --- |
-| [Linux job `151937963381`][linux] | Passed formatting, Clippy with warnings denied, 85 workspace Rust tests, 2 driver-extractor tests, 11 Node packaging tests, deterministic CLI smoke, and byte-verified upstream driver extraction. |
-| [Windows job `151937964094`][windows] | Passed formatting, Clippy with warnings denied, 89 workspace Rust tests, 2 driver-extractor tests, 11 Node packaging tests, the actual native GUI release build, deterministic CLI smoke, signed-file verification, and allowlisted runtime packaging. |
-| [AEL 0.2.0 strict locked check in the Linux job][linux] | 48 entities; 0 active changes; 0 errors and 0 warnings; ownership/anchor coverage 189/189; 47/47 verifier anchors resolved. The ordinary check did not use `--yes`. Anchor resolution does not execute the tests; their execution is recorded separately above. |
+| [Linux job `151962749897`][linux] | Passed formatting, Clippy with warnings denied, 86 workspace Rust tests, 2 driver-extractor tests, 16 Node packaging tests, deterministic CLI smoke, and byte-verified upstream driver extraction. |
+| [Windows job `151962748672`][windows] | Passed formatting, Clippy with warnings denied, 90 workspace Rust tests, 2 driver-extractor tests, 16 Node packaging tests, the actual native GUI release build, deterministic CLI smoke, signed-file verification, and allowlisted runtime packaging. |
+| [AEL 0.2.0 strict locked check in the Linux job][linux] | 50 entities; 0 active changes; 0 errors and 0 warnings; ownership/anchor coverage 193/193; 49/49 verifier anchors resolved. The ordinary check did not use `--yes`. Anchor resolution does not execute the tests; their execution is recorded separately above. |
 | [Actual release PE dependency inspection][pe] | `dumpbin /DEPENDENTS` inspected the built `joycon2-bridge.exe`. No external MSVC or debug CRT DLL dependency was present. The build used `-C target-feature=+crt-static`; the conclusion comes from the resulting PE inspection, not the flag alone. |
 | [Windows signature verification][windows] | `Get-AuthenticodeSignature` returned `Valid` for both `usbip2_ude.cat` and `usbip2_filter.sys`, with signer `Microsoft Windows Hardware Compatibility Publisher`. No driver was installed or loaded in this check. |
 | [Native interface capture review](../design/verification.md) | Seven actual Linux egui/OpenGL captures and their metadata were reviewed. The 12 UI regression tests also passed within both workspace suites. Each capture identifies its simulated state. |
+| [Corresponding-source job `151966325953`][sources] | Generated the source archive for the exact committed release revision with vendored dependencies and retained license/provenance files; the publication job checked its archive checksum. Independent inspection of the actual archive also passed, as recorded below. |
+| [Publication job `151967163820`][publication] | Passed both draft receipt checks, published release `482209348` by ID, and passed the published receipt and actual Git tag checks. All three uploaded asset names, sizes and SHA-256 digests matched the local files. The public release is `draft=false`, `prerelease=true`, and its direct Git tag points to the exact revision above. |
+
+### Published asset identities
+
+These are the public release files, not the outer GitHub Actions artifact ZIPs.
+The [preserved publication receipts][receipts] and [published prerelease][release]
+identify the same release and asset digests.
+
+| Public asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `joycon2-bridge-v0.1.0-rc.2-windows-x64.zip` | 10,323,943 | `73fdaffbe0346ac07d0c122aa52d6bc2ee40e7947ce99f7e6e91e07e27cfa96b` |
+| `joycon2-bridge-v0.1.0-rc.2-corresponding-source.tar.gz` | 82,510,463 | `33422035a3493dbbe0c915720aec88c6829edb0840bb8494bf255659e79a6682` |
+| `SHA256SUMS` | 230 | `b33b4dfdd35903b2c510aa3736a5d8269942eef2dd09dc379a4e0e285de89ff5` |
+
+### Independent archive and receipt review
+
+The [public artifact audit][artifact-audit] records checks against the actual
+downloaded RC2 artifacts and the public release, rather than reconstructing
+packages from the working tree.
+
+| Review | Observed result |
+| --- | --- |
+| Runtime archive | PASS: 43 ZIP members, valid CRCs, expected manifest and pinned sidecar/driver content, 20 committed text files, seven native PNG/metadata pairs, and no broken operator-document links. The actual application PE imports matched the CI `dumpbin` report. |
+| Corresponding source | PASS: all 104 project files matched the exact release Git blobs; 485 Rust package checksums and 24,703 vendored Rust file checksums matched. Static-CRT/MSVC build instructions, vendor configuration, and the Phase3 decoder revision were present. |
+| Upstream provenance and licenses | PASS: 467 VIIPER and 314 usbip-win2 original files matched the pinned upstream archives; 1,129 vendored Go files were present with the original `go.mod`/`go.sum` retained. The archive contained 818 license/copying files. |
+| Release receipts | PASS: downloaded draft/publication receipts, the independent live API response, and the Git tag agreed on release ID, exact commit, asset IDs, sizes, and digests. The committed draft and published receipt CLI verifiers both passed against the audited runtime/source bytes. RC1 remained unchanged and unpublished. |
+
+The archive inspections did not execute Windows binaries, load drivers, access
+controllers, or perform a new source build. They verify distribution contents
+and identity; the Windows CI above supplies the separate build/test evidence.
+
+### Limits of the software evidence
 
 The Windows workspace count includes three real temporary-directory DACL tests
 and one real owned-child job-lifecycle test that are absent from the Linux
@@ -54,19 +90,19 @@ or a mock device inventory were exercised successfully in CI. `CI_VERIFIED`
 identifies an actual build/tooling or Windows user-mode operation. Neither status
 is `HARDWARE_VERIFIED`.
 
-## Automated and mock acceptance — historical RC1 results
+## Automated and mock acceptance
 
-The following results apply only to the historical revision above. Every RC2
-release gate requires a fresh result tied to the eventual RC2 revision.
+The following results apply to RC2 revision `91165cc167bf3b8b840ad9cc14985d762f3be93f`.
 
-| ID | Acceptance criterion | Required evidence | Historical RC1 execution evidence |
+| ID | Acceptance criterion | Required evidence | Current RC2 execution evidence |
 | --- | --- | --- | --- |
 | AEL-01 | The canonical v0.2.0 schema compiles, owners do not overlap ambiguously, declared boundaries hold, and live bindings resolve. | Exact AEL version; strict check output; reviewed lock changes. | `CI_VERIFIED`: ordinary locked AEL gate passed in [Linux CI][linux]. |
 | CORE-01 | Mappings preserve button transitions and accumulated mouse deltas under deterministic event sequences. | Targeted tests with independently specified expected actions. | `MOCK_VERIFIED`: 12 core tests and the engine pipeline tests passed in [Linux][linux] and [Windows][windows] CI. |
 | CORE-02 | Disconnect, stop, and mapping changes release only inputs owned by the affected bridge sources. | Multi-source held-key and mouse-button regression tests. | `MOCK_VERIFIED`: core source-ownership/release regressions and engine stop tests passed in [Linux][linux] and [Windows][windows] CI. |
 | CORE-03 | Expired, duplicate, or reordered observations cannot resurrect retired keys or replay relative motion after a queue delay. | Retired-source watermark and delayed-queue regression tests with caller-supplied timestamps. | `MOCK_VERIFIED`: core watermark and `delayed_queue_cannot_replay_old_presses_or_relative_motion` regressions passed in [Linux][linux] and [Windows][windows] CI. |
-| CODEC-01 | Known report formats decode fixed expected values; unknown versions and truncated payloads return errors. | Synthetic or sanitized attributable fixtures and parser tests. | `MOCK_VERIFIED`: 16 codec tests passed in [Linux][linux] and [Windows][windows] CI, including malformed motion preserving valid control releases. |
+| CODEC-01 | Known report formats decode fixed expected values; unknown versions and truncated payloads return errors. | Synthetic or sanitized attributable fixtures and parser tests. | `MOCK_VERIFIED`: 17 codec tests passed in [Linux][linux] and [Windows][windows] CI, including malformed motion preserving valid control releases. |
 | CODEC-02 | Raw GATT payload framing is distinct from report-ID-prefixed packets, and uncertain sensor values retain explicit provenance. | Framing and metadata regression tests. | `MOCK_VERIFIED`: explicit framing and configuration/provenance tests passed in [Linux][linux] and [Windows][windows] CI. |
+| CODEC-03 | A zero-length motion envelope resets only motion/clock history; a valid four-byte zero-duration block retains history and its epoch. | Independent left/right sequence tests covering gyro reseeding, retained controls/session/provenance, clock origin, and subsequent analytic angular velocity. | `MOCK_VERIFIED`: `zero_length_motion_resets_only_motion_history_and_reseeds_gyro` and `zero_duration_motion_retains_history_epoch_and_rate` passed in [Linux][linux] and [Windows][windows] CI. The [local before/after record](../research/codec-validation.md#phase3-boundary-correction) proves the zero-length regression failed before the fix; clock preservation distinguishes a 107000 µs arrival from its 105000 µs mapped time. |
 | TRANS-01 | Each adapter has independent identity, lifecycle, and reconnect behavior; enumeration order cannot silently swap logical sides. | Mock inventory and interleaved reconnect tests. | `MOCK_VERIFIED`: physical-selector lease and interleaved reconnect tests passed within the 20 transport tests in [Linux][linux] and [Windows][windows] CI. Real adapters remain HW-01/HW-02. |
 | TRANS-02 | Transport errors are propagated, stale handles are retired, and mocks cannot silently select real hardware. | Deterministic transport-failure tests and backend selection tests. | `MOCK_VERIFIED`: scripted HCI status/firmware failure, cancellation and explicit backend checks passed in [Linux][linux] and [Windows][windows] CI. Actual USB handle recovery remains HW-03. |
 | OUT-01 | VIIPER endpoints are loopback-only; automatic first-interface attachment is disabled in managed mode. | Configuration validation and mocked API/attachment tests. | `MOCK_VERIFIED`: output configuration and four mock TCP protocol tests passed in [Linux][linux] and [Windows][windows] CI; the managed process arguments were reviewed. |
@@ -78,14 +114,42 @@ release gate requires a fresh result tied to the eventual RC2 revision.
 | APP-02 | Local control rejects unauthenticated messages; Windows state permits only the user, SYSTEM, and Administrators and refuses unsupported or unrelated directories. | Local TCP authentication test and Windows temporary-directory DACL tests, including a deliberately broadened ACL. | `CI_VERIFIED`: real loopback authentication/fragmentation tests and all three Windows temporary-directory DACL tests passed in [Windows CI][windows]. |
 | APP-03 | Output errors become terminal; recording-flush failures still finalize lifecycle; failed saves remain dirty and final settings persist on normal shutdown. | Injected output/disk-failure tests and separate-process stop/persistence integration test. | `MOCK_VERIFIED` for injected failures; `CI_VERIFIED` for separate-process stop/settings persistence in [Linux][linux] and [Windows][windows] CI. |
 | UI-01 | The native interface follows the approved white/light-gray direction, supports keyboard operation and reduced motion, and clearly labels simulated previews. | UI regression tests and rendered screenshots from actual egui windows at recorded sizes/scales; hardware state remains distinct. | `CI_VERIFIED` for 12 UI tests on both platforms; seven actual Linux native captures reviewed in the [UI evidence record](../design/verification.md). Windows interactive accessibility/display behavior and connected hardware remain unverified. |
-| REL-01 | Formatting, lint, Rust tests, Windows build/tests, and AEL gates pass for the release revision. | CI logs and source revision. | `CI_VERIFIED`: all listed gates passed at [revision 74ae284][revision] in [Linux][linux] and [Windows][windows] CI. |
-| REL-02 | Package contents follow an explicit allowlist, include licenses/provenance, and have reproducible checksums. | Package inventory, checksum artifact, release notes, source revision. | RC1 runtime/source archive checks, 11 packaging tests, and its original draft's three-asset receipt verification passed. RC1 was not published and is superseded by RC2. RC2 archive, receipt, and publication checks remain `NOT_RUN`. |
+| REL-01 | Formatting, lint, Rust tests, Windows build/tests, and AEL gates pass for the release revision. | CI logs and source revision. | `CI_VERIFIED`: all listed gates passed at [revision 91165cc][revision] in [Linux][linux] and [Windows][windows] CI. |
+| REL-02 | Package contents follow an explicit allowlist, include licenses/provenance, and have reproducible checksums. | Package inventory, checksum artifact, release notes, source revision. | `CI_VERIFIED` for 16 packaging tests, fresh runtime/source generation, three matching uploaded-asset receipts, and the exact public release/tag in [publication CI][publication]. Independent actual-byte archive and receipt review also passed in the [public artifact audit][artifact-audit]; no hardware claim follows from publication. |
 
-[revision]: https://github.com/GoryoDog/joycon2-bridge-rs/commit/74ae284dd75b461ee0e4982459c133623c8984a3
-[run]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874
-[linux]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874/job/151937963381
-[windows]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874/job/151937964094
-[pe]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874/artifacts/16798603849
+[revision]: https://github.com/GoryoDog/joycon2-bridge-rs/commit/91165cc167bf3b8b840ad9cc14985d762f3be93f
+[run]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561
+[linux]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561/job/151962749897
+[windows]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561/job/151962748672
+[pe]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561/artifacts/16802008335
+[sources]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561/job/151966325953
+[publication]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561/job/151967163820
+[receipts]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49376372561/artifacts/16801919164
+[release]: https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.2
+[artifact-audit]: https://github.com/GoryoDog/joycon2-bridge-rs/blob/main/docs/validation/rc2-artifact-audit.json
+
+## Historical RC1 execution evidence
+
+The unpublished RC1 draft used revision
+[`74ae284dd75b461ee0e4982459c133623c8984a3`][rc1-revision] and
+[workflow run `49369440874`][rc1-run], observed on 2026-12-15 JST.
+These results apply only to that older revision, before the motion boundary
+correction and publication-discovery fix.
+
+| Historical evidence | Observed result |
+| --- | --- |
+| [RC1 Linux job `151937963381`][rc1-linux] | 85 workspace Rust tests, 2 extractor tests and 11 Node tests passed, together with formatting, Clippy, CLI smoke and pinned driver extraction. |
+| [RC1 Windows job `151937964094`][rc1-windows] | 89 workspace Rust tests, 2 extractor tests and 11 Node tests passed, together with native release build, CLI smoke, signed-file trust and runtime packaging. Its catalog and filter each reported `Valid` with Microsoft Windows Hardware Compatibility Publisher signer. |
+| [RC1 AEL gate][rc1-linux] | 48 entities; 0 errors/warnings; 189/189 public symbols covered; 47/47 verifier anchors resolved. |
+| [RC1 PE inspection][rc1-pe] | The actual older release executable had no external MSVC/debug CRT dependency. |
+| [RC1 publication attempt][rc1-publication] | The workflow stopped at HTTP 404 from draft-by-tag discovery before publication. The original archives and three-asset draft receipt were independently verified after that failure. The draft was not published and is superseded by RC2. |
+
+[rc1-revision]: https://github.com/GoryoDog/joycon2-bridge-rs/commit/74ae284dd75b461ee0e4982459c133623c8984a3
+[rc1-run]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874
+[rc1-linux]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874/job/151937963381
+[rc1-windows]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874/job/151937964094
+[rc1-pe]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874/artifacts/16798603849
+[rc1-publication]: https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874/job/151944073351
 
 ## Hardware acceptance
 
