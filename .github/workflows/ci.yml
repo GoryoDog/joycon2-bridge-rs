@@ -87,9 +87,41 @@ jobs:
           cargo test --manifest-path release/extractor/Cargo.toml --locked --target-dir dist/extractor-target
           node --test scripts/package-release.test.mjs scripts/prepare-driver-bundle.test.mjs
       - name: Build actual native GUI release executable
-        run: cargo build --release --locked -p jc2-app
+        env:
+          RUSTFLAGS: '-C target-feature=+crt-static'
+        run: cargo build --release --locked -p jc2-app --target x86_64-pc-windows-msvc
+      - name: Reject external MSVC and debug CRT dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (!(Test-Path -LiteralPath $vswhere -PathType Leaf)) { throw 'Installed vswhere.exe was not found.' }
+          $dumpbinPaths = @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe')
+          if ($LASTEXITCODE -ne 0 -or $dumpbinPaths.Count -eq 0) { throw 'The installed MSVC dumpbin.exe was not found.' }
+          $dumpbin = $dumpbinPaths | Sort-Object -Descending | Select-Object -First 1
+          $application = (Resolve-Path 'target/x86_64-pc-windows-msvc/release/joycon2-bridge.exe').Path
+          $dependencyOutput = @(& $dumpbin /NOLOGO /DEPENDENTS $application 2>&1)
+          $dumpbinExit = $LASTEXITCODE
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          (@("Tool: $dumpbin", "Image: $application", '') + $dependencyOutput) | Set-Content -LiteralPath dist/windows-pe-dependencies.txt -Encoding utf8NoBOM
+          $dependencyOutput | Write-Output
+          if ($dumpbinExit -ne 0) { throw "dumpbin failed with exit code $dumpbinExit" }
+          $dependencies = @($dependencyOutput | ForEach-Object { if ($_ -match '^\s+([^\s]+\.dll)\s*$') { $Matches[1] } })
+          if ($dependencies.Count -eq 0) { throw 'No DLL dependency lines were parsed; the portability gate cannot pass.' }
+          # MSVCRT.dll is a Windows system component. Versioned MSVCR DLLs and
+          # every debug CRT are external dependencies absent from this bundle.
+          $unbundledCrt = @($dependencies | Where-Object { $_ -ne 'msvcrt.dll' -and $_ -match '^(?:vcruntime.*|msvcp.*|concrt.*|msvcr.*|ucrtbased)\.dll$' })
+          if ($unbundledCrt.Count -gt 0) { throw "Unbundled MSVC/debug CRT imports: $($unbundledCrt -join ', ')" }
+      - name: Preserve PE dependency inspection
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-pe-dependencies
+          if-no-files-found: ignore
+          retention-days: 14
+          path: dist/windows-pe-dependencies.txt
       - name: Deterministic command-line smoke
-        run: node scripts/package-release-smoke.mjs --app target/release/joycon2-bridge.exe
+        run: node scripts/package-release-smoke.mjs --app target/x86_64-pc-windows-msvc/release/joycon2-bridge.exe
       - name: Extract four unchanged signed driver files without installation
         run: node scripts/prepare-driver-bundle.mjs --cache dist/cache --output dist/driver-bundle
       - name: Verify upstream catalog and filter signatures without loading drivers
@@ -102,7 +134,7 @@ jobs:
             Write-Output "$name : $($signature.Status) : $($signature.SignerCertificate.Subject)"
           }
       - name: Package explicit runtime allowlist
-        run: node scripts/package-release.mjs binary --app target/release/joycon2-bridge.exe --drivers dist/driver-bundle --cache dist/cache --output dist/windows-release --commit ${{ github.sha }} --validation CI_VERIFIED
+        run: node scripts/package-release.mjs binary --app target/x86_64-pc-windows-msvc/release/joycon2-bridge.exe --drivers dist/driver-bundle --cache dist/cache --output dist/windows-release --commit ${{ github.sha }} --validation CI_VERIFIED
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-runtime

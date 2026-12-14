@@ -47,13 +47,24 @@ It accepts only the exact SHA-256-pinned public usbip installer, reads it as an
 archive, selects four exact `{tmp}` entries and never executes setup code. A
 second hash check in the JavaScript orchestration verifies all extracted files.
 
-```sh
+In Windows PowerShell:
+
+```powershell
 node --test scripts/package-release.test.mjs scripts/prepare-driver-bundle.test.mjs
 node scripts/prepare-driver-bundle.mjs --cache dist/cache --output dist/driver-bundle
-cargo build --release --locked -p jc2-app
-node scripts/package-release-smoke.mjs --app target/release/joycon2-bridge.exe
-node scripts/package-release.mjs binary --app target/release/joycon2-bridge.exe --drivers dist/driver-bundle --commit FULL_COMMIT_SHA --output dist/windows-release
+$env:RUSTFLAGS = '-C target-feature=+crt-static'
+cargo build --release --locked -p jc2-app --target x86_64-pc-windows-msvc
+node scripts/package-release-smoke.mjs --app target/x86_64-pc-windows-msvc/release/joycon2-bridge.exe
+node scripts/package-release.mjs binary --app target/x86_64-pc-windows-msvc/release/joycon2-bridge.exe --drivers dist/driver-bundle --commit FULL_COMMIT_SHA --output dist/windows-release
 ```
+
+The release build links the CRT statically and names the Windows MSVC target
+explicitly. CI locates `dumpbin.exe` through the installed `vswhere.exe`, inspects
+the actual PE dependencies, and rejects MSVC redistributable or debug CRT DLL
+imports absent from the bundle. Windows system DLLs remain operating-system
+prerequisites. The raw inspection output is retained in the
+`windows-pe-dependencies` CI artifact, including when the dependency gate fails.
+Dependency inspection is a build gate, not a claim about an unbuilt executable.
 
 The binary packaging command is intended for a Windows build. It refuses a
 non-PE application, missing notices, a dirty tracked worktree, a source revision
@@ -74,7 +85,8 @@ instructions and source manifest.
 
 Every main-branch push and pull request runs Linux/Windows formatting, Clippy,
 tests, packaging contract tests and deterministic mock smoke. Windows builds the
-actual eframe GUI executable and creates a reviewable artifact. Linux also checks
+actual eframe GUI executable, verifies its PE runtime dependencies, and creates a
+reviewable artifact. Linux also checks
 the locked AEL 0.2.0 contract. Neither job pairs a controller or installs a driver.
 
 Only a successful push to `main` whose head commit message contains `[release]`

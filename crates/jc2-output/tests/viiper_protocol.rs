@@ -104,8 +104,14 @@ impl Server {
 }
 
 fn serve(mut stream: TcpStream, events: Arc<Mutex<Vec<Observed>>>) {
+    // Winsock accept inherits listener properties. Our listener polls without
+    // blocking, but each dedicated handler uses blocking I/O with deadlines.
+    stream.set_nonblocking(false).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(3)))
         .unwrap();
     let mut command = Vec::new();
     let mut byte = [0];
@@ -262,6 +268,54 @@ fn partial_connect_failure_releases_first_attachment_and_owned_bus() {
     let events = server.finish();
     assert!(events.contains(&Observed::Detach("7-1".into())));
     assert!(!events.contains(&Observed::Detach("7-2".into())));
+}
+
+#[test]
+fn accepted_nonblocking_socket_waits_for_delayed_and_fragmented_hid_input() {
+    // Reproduce Winsock's accepted-socket property inheritance on every OS.
+    // The handler must establish its own blocking/read-deadline contract.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let observed = events.clone();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let (finished_tx, finished_rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        ready_tx.send(()).unwrap();
+        serve(stream, observed);
+        finished_tx.send(()).unwrap();
+    });
+    let mut client = TcpStream::connect(address).unwrap();
+    ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(
+        matches!(
+            finished_rx.recv_timeout(Duration::from_millis(50)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ),
+        "handler must remain connected while its command has not arrived"
+    );
+    client.write_all(b"bus/7/1\0").unwrap();
+    // A keyboard header declares one key, but the payload arrives later.
+    client.write_all(&[1, 1]).unwrap();
+    assert!(
+        matches!(
+            finished_rx.recv_timeout(Duration::from_millis(50)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ),
+        "handler must wait for the declared key byte rather than drop the stream"
+    );
+    client.write_all(&[4]).unwrap();
+    client.shutdown(std::net::Shutdown::Write).unwrap();
+    worker.join().unwrap();
+    assert_eq!(
+        *events.lock().unwrap(),
+        [
+            Observed::Command("bus/7/1".into()),
+            Observed::Keyboard(vec![1, 1, 4]),
+        ]
+    );
 }
 
 #[test]

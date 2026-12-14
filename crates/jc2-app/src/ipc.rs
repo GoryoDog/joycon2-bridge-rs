@@ -113,8 +113,6 @@ impl Server {
                 while !flag.load(Ordering::Relaxed) {
                     match listener.accept() {
                         Ok((mut stream, peer)) if peer.ip().is_loopback() => {
-                            let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
-                            let _ = stream.set_write_timeout(Some(Duration::from_millis(300)));
                             let response = handle(&mut stream, &secret, &snapshot, &commands);
                             if let Ok(data) = serde_json::to_vec(&response) {
                                 let _ = stream.write_all(&data);
@@ -161,6 +159,16 @@ fn handle(
     snapshot: &Arc<Mutex<EngineSnapshot>>,
     commands: &mpsc::Sender<Message>,
 ) -> Reply {
+    // Winsock accepts can inherit the nonblocking listener mode. This handler
+    // performs bounded blocking IO, including requests split across TCP reads.
+    if stream
+        .set_nonblocking(false)
+        .and_then(|_| stream.set_read_timeout(Some(Duration::from_millis(300))))
+        .and_then(|_| stream.set_write_timeout(Some(Duration::from_millis(300))))
+        .is_err()
+    {
+        return Reply::error("could not configure the local control connection");
+    }
     let mut data = String::new();
     if BufReader::new(stream.take(MAX_MESSAGE + 1))
         .read_line(&mut data)
@@ -235,6 +243,33 @@ pub fn request(directory: &Path, body: EngineCommand) -> Result<Reply, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fragmented_control_request_survives_inherited_nonblocking_socket() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (ready, accepted) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            // Model Winsock's inheritance on every test platform.
+            stream.set_nonblocking(true).unwrap();
+            let snapshot = Arc::new(Mutex::new(EngineSnapshot::new(true)));
+            let (commands, _requests) = mpsc::channel();
+            ready.send(()).unwrap();
+            handle(&mut stream, "unit-test", &snapshot, &commands)
+        });
+        let mut client = TcpStream::connect(address).unwrap();
+        accepted.recv_timeout(Duration::from_secs(1)).unwrap();
+        client.write_all(b"{\"token\":\"unit-").unwrap();
+        thread::sleep(Duration::from_millis(20));
+        let _ = client.write_all(b"test\",\"body\":{\"command\":\"status\"}}\n");
+        let reply = worker.join().unwrap();
+        assert!(
+            reply.ok,
+            "fragmented status request failed: {:?}",
+            reply.message
+        );
+        assert!(reply.snapshot.unwrap().mock);
+    }
     #[test]
     fn authenticated_status_survives_client_disconnect_and_rejects_wrong_token() {
         let dir = tempfile::tempdir().unwrap();

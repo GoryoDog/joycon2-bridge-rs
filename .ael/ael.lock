@@ -7,6 +7,11 @@
           "signature_hash": "7396d684bd36fdb5cf3288e462b5a2914af9dd4471da8deb9f137ca1631289c1",
           "body_hash": "bab89db3d4d4b7aee34a3e0259bbf31df4fea30f7556099a4f0bd9f8fd366b97"
         },
+        "crates::jc2-app::src::ipc::tests::fragmented_control_request_survives_inherited_nonblocking_socket": {
+          "file": "crates/jc2-app/src/ipc.rs",
+          "signature_hash": "1bade52825b15166c92453580ddd75c124a3f8a339f1362825204f7d9e99d15b",
+          "body_hash": "dfe2674c7b4624d6d20e099afe354a7405fc6735a18d31a4c32677685d1120cc"
+        },
         "crates::jc2-app::src::windows_privacy::tests::private_state_directory_reopens_and_nested_capture_inherits_private_access": {
           "file": "crates/jc2-app/src/windows_privacy.rs",
           "signature_hash": "cd149d67e6ec9643cac6301c349d1ffa355cf627d379441cc23f8ee273278a40",
@@ -197,6 +202,11 @@
         }
       },
       "verifier_symbols": {
+        "crates::jc2-output::tests::viiper_protocol::accepted_nonblocking_socket_waits_for_delayed_and_fragmented_hid_input": {
+          "file": "crates/jc2-output/tests/viiper_protocol.rs",
+          "signature_hash": "132a8d5f1dec116e3c5bcf0bc73a16d64db3cba24175fdb980e8598f81e94a40",
+          "body_hash": "ab79c1005aaa15ebbb039efd47173cf09be8c6cc68da9b0d22aaec774e697239"
+        },
         "crates::jc2-output::tests::viiper_protocol::tcp_lifecycle_preserves_reports_and_detaches_only_owned_devices": {
           "file": "crates/jc2-output/tests/viiper_protocol.rs",
           "signature_hash": "53fa85cde583c9b48511df72ac5c257cec0978be450d98d41fe5f4715d40a16e",

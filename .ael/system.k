@@ -361,7 +361,7 @@ impl.Bind(ref.component("app").operation("process_report")) {
 }
 impl.Bind(ref.interface("engine_control_protocol")) { code = [impl.symbol("Request", "crates/jc2-app/src/ipc.rs"), impl.symbol("Endpoint", "crates/jc2-app/src/ipc.rs")] }
 impl.Bind(ref.constraint("authenticated_local_ui_control")) {
-    verified_by = [impl.symbol("authenticated_status_survives_client_disconnect_and_rejects_wrong_token", "crates/jc2-app/src/ipc.rs"), impl.symbol("private_state_directory_reopens_and_nested_capture_inherits_private_access", "crates/jc2-app/src/windows_privacy.rs"), impl.symbol("unrelated_nonempty_directory_is_not_adopted_or_rewritten", "crates/jc2-app/src/windows_privacy.rs"), impl.symbol("protected_state_acl_rejects_an_added_broad_principal", "crates/jc2-app/src/windows_privacy.rs")]
+    verified_by = [impl.symbol("authenticated_status_survives_client_disconnect_and_rejects_wrong_token", "crates/jc2-app/src/ipc.rs"), impl.symbol("fragmented_control_request_survives_inherited_nonblocking_socket", "crates/jc2-app/src/ipc.rs"), impl.symbol("private_state_directory_reopens_and_nested_capture_inherits_private_access", "crates/jc2-app/src/windows_privacy.rs"), impl.symbol("unrelated_nonempty_directory_is_not_adopted_or_rewritten", "crates/jc2-app/src/windows_privacy.rs"), impl.symbol("protected_state_acl_rejects_an_added_broad_principal", "crates/jc2-app/src/windows_privacy.rs")]
 }
 
 impl.Bind(ref.constraint("native_accessible_visuals")) {
@@ -475,7 +475,7 @@ ael.Invariant("owned_install_plans") {
 
 impl.Bind(ref.component("output")) {
     code = [impl.symbol("ViiperSink", "crates/jc2-output/src/viiper.rs")]
-    verified_by = [impl.symbol("tcp_lifecycle_preserves_reports_and_detaches_only_owned_devices", "crates/jc2-output/tests/viiper_protocol.rs")]
+    verified_by = [impl.symbol("tcp_lifecycle_preserves_reports_and_detaches_only_owned_devices", "crates/jc2-output/tests/viiper_protocol.rs"), impl.symbol("accepted_nonblocking_socket_waits_for_delayed_and_fragmented_hid_input", "crates/jc2-output/tests/viiper_protocol.rs")]
 }
 impl.Bind(ref.component("output").state("session")) { code = [impl.symbol("Session", "crates/jc2-output/src/viiper.rs")] }
 impl.Bind(ref.component("output").state("ownership_ledger")) { code = [impl.symbol("OwnershipLedger", "crates/jc2-output/src/installer.rs")] }
