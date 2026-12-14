@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ConfigError, MotionError};
 
-/// The reviewed ratio codec with the Phase2 density-selector correction.
-pub const DECODER_REVISION: &str = "phase2-2026-12-15-density-accel-bit0-gyro-bit1";
+/// The reviewed ratio/density codec with the Phase3 zero-length reset boundary.
+pub const DECODER_REVISION: &str = "phase3-2026-12-15-zero-length-reset";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

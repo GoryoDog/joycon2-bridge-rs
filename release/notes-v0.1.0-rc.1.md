@@ -1,15 +1,19 @@
-# Joy-Con 2 Bridge v0.1.0-rc.1
+# Joy-Con 2 Bridge v0.1.0-rc.1 — historical unpublished draft
 
-Initial Python-free Windows x64 implementation, published as a prerelease.
-**Physical hardware acceptance remains NOT_RUN.** This release is for review and
-controlled hardware validation, with exact automated results attached to its
-source commit and workflow run.
+This candidate was **not published**. Its source commit was
+`74ae284dd75b461ee0e4982459c133623c8984a3`. The Linux, Windows and source-archive
+jobs passed, but release lookup by tag returned HTTP 404 for the new draft and
+stopped publication in [workflow run 49369440874](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874).
+The subsequently reviewed Phase3 zero-length motion-history correction is
+included in the new rc.2 candidate. This document preserves the old artifact
+description; rc.1 remains an unpublished historical draft and is not recovered
+or reused for rc.2. **Physical hardware acceptance remains NOT_RUN.**
 
 ## Included
 
 - Native Rust desktop application and background processing, with independent
   adapter/controller identities and an initial two-UB500 left/right setup.
-- Latest reviewed packed-motion decoding, explicit framing and uncertain-field
+- The then-reviewed Phase2 packed-motion decoding, explicit framing and uncertain-field
   preservation, plus deterministic controls and state cleanup tests.
 - Configurable keyboard/mouse mappings and VIIPER 0.10.0 output integration.
 - Unchanged usbip-win2 0.9.8.1 signed components with hash checks and an explicit
@@ -47,7 +51,7 @@ Keep Windows security policy unchanged. If provisioning is blocked, retain the
 diagnostic and stop that setup attempt. Setup does not fall back to a broader
 filter installation. See the main README for configuration and validation steps.
 
-## Downloads
+## Historical draft artifacts (not public downloads)
 
 - `joycon2-bridge-v0.1.0-rc.1-windows-x64.zip`: application, native sidecar, four
   unchanged signed driver files, notices and manifest.

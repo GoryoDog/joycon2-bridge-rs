@@ -2,7 +2,7 @@
 
 Joy-Con 2 をキーボード・マウス入力として使う、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
 
-**現在は `0.1.0-rc.1` の初期プレリリースです。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
+**現在のリリース候補は `0.1.0-rc.2` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
 
 - [リリースと Windows パッケージ](https://github.com/GoryoDog/joycon2-bridge-rs/releases)
 - [CI の実行結果](https://github.com/GoryoDog/joycon2-bridge-rs/actions)
@@ -32,7 +32,9 @@ Joy-Con 2 をキーボード・マウス入力として使う、Windows 向け�
 
 ## まず画面とモックを試す
 
-リリース ZIP を展開して `joycon2-bridge.exe` を開きます。フォルダー構成は保持してください。GUI のモック起動では OS に入力を送りません。コマンドで確認する場合は PowerShell から次を実行できます。
+リリース ZIP を展開して `joycon2-bridge.exe` を開きます。フォルダー構成は保持してください。`Controllers` → `Connection setup` を開き、下へスクロールして `Virtual keyboard & mouse` の `Setup options` にある `Use simulated controllers` を有効にし、`Start preview` を押します。GUI のモック起動では OS に入力を送りません。実機へ切り替えるときは `Stop` を押し、`Use simulated controllers` を無効にしてから接続設定を進めます。
+
+コマンドで確認する場合は PowerShell から次を実行できます。
 
 ```powershell
 .\joycon2-bridge.exe demo --json

@@ -1,6 +1,7 @@
 # Release contents and verification
 
-This is a Windows x64 prerelease. Hardware acceptance is **NOT_RUN**. Automated
+The current candidate is **v0.1.0-rc.2**, a Windows x64 prerelease. Hardware
+acceptance is **NOT_RUN**. Automated
 tests and a successful native Windows build do not establish radio timing,
 controller interoperability, successful driver loading, or coexistence with a
 physical mouse. Read `RELEASE_NOTES.md` and the main README before setup.
@@ -91,10 +92,30 @@ the locked AEL 0.2.0 contract. Neither job pairs a controller or installs a driv
 
 Only a successful push to `main` whose head commit message contains `[release]`
 can reach the source and publication jobs. Publication uses that exact
-`GITHUB_SHA`, creates a draft prerelease, and uploads the runtime ZIP,
-corresponding source archive and checksums. It checks the draft target and the
-server-reported SHA-256/size of every upload before publishing. It refuses an
-existing tag or release and does not overwrite assets. A failed upload or
-receipt check leaves a draft for review; it does not publish a partial release.
-A rerun after publication stops at the existing-tag guard. Ordinary pushes and
-manual workflow runs do not publish releases.
+`GITHUB_SHA`. Before creation, it refuses an existing exact tag or any release
+using the candidate's tag. It creates a new draft prerelease and uploads the
+runtime ZIP, corresponding source archive and checksums without replacing assets.
+
+The workflow discovers the draft from the authenticated, paginated release list.
+Exactly one matching tag must exist; its target must be the full source commit,
+and its draft/prerelease flags must match. All further operations address that
+numeric release ID, because an unpublished draft is not reliably available
+through the public tag endpoint. Immediately before publication, the workflow
+checks tag absence again and verifies the draft ID, target and server-reported
+SHA-256/size of every uploaded asset. It then publishes only that verified draft
+by ID. The returned public receipt must preserve the same identity, source and
+asset bytes, and the actual Git tag must point directly to the source commit.
+Selected draft/public receipts and the final Git reference are retained as a CI
+artifact.
+
+A failed upload or pre-publication receipt check leaves a draft unpublished for
+review. A post-publication mismatch fails the job without altering tags or
+replacing assets. A rerun stops at the existing-tag/release guard. Ordinary
+pushes and manual workflow runs do not publish releases.
+
+The earlier **v0.1.0-rc.1 remains an unpublished historical draft**. Its automated
+builds passed, but draft lookup by tag failed before publication. The subsequent
+Phase3 motion-history correction is included in rc.2, with fresh build and source
+artifacts. The rc.2 workflow does not publish, delete, replace or reuse the rc.1
+draft or its assets. Historical rc.1 evidence is not evidence of rc.2 CI success;
+consult each archive's exact source commit and workflow URL.

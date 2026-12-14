@@ -1,8 +1,9 @@
 # Codec execution evidence
 
 Date: 2026-12-15 JST. Environment: Linux development host, Rust 1.100.1.
-These results apply to the initial implementation worktree. The release's
-source revision and CI evidence are recorded by the integrator at publication;
+These results cover the initial implementation and the Phase3 boundary correction
+described below. The release's source revision and CI evidence are recorded by
+the integrator at publication;
 this file does not invent an uncreated commit or CI URL.
 
 ## Local automated verification
@@ -10,7 +11,7 @@ this file does not invent an uncreated commit or CI URL.
 | Command / check | Result | Evidence meaning |
 | --- | --- | --- |
 | cargo fmt --package jc2-codec --check | PASS | Codec Rust sources and tests are formatted. |
-| cargo test -p jc2-codec | PASS, 16 integration tests | Synthetic contracts and four public upstream vectors pass. |
+| cargo test --locked --offline -p jc2-codec | PASS, 17 integration tests | Synthetic contracts, distinct zero-length/duration-zero boundaries, and four public upstream vectors pass. |
 | cargo clippy -p jc2-codec --all-targets --no-deps -- -D warnings | PASS | No codec lint warnings; shared dependency diagnostics are owned by their authors. |
 | cargo build -p jc2-codec --example decode_motion | PASS | Standalone Rust offline conformance probe builds. |
 | AEL v0.2.0 check --no-daemon | PASS at initial check | 30 entities, 0 errors, 0 warnings; component ownership resolved. |
@@ -27,6 +28,50 @@ duplicate/reordered reports, loss recovery, long/backwards host gaps, fixed
 bias without learning, zero-motion packets, configuration validation, raw
 unknown fields, sparse history subdivision, spare bits, host-time origin,
 and conservative alias-risk reporting.
+
+## Phase3 boundary correction
+
+The owner's Phase3 integrated analysis dated 2026-12-15, sections 3.2 and 9,
+distinguishes a zero-length motion section from a four-byte header whose duration
+is zero. The former resets decoder history; the latter retains it without
+creating samples. This is an adopted decoder contract. The primary historical
+corpus placed zero-length records at session starts, and this work adds no
+controlled hardware observation of a reset during an established connection.
+
+Before changing the codec, the two new focused regressions were run with:
+
+```text
+cargo test --locked --offline -p jc2-codec --test codec_contract zero_ --target-dir target/codec-phase3
+```
+
+`zero_length_motion_resets_only_motion_history_and_reseeds_gyro` failed at the
+independent expectation that the first post-boundary quaternion has no derived
+gyro. `zero_duration_motion_retains_history_epoch_and_rate` passed. The previous
+combined test had incorrectly required both cases to retain history.
+
+After the fix, the full 17-test codec suite, formatting, and warnings-as-errors
+Clippy check passed:
+
+```text
+cargo fmt --check -p jc2-codec
+cargo test --locked --offline -p jc2-codec --target-dir target/codec-phase3
+cargo clippy --locked --offline -p jc2-codec --all-targets --no-deps --target-dir target/codec-phase3 -- -D warnings
+```
+
+Both boundary regressions run for left and right framing. The zero-length case
+preserves raw bytes, button release, controller identity, session ID, and report
+sequence. A subsequent unrelated orientation seeds a new motion epoch and a
+fresh 300,000 us clock anchor without a rotation or rate; the following analytic
+0.004 rad rotation over 4 ticks at 800 Hz restores 0.8 rad/s. The duration-zero
+case instead preserves the epoch, four-tick support interval, and old clock:
+an arrival at 107,000 us remains mapped to 105,000 us.
+
+The decoder revision is `phase3-2026-12-15-zero-length-reset`. The numeric
+quaternion/density codec and its documented Phase2 differential evidence below
+are unchanged. The much larger C++/Python comparison reported by the Phase3
+research is not claimed as a replay of this Rust implementation. The AEL
+decode operation and both regression symbols have dedicated bindings; final
+architectural acceptance and lock evidence are recorded by the integrator.
 
 ## Private local differential evidence
 

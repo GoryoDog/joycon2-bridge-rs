@@ -2,8 +2,11 @@
 
 ## Revision and attribution
 
-The runtime implements the Phase2 revision dated 2026-12-15:
-phase2-2026-12-15-density-accel-bit0-gyro-bit1.
+The runtime implements revision `phase3-2026-12-15-zero-length-reset`.
+It retains the reviewed Phase2 numeric codec and density-selector correction,
+and adopts the zero-length motion boundary from the owner's Phase3 integrated
+analysis dated 2026-12-15, sections 3.2 and 9. The Phase3 research inspector is
+a separate implementation; its full-corpus results are not Rust-port results.
 
 The motion decoder, history subdivision, and minimum-arrival clock are Rust
 adaptations of work by SmokeyMcGames and Switch2NativeControllerDriver
@@ -60,6 +63,7 @@ The bitstream is least significant bit first. The first 32 bits contain end tick
 
 | Format | Bytes | Samples | Orientation/rotation budgets | Acceleration bits per axis |
 | --- | --- | --- | --- | --- |
+| Motion envelope boundary | 0 | 0 | — | — |
 | No new motion, duration 0 | 4 | 0 | — | — |
 | Pattern 0 | 30 | 1 | 96 | 32 |
 | Pattern 1 | 40 | 2 | 72, 66 | 22, 22 |
@@ -95,6 +99,21 @@ adapter identities is rejected until reset. Create a new decoder for a different
 physical controller rather than reusing another device's captured configuration
 or calibration. Reset on every disconnect/reconnect.
 
+A valid side-specific envelope declaring motion length zero resets only motion
+orientation, tick, and host-clock history, and advances the motion epoch. It
+preserves controller identity, session ID, report sequencing, controls, raw bytes,
+configuration, and fixed bias. The first subsequent encoded quaternion seeds
+history without inventing a gyro value; later directly encoded rotations remain
+usable. In contrast, a complete four-byte motion header with duration zero
+produces no samples and retains history and the current epoch.
+
+This distinction adopts the explicit Phase3 decoder contract. The primary
+research corpus's zero-length records occurred at session starts, while its
+four-byte duration-zero records repeated the prior end tick. This is not a
+controlled observation proving that every firmware emits a reset marker during
+an established connection. The boundary rule prevents an unproven rotation from
+being derived across an absent motion section.
+
 The 12-bit tick wraps modulo 4096. While host history is usable, elapsed ticks
 of zero or above 2048 reject motion. A backwards host timestamp or a gap of at
 least two seconds starts a new motion epoch. A seed quaternion has no derived
@@ -111,6 +130,14 @@ acceleration support interval, raw orientation, rotation increment, and decoded
 angular velocity. A conservative range-times-duration bound marks potential
 rotation aliasing; it is not evidence that aliasing occurred.
 
+The public model reviewed in Phase3 assigns average acceleration to the encoded
+interval's start frame, whereas the transmitted quaternion is its end state.
+Physical sensor acquisition phase remains unverified. This API retains the
+separate support intervals but does not yet expose a known start-reference
+orientation. Consumers must not unconditionally rotate acceleration with the
+same sample's end quaternion, especially after a gap. The current runtime does
+not perform that transform or acceleration-based orientation fusion.
+
 The host clock retains the pinned approach: a half-second minimum-arrival
 window with at most 2 percent slew per elapsed device interval. This port uses
 floating-point microseconds internally to avoid unsigned underflow when early
@@ -123,6 +150,9 @@ quantities. The current implementation does not adopt the experimental causal
 slope estimator. Its observed_ticks_per_host_second field remains unavailable.
 Changing the codec frequency changes decoded direct rotation angles, so a
 measured arrival slope must not silently overwrite it.
+Angular velocity is reconstructed with the codec frequency. A host-seconds
+change rate of the internal quaternion is a different quantity, and physical
+angle accuracy requires independent hardware evidence.
 
 ## Configuration and calibration provenance
 
@@ -141,6 +171,15 @@ always-on bias learning, so that behavior is absent.
 
 No application orientation or magnetic vector is inferred from 0x08 alone.
 Future sensor/fusion support must add separate timed observations and evidence.
+
+The Phase3 review strengthens the 800 Hz interpretation, the existing density
+correction, and retaining unknown flags and scalar values without physical
+labels. It also reports common 0x05 notifications during historical shutdown
+transitions. Those belong to a separate format and acquisition mode, which this
+packed-input implementation does not claim to decode. Candidate temperature
+scales, magnetic observations, and firmware-specific sensor timing are not
+promoted into defaults. Optical deltas are retained even when their scalar is
+255; that scalar has no established universal discard threshold.
 
 ## Verification and remaining work
 

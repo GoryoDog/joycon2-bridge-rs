@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Joy-Con 2 controls and Phase2 packed-motion decoding.
+//! Joy-Con 2 controls, reviewed packed motion, and Phase3 envelope boundaries.
 //!
 //! A Decoder belongs to one controller session. Framing errors reject a report;
 //! motion-only errors preserve usable controls and never commit motion history.
@@ -95,7 +95,11 @@ impl Decoder {
             });
         } else {
             raw_post_motion_tail.extend_from_slice(&bytes[start + declared..]);
-            if declared != 0 {
+            if declared == 0 {
+                // A missing motion section is a reviewed stream boundary. A
+                // four-byte duration-zero header instead keeps motion history.
+                self.motion_state.reset();
+            } else {
                 match self.motion_state.decode(
                     &bytes[start..start + declared],
                     report.received_micros,

@@ -66,18 +66,62 @@ export function commitEvidence(commit, epoch) {
   return recordedEpoch;
 }
 
+function flatRecords(value) {
+  if (!Array.isArray(value)) throw new Error('Expected an API list or paginated list');
+  const records = value.flat();
+  if (records.some((record) => !record || typeof record !== 'object' || Array.isArray(record))) throw new Error('Malformed API list');
+  return records;
+}
+
+export function assertReleaseAbsent(value, tag) {
+  const releases = flatRecords(value);
+  if (releases.some((release) => typeof release.tag_name !== 'string')) throw new Error('Malformed release list');
+  if (releases.some((release) => release.tag_name === tag)) throw new Error('A release already uses this tag; refusing to replace it');
+}
+
+export function discoverDraftRelease(value, expected) {
+  const releases = flatRecords(value);
+  if (releases.some((release) => typeof release.tag_name !== 'string')) throw new Error('Malformed release list');
+  const matches = releases.filter((release) => release.tag_name === expected.tag);
+  if (matches.length !== 1) throw new Error('Expected exactly one release for the requested tag');
+  const release = matches[0];
+  if (!Number.isSafeInteger(release.id) || release.id <= 0 || release.target_commitish !== expected.commit
+      || release.draft !== true || release.prerelease !== true) {
+    throw new Error('The unique release is not the expected draft prerelease at the exact source commit');
+  }
+  return release.id;
+}
+
+export function assertTagAbsent(value, tag) {
+  const refs = flatRecords(value);
+  if (refs.some((ref) => typeof ref.ref !== 'string')) throw new Error('Malformed Git reference list');
+  if (refs.some((ref) => ref.ref === `refs/tags/${tag}`)) throw new Error('The release tag already exists; refusing to publish');
+}
+
+export function validateTagReceipt(ref, expected) {
+  if (ref.ref !== `refs/tags/${expected.tag}` || ref.object?.type !== 'commit' || ref.object.sha !== expected.commit) {
+    throw new Error('Published Git tag does not point at the exact verified source commit');
+  }
+}
+
 export function validateReleaseReceipt(receipt, expected) {
+  const draft = expected.draft ?? true;
   if (receipt.tag_name !== expected.tag || receipt.target_commitish !== expected.commit
-      || receipt.draft !== true || receipt.prerelease !== true) {
-    throw new Error('Draft release metadata does not match the requested prerelease and exact source commit');
+      || receipt.draft !== draft || receipt.prerelease !== true
+      || (expected.release_id !== undefined && receipt.id !== expected.release_id)) {
+    throw new Error('Release metadata does not match the requested state, ID, prerelease and exact source commit');
+  }
+  if (!draft && (typeof receipt.published_at !== 'string' || !Number.isFinite(Date.parse(receipt.published_at)))) {
+    throw new Error('Published release has no valid publication timestamp');
   }
   if (!Array.isArray(receipt.assets) || receipt.assets.length !== Object.keys(expected.assets).length) {
-    throw new Error('Draft release has a missing or unexpected asset');
+    throw new Error('Release has a missing or unexpected asset');
   }
   const seen = new Set();
   for (const asset of receipt.assets) {
     const wanted = Object.hasOwn(expected.assets, asset.name) ? expected.assets[asset.name] : null;
     if (!wanted || seen.has(asset.name) || asset.state !== 'uploaded'
+        || (wanted.id !== undefined && asset.id !== wanted.id)
         || asset.size !== wanted.size || asset.digest !== `sha256:${wanted.sha256}`) {
       throw new Error(`Uploaded asset does not match local bytes: ${asset.name}`);
     }
@@ -220,7 +264,7 @@ async function packageSources(options) {
 
 async function main(args) {
   const [command, ...rest] = args;
-  const options = parseArgs(rest, ['app', 'drivers', 'cache', 'output', 'commit', 'epoch', 'validation', 'metadata']);
+  const options = parseArgs(rest, ['app', 'drivers', 'cache', 'output', 'commit', 'epoch', 'validation', 'metadata', 'release-id', 'tag-ref']);
   if (command === 'binary') return packageBinary(options);
   if (command === 'sources') return packageSources(options);
   if (command === 'checksums') {
@@ -234,7 +278,17 @@ async function main(args) {
     if (entries.some((name) => name !== 'SHA256SUMS' && !filenames.includes(name))) throw new Error('Unexpected release output file');
     return writeChecksums(output, filenames);
   }
-  if (command === 'verify-receipt') {
+  if (['discover-draft', 'assert-release-absent', 'assert-tag-absent'].includes(command)) {
+    if (!options.metadata) throw new Error('--metadata is required');
+    const manifest = await readManifest();
+    const metadata = JSON.parse(await readFile(options.metadata, 'utf8'));
+    if (command === 'assert-release-absent') return assertReleaseAbsent(metadata, manifest.release);
+    if (command === 'assert-tag-absent') return assertTagAbsent(metadata, manifest.release);
+    if (!/^[a-f0-9]{40}$/.test(options.commit ?? '')) throw new Error('A full --commit is required');
+    console.log(discoverDraftRelease(metadata, { tag: manifest.release, commit: options.commit }));
+    return;
+  }
+  if (command === 'verify-receipt' || command === 'verify-published-receipt') {
     if (!options.metadata || !/^[a-f0-9]{40}$/.test(options.commit ?? '')) throw new Error('verify-receipt requires --metadata and a full --commit');
     const manifest = await readManifest();
     const output = path.resolve(options.output ?? path.join(repoRoot, 'dist/publish'));
@@ -248,11 +302,19 @@ async function main(args) {
       const data = await regularFile(path.join(output, filename));
       assets[filename] = { size: data.length, sha256: sha256(data) };
     }
-    validateReleaseReceipt(JSON.parse(await readFile(options.metadata, 'utf8')), { tag: manifest.release, commit: options.commit, assets });
-    console.log('Verified draft prerelease target and all uploaded asset hashes');
+    const releaseId = options['release-id'] === undefined ? undefined : Number(options['release-id']);
+    if (releaseId !== undefined && (!Number.isSafeInteger(releaseId) || releaseId <= 0)) throw new Error('Invalid release ID');
+    const draft = command === 'verify-receipt';
+    if (!draft && releaseId === undefined) throw new Error('Published verification requires --release-id');
+    validateReleaseReceipt(JSON.parse(await readFile(options.metadata, 'utf8')), { tag: manifest.release, commit: options.commit, release_id: releaseId, draft, assets });
+    if (!draft) {
+      if (!options['tag-ref']) throw new Error('Published verification requires --tag-ref');
+      validateTagReceipt(JSON.parse(await readFile(options['tag-ref'], 'utf8')), { tag: manifest.release, commit: options.commit });
+    }
+    console.log(`Verified ${draft ? 'draft' : 'published'} prerelease target and all uploaded asset hashes`);
     return;
   }
-  throw new Error('Usage: package-release.mjs binary|sources|checksums|verify-receipt [options]');
+  throw new Error('Usage: package-release.mjs binary|sources|checksums|discover-draft|assert-release-absent|assert-tag-absent|verify-receipt|verify-published-receipt [options]');
 }
 
 if (isMain(import.meta.url)) main(process.argv.slice(2)).catch((error) => { console.error(error.message); process.exitCode = 1; });

@@ -1,8 +1,12 @@
 # Release tooling: local preflight evidence
 
-Recorded 2026-12-15. These are local preparation results, not a claim that a
-release has been published or that Windows hardware has been tested. The final
-workflow run and each archive's generated manifest are the release evidence.
+Recorded 2026-12-15. The original table below records **historical rc.1 local
+preparation**, not rc.2 CI success or a published release. The rc.1 draft remains
+unpublished and is superseded by a fresh rc.2 candidate with the Phase3 motion
+boundary correction. Windows hardware has not been tested. Each candidate's
+workflow run and archive manifest identify its own release evidence.
+
+## Historical rc.1 local preparation
 
 | Check | Local result |
 | --- | --- |
@@ -43,3 +47,31 @@ tool source references are the official [innospect 0.3.0 source](https://github.
 [actionlint 1.7.12 release](https://github.com/rhysd/actionlint/releases/tag/v1.7.12)
 and [Go download metadata](https://go.dev/dl/?mode=json&include=all). No private
 capture, pairing identity or local configuration is included in this evidence.
+
+## Rc.2 publication correction: local checks
+
+Recorded 2026-12-15 against the pending rc.2 implementation. These are local
+checks; the fresh rc.2 workflow and publication were still pending at this point.
+
+| Check | Local result |
+| --- | --- |
+| `node --test scripts/package-release.test.mjs scripts/prepare-driver-bundle.test.mjs` | 16 passed; the original 11 checks remain, with five new publication-contract tests |
+| `node --check scripts/package-release.mjs` and its test file | Passed |
+| `actionlint` 1.7.12 against `.github/workflows/ci.yml` | Passed |
+| Synthetic CLI checksums, paginated draft discovery and draft/public receipt verification | Passed, including refusal of public verification without the numeric release ID |
+| `git diff --check` for release tooling changes | Passed |
+| Physical UB500, Joy-Con 2 and scoped-driver behavior | NOT_RUN |
+
+The new tests reject ambiguous matching drafts, wrong source commits, already
+published candidates, malformed API lists, invalid release IDs, exact existing
+tag/release collisions, incomplete or changed uploaded assets, and a published
+Git reference that does not point to the verified source commit. They also prove
+that the historical rc.1 draft is not selected for rc.2. Test metadata and CLI
+archive contents are synthetic; these checks do not create or publish a release.
+
+Read-only GitHub API checks confirmed that `git/matching-refs/tags/<candidate>`
+returns an empty list for the absent rc.1 and rc.2 tags, including while rc.1
+exists as an unpublished draft. The workflow uses that list for its absence
+guard, authenticates draft discovery through the release list, and addresses the
+selected draft by immutable ID. It does not depend on a public tag lookup for an
+unpublished draft.

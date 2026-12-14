@@ -16,7 +16,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  RELEASE_TAG: v0.1.0-rc.1
+  RELEASE_TAG: v0.1.0-rc.2
 
 jobs:
   linux:
@@ -141,7 +141,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/windows-release/joycon2-bridge-v0.1.0-rc.1-windows-x64.zip
+            dist/windows-release/joycon2-bridge-v0.1.0-rc.2-windows-x64.zip
             dist/windows-release/SHA256SUMS
 
   sources:
@@ -171,7 +171,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/source-release/joycon2-bridge-v0.1.0-rc.1-corresponding-source.tar.gz
+            dist/source-release/joycon2-bridge-v0.1.0-rc.2-corresponding-source.tar.gz
             dist/source-release/SHA256SUMS
 
   release:
@@ -210,14 +210,10 @@ jobs:
           node scripts/package-release.mjs checksums --output dist/publish
       - name: Create a new prerelease without replacing existing tags or assets
         run: |
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
-            echo 'The release tag already exists; refusing to replace it.' >&2
-            exit 1
-          fi
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo 'A release with this tag already exists; refusing to replace it.' >&2
-            exit 1
-          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG" > dist/pre-create-tags.json
+          node scripts/package-release.mjs assert-tag-absent --metadata dist/pre-create-tags.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > dist/pre-create-releases.json
+          node scripts/package-release.mjs assert-release-absent --metadata dist/pre-create-releases.json
           gh release create "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease \
             --title "Joy-Con 2 Bridge $RELEASE_TAG — hardware NOT_RUN" \
@@ -225,12 +221,38 @@ jobs:
             "dist/publish/joycon2-bridge-${RELEASE_TAG}-windows-x64.zip" \
             "dist/publish/joycon2-bridge-${RELEASE_TAG}-corresponding-source.tar.gz" \
             dist/publish/SHA256SUMS
+      - name: Select the unique draft by immutable release ID
+        id: select_draft
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > dist/release-list.json
+          jc2_release_id=$(node scripts/package-release.mjs discover-draft --metadata dist/release-list.json --commit "$GITHUB_SHA")
+          printf 'release_id=%s\n' "$jc2_release_id" >> "$GITHUB_OUTPUT"
       - name: Verify uploaded bytes before publication
+        env:
+          RELEASE_ID: ${{ steps.select_draft.outputs.release_id }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > dist/created-release.json
-          node scripts/package-release.mjs verify-receipt --metadata dist/created-release.json --output dist/publish --commit "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > dist/created-release.json
+          node scripts/package-release.mjs verify-receipt --metadata dist/created-release.json --output dist/publish --commit "$GITHUB_SHA" --release-id "$RELEASE_ID"
       - name: Publish the verified prerelease
+        env:
+          RELEASE_ID: ${{ steps.select_draft.outputs.release_id }}
         run: |
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false --prerelease --latest=false
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object.sha')" = "$GITHUB_SHA"
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,targetCommitish
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG" > dist/pre-publish-tags.json
+          node scripts/package-release.mjs assert-tag-absent --metadata dist/pre-publish-tags.json
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > dist/created-release.json
+          node scripts/package-release.mjs verify-receipt --metadata dist/created-release.json --output dist/publish --commit "$GITHUB_SHA" --release-id "$RELEASE_ID"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false -F prerelease=true -f make_latest=false > dist/published-release.json
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" > dist/published-tag.json
+          node scripts/package-release.mjs verify-published-receipt --metadata dist/published-release.json --tag-ref dist/published-tag.json --output dist/publish --commit "$GITHUB_SHA" --release-id "$RELEASE_ID"
+          jq -r '.html_url' dist/published-release.json
+      - name: Preserve selected release receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-receipts
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            dist/created-release.json
+            dist/published-release.json
+            dist/published-tag.json

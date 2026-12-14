@@ -1,12 +1,66 @@
 # Validation record
 
-Date: 2026-12-15 JST. Release candidate: `0.1.0-rc.1`.
+Date: 2026-12-15 JST. Current release candidate: `0.1.0-rc.2`.
 
 This record separates local execution, CI execution, and physical-device
-acceptance. Release source revision and CI links are recorded when the reviewed
-implementation is committed. An AEL verifier reference is not a test execution.
+acceptance. The immutable release source revision and actual CI links are
+recorded below. An AEL verifier reference is not a test execution.
 
-## Local evidence during integration
+## Current candidate and research boundary
+
+The Phase3 review distinguishes an envelope whose declared motion length is zero
+from a four-byte motion header whose duration is zero. The former clears motion
+history; the latter carries no sample while retaining history. The `rc.1` codec
+retained history in both cases. That behavior is corrected in `rc.2`, with
+separate regressions and decoder revision `phase3-2026-12-15-zero-length-reset`.
+The new length-zero regression fails before the fix; the distinct duration-zero
+case passes before and after it. It does not imply
+a new controlled mid-session hardware observation.
+
+The remaining Phase3 findings preserve the prior density correction and explicit
+800 Hz assumption/controller-configuration provenance. Common report `0x05`,
+acceleration-to-orientation timing and equivalent magnetic vectors are not promoted
+to confirmed input/fusion behavior. The Rust comparison remains 347 context
+frames; the separate research project's larger corpus is not claimed as a Rust
+port execution. The reviewed report revision is frozen for this candidate.
+
+Local `rc.2` integration passed 86 workspace Rust tests (app 21, process lifecycle
+1, codec 17, core 12, output 15, transport 20), full-workspace Clippy with warnings
+denied, and formatting. These commands used `--locked --offline` and
+`--target-dir target/integration`. The reviewed AEL 0.2.0 candidate gate passed
+with 50 entities, zero errors/warnings, 193/193 public symbols and 49/49 verifier
+anchors. Release contract tests passed all 16 cases. Ordinary strict AEL and
+fresh Windows CI, package hashes and publication evidence are recorded only
+after execution. The successful CI results below apply
+only to their exact historical source revision and are not tests of the changed
+decoder.
+
+## Historical rc.1 software CI (unpublished)
+
+Source: `74ae284dd75b461ee0e4982459c133623c8984a3`.
+[Workflow 49369440874](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874)
+ran the corrected implementation. Both software-validation jobs completed
+successfully; physical acceptance remains `NOT_RUN`.
+
+| Executed gate | Result |
+| --- | --- |
+| [Linux job 151937963381](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874/job/151937963381) | PASS: 85 workspace Rust tests, 2 extractor tests, 11 Node contract tests, format, Clippy, CLI smoke and four-file extraction |
+| [Windows job 151937964094](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49369440874/job/151937964094) | PASS: 89 workspace Rust tests, 2 extractor tests, 11 Node contract tests, format, Clippy, optimized native GUI build and executable smoke |
+| AEL 0.2.0 ordinary strict/depth gate | PASS: 48 entities, zero errors/warnings, 189/189 public symbols, 47/47 verifier anchors; no candidate-acceptance flag in CI |
+| Windows state ownership and lifecycle | PASS: three DACL tests, separate-process engine/client persistence and owned-child job termination |
+| TCP regressions | PASS: fragmented local control and delayed/fragmented HID streams on explicitly nonblocking accepted sockets |
+| Actual release PE imports | PASS: `dumpbin /DEPENDENTS` inspected the built EXE; no external MSVC redistributable or debug CRT dependency |
+| Upstream Windows signatures | PASS: `usbip2_ude.cat` and `usbip2_filter.sys` both `Valid`; signer `Microsoft Windows Hardware Compatibility Publisher` |
+
+Windows used an explicit `x86_64-pc-windows-msvc` target with
+`-C target-feature=+crt-static`. The PE inspection retains normal Windows system
+DLL dependencies. The actual optimized executable's smoke run observed 30 reports
+per controller, press/release, neutral stop, `held_keys:0` and
+`hardware_verified:false`. Neither CI job installed a driver or emitted OS input.
+Signature verification is not proof of successful kernel loading on owner hardware.
+The project application EXE itself is not Authenticode-signed.
+
+## Historical local integration evidence before rc.2
 
 | Area | Executed evidence | Result |
 | --- | --- | --- |
@@ -76,7 +130,42 @@ checked source `04963e620b5e11b2ec65a788105fbfaa6961e4c9`.
   accumulated movement, owned detach and error assertions remain in place.
 
 These are software transport findings, unrelated to a diagnosis of the earlier
-G600 incident. The new release revision must pass Windows CI before publication.
+G600 incident. The corrected release revision passed Windows CI as recorded above before publication.
+
+## Historical rc.1 artifact integrity (unpublished)
+
+The actual artifacts from workflow 49369440874 were downloaded and inspected
+independently after the two software jobs and source job succeeded.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `joycon2-bridge-v0.1.0-rc.1-windows-x64.zip` | 10,314,144 | `97d49fa5190c5f403d66fe496f6d503d7241c45701b3e957889172b36084bbbe` |
+| `joycon2-bridge-v0.1.0-rc.1-corresponding-source.tar.gz` | 82,492,192 | `70c9caf95f0b5124e8f2b69b29752dfc10719be39d870697a3f63ed1205ff5a7` |
+| `SHA256SUMS` | 230 | `3b7b7ae6d35d94261b8c01211ef25a74884b51db75a4a0df4bcfac523d33a159` |
+
+The runtime ZIP passed CRC and its exact 43-member allowlist. Every manifest size
+and hash matched, including the native application, VIIPER and all four driver
+files. Its 23 distinct application DLL imports matched the raw CI dumpbin output.
+Seven PNGs matched their Git blobs; metadata parsed identically, with Windows
+checkout CRLF conversions only. All runtime/setup document links resolve. Three
+relative links in the verbatim upstream notice intentionally refer to its original
+source tree, as explained in that file's header.
+
+The corresponding-source archive passed gzip CRC, path/duplicate/link checks,
+all 103 project Git blobs, all 485 Rust packages from both locks and 24,703
+vendored file hashes, all 781 original upstream files, and the 1,129-file Go
+vendor tree with original go.mod/go.sum. It retains 818 license/copying files.
+Its BUILDING instructions include the explicit MSVC target and static CRT flags.
+
+Publication job 151944073351 stopped before publication because the GitHub
+release-by-tag endpoint returned HTTP 404 for its newly created draft. The
+original byte-receipt verifier had not run at that point. Reading that draft by
+release ID 482172198 succeeded, and the unchanged verifier subsequently passed
+against its exact target and all three uploaded asset sizes and SHA-256 values.
+The draft was not published. A subsequent Phase3 compatibility review identified
+a motion-boundary contract change, so the project prepares a fresh `rc.2` build
+and source archive. The old draft assets are not overwritten or promoted. The
+release-ID correction is retained for the new candidate's publication workflow.
 
 ## Corresponding-source preflight
 

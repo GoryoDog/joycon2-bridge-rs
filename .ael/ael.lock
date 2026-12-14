@@ -82,6 +82,20 @@
         }
       }
     },
+    "invariant.motion_history_boundary": {
+      "verifier_symbols": {
+        "crates::jc2-codec::tests::codec_contract::zero_duration_motion_retains_history_epoch_and_rate": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "d753eed18abe8e815ce47c3937a3001807574885ef4c4ca5c629a3c77975c67c",
+          "body_hash": "69b42fb8195d7a11132fbc083d7aa063adb8fe947212c85571077e8fb866c3b3"
+        },
+        "crates::jc2-codec::tests::codec_contract::zero_length_motion_resets_only_motion_history_and_reseeds_gyro": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "9e140a3dbb4114bd9f1e8394b91ac6f728c4f2742b124fedf4742901a390f877",
+          "body_hash": "33a7b6f48db56766e60d3a89923aa8776218bd6f0b222c44d96803ed1f19960a"
+        }
+      }
+    },
     "invariant.owned_install_plans": {
       "verifier_symbols": {
         "crates::jc2-output::src::installer::tests::absent_owned_device_allows_only_ledger_finalization_and_never_adoption": {
@@ -223,7 +237,7 @@
       },
       "verifier_files": {
         "scripts/package-release.test.mjs": {
-          "content_hash": "f82255e5ab47bd085900be014d1966666f87311c8d898425ff2b39097883bca5"
+          "content_hash": "a305ee3de27a7965999ddd7bff5aec0afcd17f65029136c6503d0cc0e8ffa367"
         },
         "scripts/prepare-driver-bundle.test.mjs": {
           "content_hash": "c2306a242da062804af54ed5e25536eb0ed96de6b843732b32353b18fafdd358"
@@ -348,6 +362,14 @@
           "file": "crates/jc2-app/src/runtime.rs",
           "signature_hash": "9bc4cf9e9515abbc0fd8472977fe89874bfa92c3383d31c0f1afdcabe74b08f6",
           "body_hash": "21a7aca87d4bc8d75a146d8e4fd287f7789f9a04d9a08a72aa8c6434b06b8ec8"
+        }
+      }
+    },
+    "operation.codec::decode_report": {
+      "signatures": {
+        "crates::jc2-codec::src::lib::Decoder::decode": {
+          "file": "crates/jc2-codec/src/lib.rs",
+          "signature_hash": "b186f21f52c597006b6ae08d527fee6f3496bbd490a3418b43a69e07f54a2669"
         }
       }
     },

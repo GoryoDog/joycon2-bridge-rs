@@ -141,7 +141,7 @@ ael.Component("core") {
 
 ael.Component("codec") {
     title = "Versioned report codec"
-    statement = "The codec crate validates controller payloads and decodes known report layouts using versioned constants and attributable protocol fixtures."
+    statement = "The codec crate validates controller payloads and decodes known report layouts using versioned constants and attributable protocol fixtures, distinguishing a zero-length motion envelope from a valid zero-duration motion block."
     runtime = "in_process_rust_crate"
     uses = [ael.Use(ref.component("core")) { purpose = "Returns canonical input values and device identities." }]
     forbids = [ref.component("transport"), ref.component("output"), ref.component("app")]
@@ -334,7 +334,7 @@ ael.Operation(ref.component("app"), "process_report") {
     title = "Process a controller report"
     statement = "The processor decodes each controller's raw report, maps valid controls despite isolated motion errors, and forwards typed actions to its selected sink."
     effects = ["io", "blocking", "allocates"]
-    calls = [ref.component("core").operation("map_input"), ref.component("output").operation("send")]
+    calls = [ref.component("codec").operation("decode_report"), ref.component("core").operation("map_input"), ref.component("output").operation("send")]
     pre = ["The selected transport supplies explicit framing, stable controller identity, ordered connection transitions, and receive timestamps."]
     post = ["Motion diagnostics remain visible; malformed motion alone does not discard an otherwise valid button release."]
     errors = { OutputFailure = "The processor exposes output failure and requests neutralization rather than incrementing a successful output count." }
@@ -501,6 +501,41 @@ impl.Bind(ref.constraint("local_control_endpoints")) {
 impl.Bind(ref.interface("usbip_owned_controller")) {
     code = [impl.symbol("PluginRequest", "crates/jc2-output/src/usbip.rs"), impl.symbol("parse_imported_locations", "crates/jc2-output/src/usbip.rs")]
     verified_by = [impl.symbol("pinned_abi_has_correct_offsets_and_rejects_remote_hosts", "crates/jc2-output/src/usbip.rs"), impl.symbol("import_inventory_uses_single_row_size_and_attach_returns_only_port", "crates/jc2-output/src/usbip.rs")]
+}
+
+ael.Invariant("motion_history_boundary") {
+    title = "Distinct motion history boundaries"
+    statement = "A zero-length motion envelope resets orientation and sample-clock history without resetting controller identity, session, configuration, bias, or control decoding; a valid four-byte zero-duration block retains motion history and its epoch."
+    category = "safety"
+    scope = [ref.component("codec")]
+    description = "The envelope length is raw GATT byte 14 for the left controller and byte 15 for the right. Zero length advances the motion tick epoch and makes the next first quaternion a fresh orientation seed, with no cross-boundary angular velocity. Duration zero inside a valid four-byte block means no new samples and must not create the same reset."
+}
+
+ael.Operation(ref.component("codec"), "decode_report") {
+    title = "Decode a framed controller report"
+    statement = "The decoder returns valid controls and preserved raw bytes while applying the explicit motion-envelope history boundary and transactionally decoding nonempty motion blocks."
+    interface = ref.interface("joycon_report_format")
+    effects = { has = ["allocates"], forbids = ["io", "unsafe"] }
+    pre = ["The caller supplies an explicit report format and an unchanged controller identity for the decoder session."]
+    post = [
+        "A valid zero-length envelope clears only motion history, advances its epoch, and leaves the report sequence and control processing active."
+        "The first quaternion after that boundary reseeds orientation without manufacturing angular velocity from the preceding epoch."
+        "A valid four-byte zero-duration block produces no samples and preserves orientation, sample-clock history, and the motion epoch."
+        "Malformed motion alone preserves usable controls and does not commit partial motion history."
+    ]
+    errors = { FramingOrIdentity = "Invalid outer framing or a changed controller identity rejects the report before motion history is changed." }
+    preserves = [ref.invariant("motion_history_boundary")]
+}
+
+impl.Bind(ref.component("codec").operation("decode_report")) {
+    code = [impl.symbol("Decoder::decode", "crates/jc2-codec/src/lib.rs")]
+}
+
+impl.Bind(ref.invariant("motion_history_boundary")) {
+    verified_by = [
+        impl.symbol("zero_length_motion_resets_only_motion_history_and_reseeds_gyro", "crates/jc2-codec/tests/codec_contract.rs")
+        impl.symbol("zero_duration_motion_retains_history_epoch_and_rate", "crates/jc2-codec/tests/codec_contract.rs")
+    ]
 }
 
 impl.Bind(ref.component("codec")) {

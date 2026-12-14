@@ -4,7 +4,10 @@ import { inflateRawSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { crc32, makeZip, readManifest, repoRoot, safeArchiveName } from './package-release-lib.mjs';
-import { RUNTIME_DOCUMENTS, RUNTIME_REVIEW_ASSETS, sourceAllowed, validateReleaseReceipt } from './package-release.mjs';
+import {
+  RUNTIME_DOCUMENTS, RUNTIME_REVIEW_ASSETS, assertReleaseAbsent, assertTagAbsent,
+  discoverDraftRelease, sourceAllowed, validateReleaseReceipt, validateTagReceipt,
+} from './package-release.mjs';
 import { assertDemo } from './package-release-smoke.mjs';
 
 test('ZIP uses the standard CRC-32 vector and deterministic sorted entries', () => {
@@ -88,7 +91,7 @@ test('smoke acceptance rejects lost controller reports and held output', () => {
 
 test('publication requires an exact draft target and complete hash-matching uploads', () => {
   const commit = 'a'.repeat(40), hash = 'b'.repeat(64);
-  const expected = { tag: 'v0.1.0-rc.1', commit, assets: { 'source.tar.gz': { size: 123, sha256: hash } } };
+  const expected = { tag: 'v0.1.0-rc.2', commit, assets: { 'source.tar.gz': { size: 123, sha256: hash } } };
   const receipt = { tag_name: expected.tag, target_commitish: commit, draft: true, prerelease: true, assets: [{ name: 'source.tar.gz', state: 'uploaded', size: 123, digest: `sha256:${hash}` }] };
   assert.doesNotThrow(() => validateReleaseReceipt(receipt, expected));
   for (const changed of [
@@ -97,4 +100,90 @@ test('publication requires an exact draft target and complete hash-matching uplo
     { ...receipt, assets: [] },
     { ...receipt, assets: [{ ...receipt.assets[0], digest: `sha256:${'c'.repeat(64)}` }] },
   ]) assert.throws(() => validateReleaseReceipt(changed, expected));
+});
+
+test('draft discovery selects one exact release ID without reusing a historical draft', () => {
+  const expected = { tag: 'v0.1.0-rc.2', commit: 'a'.repeat(40) };
+  const current = { id: 202, tag_name: expected.tag, target_commitish: expected.commit, draft: true, prerelease: true };
+  const historical = { id: 101, tag_name: 'v0.1.0-rc.1', target_commitish: 'b'.repeat(40), draft: true, prerelease: true };
+  assert.equal(discoverDraftRelease([historical, current], expected), 202);
+  assert.equal(discoverDraftRelease([[historical], [current]], expected), 202);
+  assert.deepEqual(historical, { id: 101, tag_name: 'v0.1.0-rc.1', target_commitish: 'b'.repeat(40), draft: true, prerelease: true });
+  assert.throws(() => discoverDraftRelease([historical], expected), /exactly one/);
+  assert.throws(() => discoverDraftRelease([current, { ...current, id: 203 }], expected), /exactly one/);
+  assert.throws(() => discoverDraftRelease([current, { ...current, id: 203, target_commitish: 'c'.repeat(40) }], expected), /exactly one/);
+});
+
+test('draft discovery refuses a wrong commit, published state, invalid ID or malformed list', () => {
+  const expected = { tag: 'v0.1.0-rc.2', commit: 'a'.repeat(40) };
+  const current = { id: 202, tag_name: expected.tag, target_commitish: expected.commit, draft: true, prerelease: true };
+  for (const changed of [
+    { ...current, target_commitish: 'main' },
+    { ...current, target_commitish: 'b'.repeat(40) },
+    { ...current, draft: false },
+    { ...current, prerelease: false },
+    { ...current, id: '202' },
+    { ...current, id: 0 },
+    { ...current, id: Number.MAX_SAFE_INTEGER + 1 },
+  ]) assert.throws(() => discoverDraftRelease([changed], expected));
+  for (const value of [{ message: 'Not Found' }, [null], [{ id: 202 }], [[[current]]]]) {
+    assert.throws(() => discoverDraftRelease(value, expected));
+  }
+});
+
+test('creation guards reject exact existing tags or releases but ignore unrelated historical names', () => {
+  const tag = 'v0.1.0-rc.2';
+  assert.doesNotThrow(() => assertTagAbsent([], tag));
+  assert.doesNotThrow(() => assertTagAbsent([{ ref: 'refs/tags/v0.1.0-rc.1' }, { ref: `refs/tags/${tag}0` }], tag));
+  assert.doesNotThrow(() => assertReleaseAbsent([[{ tag_name: 'v0.1.0-rc.1', draft: true }], [{ tag_name: `${tag}0`, draft: false }]], tag));
+  assert.throws(() => assertTagAbsent([{ ref: `refs/tags/${tag}` }], tag), /already exists/);
+  for (const draft of [true, false]) {
+    assert.throws(() => assertReleaseAbsent([{ tag_name: tag, draft }], tag), /already uses this tag/);
+  }
+  assert.throws(() => assertTagAbsent({ message: 'Not Found' }, tag));
+  assert.throws(() => assertReleaseAbsent([{ id: 202 }], tag));
+});
+
+test('published receipts retain exact release identity, source and all uploaded bytes', () => {
+  const commit = 'a'.repeat(40), sourceHash = 'b'.repeat(64), runtimeHash = 'c'.repeat(64);
+  const expected = {
+    tag: 'v0.1.0-rc.2', commit, release_id: 202, draft: false,
+    assets: { 'source.tar.gz': { id: 301, size: 123, sha256: sourceHash }, 'runtime.zip': { id: 302, size: 456, sha256: runtimeHash } },
+  };
+  const receipt = {
+    id: 202, tag_name: expected.tag, target_commitish: commit, draft: false, prerelease: true,
+    published_at: '2026-12-15T00:00:00Z',
+    assets: [
+      { id: 301, name: 'source.tar.gz', state: 'uploaded', size: 123, digest: `sha256:${sourceHash}` },
+      { id: 302, name: 'runtime.zip', state: 'uploaded', size: 456, digest: `sha256:${runtimeHash}` },
+    ],
+  };
+  assert.doesNotThrow(() => validateReleaseReceipt(receipt, expected));
+  for (const changed of [
+    { ...receipt, id: 203 },
+    { ...receipt, tag_name: 'v0.1.0-rc.1' },
+    { ...receipt, target_commitish: 'main' },
+    { ...receipt, draft: true },
+    { ...receipt, prerelease: false },
+    { ...receipt, published_at: null },
+    { ...receipt, published_at: 'invalid' },
+    { ...receipt, assets: [receipt.assets[0]] },
+    { ...receipt, assets: [receipt.assets[0], receipt.assets[0]] },
+    { ...receipt, assets: [receipt.assets[0], { ...receipt.assets[1], id: 303 }] },
+    { ...receipt, assets: [receipt.assets[0], { ...receipt.assets[1], state: 'starter' }] },
+    { ...receipt, assets: [receipt.assets[0], { ...receipt.assets[1], size: 455 }] },
+    { ...receipt, assets: [receipt.assets[0], { ...receipt.assets[1], digest: `sha256:${sourceHash}` }] },
+  ]) assert.throws(() => validateReleaseReceipt(changed, expected));
+});
+
+test('published tag receipt must resolve directly to the exact verified source commit', () => {
+  const expected = { tag: 'v0.1.0-rc.2', commit: 'a'.repeat(40) };
+  const receipt = { ref: `refs/tags/${expected.tag}`, object: { type: 'commit', sha: expected.commit } };
+  assert.doesNotThrow(() => validateTagReceipt(receipt, expected));
+  for (const changed of [
+    { ...receipt, ref: 'refs/tags/v0.1.0-rc.1' },
+    { ...receipt, object: { type: 'commit', sha: 'b'.repeat(40) } },
+    { ...receipt, object: { type: 'tag', sha: expected.commit } },
+    { ...receipt, object: null },
+  ]) assert.throws(() => validateTagReceipt(changed, expected));
 });

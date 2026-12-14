@@ -4,7 +4,15 @@
 
 ## 1. 展開とモック
 
-同じリリースの `SHA256SUMS` と Windows ZIP を取得し、展開します。実行ファイル、`viiper.exe`、`drivers/usbip-win2` を同じ配布フォルダーに保持してください。`joycon2-bridge.exe` を開き、モックを起動します。モックはメモリ上の出力記録を使い、Windows にキーやマウス入力を送りません。
+同じリリースの `SHA256SUMS` と Windows ZIP を取得し、展開します。実行ファイル、`viiper.exe`、`drivers/usbip-win2` を同じ配布フォルダーに保持してください。
+
+1. `joycon2-bridge.exe` を開きます。
+2. `Controllers` → `Connection setup` を開きます。初回は接続設定が開いています。
+3. 下へスクロールし、`Virtual keyboard & mouse` → `Setup options` の `Use simulated controllers` を有効にします。
+4. `Start preview` を押します。モックはメモリ上の出力記録を使い、Windows にキーやマウス入力を送りません。
+5. 確認が終わったら `Stop` を押します。実機を設定する前に `Use simulated controllers` を無効にします。設定だけを実機用に変更しても、モック設定は自動では解除されません。
+
+初期設定でモックが無効のままの場合、実機の前提がそろうまで開始ボタンは無効になります。
 
 CLI だけでも確認できます。
 

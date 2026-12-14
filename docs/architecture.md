@@ -75,12 +75,20 @@ unknown fields. Valid button releases survive a malformed motion section.
 Motion history commits only when the full motion section validates.
 
 The initial algorithm is
-`phase2-2026-12-15-density-accel-bit0-gyro-bit1`. Its correction, source revision,
+`phase3-2026-12-15-zero-length-reset`. It retains the reviewed density mapping
+(acceleration bit 0, gyro bit 1). A zero-length motion envelope resets only motion
+history; a valid four-byte zero-duration block retains that history. The first
+quaternion after a zero-length boundary seeds a new motion epoch without deriving
+a rotation from the preceding epoch. These distinct behaviors are covered by
+left/right regressions. The correction, source revision,
 configuration response, intervals and unconfirmed meanings are described in
 [the codec contract](research/codec.md). The engine uses reported codec sample
 intervals for gyro displacement and does not replace them with GUI frame time.
 Explicit two-second rest calibration stores a fixed bias and provenance; there
 is no continuously adapting bias that can absorb slow intentional motion.
+Phase3 common report `0x05` and magnetic-vector interpretations remain separate
+research. The engine does not fuse interval-start acceleration with an assumed
+end-orientation reference; no such reference is asserted by the current model.
 
 To revise the interpretation, change the versioned codec/profile, add independent
 expected vectors, run the conformance and replay tests, and record the new

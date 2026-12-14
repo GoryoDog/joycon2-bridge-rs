@@ -333,36 +333,115 @@ fn duplicate_reordered_and_long_gap_samples_do_not_invent_motion() {
 }
 
 #[test]
-fn empty_motion_does_not_advance_history_or_create_samples() {
-    let mut decoder = Decoder::default();
-    decoder
-        .decode(&report(&compact(100, 4, 0.0, 2), Side::Right, 100_000))
-        .unwrap();
-    assert!(
+fn zero_length_motion_resets_only_motion_history_and_reseeds_gyro() {
+    for side in [Side::Left, Side::Right] {
+        let mut decoder = Decoder::default();
         decoder
-            .decode(&report(&[], Side::Right, 101_000))
+            .decode(&report(&compact(100, 4, 0.0, 2), side, 100_000))
+            .unwrap();
+        let mut before = report(&compact(104, 4, 0.004, 2), side, 105_000);
+        before.bytes[2] = 1; // a held button must still be released at the boundary
+        let before = decoder.decode(&before).unwrap();
+        assert!(!before.controls.buttons.is_empty());
+        let previous = &before.motion.as_ref().unwrap().samples[0];
+        near(previous.angular_velocity_rad_s.unwrap()[2], 0.8, 1e-5);
+
+        let mut boundary = report(&[], side, 107_000);
+        boundary.bytes[0] = 0xa5;
+        boundary.bytes[4] = 0x73;
+        boundary.bytes[62] = 0xb6;
+        let decoded = decoder.decode(&boundary).unwrap();
+        assert!(decoded.controls.buttons.is_empty());
+        assert_eq!(decoded.controls.controller_id, boundary.controller_id);
+        assert_eq!(decoded.controls.side, side);
+        assert_eq!(decoded.adapter_id, boundary.adapter_id);
+        assert_eq!(decoded.session_id, before.session_id);
+        assert_eq!(decoded.sequence, before.sequence + 1);
+        assert_eq!(decoded.packet_counter, 0xa5);
+        assert_eq!(decoded.raw_bytes, boundary.bytes);
+        let start = if side == Side::Left { 15 } else { 16 };
+        assert_eq!(decoded.raw_gatt_header, boundary.bytes[..start]);
+        assert_eq!(decoded.raw_post_motion_tail, boundary.bytes[start..]);
+        assert_eq!(decoded.declared_motion_length, 0);
+        assert!(decoded.motion.is_none());
+        assert!(decoded.motion_error.is_none());
+
+        let mut foreign = boundary.clone();
+        foreign.controller_id = ControllerId("different-synthetic-controller".into());
+        assert!(matches!(
+            decoder.decode(&foreign),
+            Err(DecodeError::SessionIdentityChanged)
+        ));
+
+        // A deliberately unrelated orientation and host-clock anchor must not
+        // be compared with the pre-boundary state. The host gap is below 2 s,
+        // so only the length-zero boundary can cause this reseed.
+        let reseeded = decoder
+            .decode(&report(&compact(108, 4, 1.0, 2), side, 300_000))
+            .unwrap();
+        assert_eq!(reseeded.session_id, before.session_id);
+        assert_eq!(reseeded.sequence, decoded.sequence + 1);
+        let seed = &reseeded.motion.as_ref().unwrap().samples[0];
+        assert!(!seed.gyro_valid);
+        assert_eq!(seed.rotation_delta_rad, None);
+        assert_eq!(seed.angular_velocity_rad_s, None);
+        assert_eq!(seed.calibrated_angular_velocity_rad_s, None);
+        assert_eq!(seed.tick_epoch, previous.tick_epoch + 1);
+        assert_eq!(seed.sample_time_host_micros, Some(300_000.0));
+
+        let next = decoder
+            .decode(&report(&compact(112, 4, 1.004, 2), side, 305_000))
             .unwrap()
             .motion
-            .is_none()
-    );
-    let no_new = decoder
-        .decode(&report(&[1, 0, 0, 15], Side::Right, 102_000))
-        .unwrap()
-        .motion
-        .unwrap();
-    assert!(no_new.samples.is_empty());
-    assert_eq!(no_new.density, None);
-    let next = decoder
-        .decode(&report(&compact(104, 4, 0.004, 2), Side::Right, 105_000))
-        .unwrap()
-        .motion
-        .unwrap();
-    assert!(!next.samples[0].recovered_gap);
-    near(
-        next.samples[0].angular_velocity_rad_s.unwrap()[2],
-        0.8,
-        1e-5,
-    );
+            .unwrap();
+        assert!(next.samples[0].gyro_valid);
+        assert!(!next.samples[0].recovered_gap);
+        assert_eq!(next.samples[0].tick_epoch, seed.tick_epoch);
+        near(next.samples[0].rotation_delta_rad.unwrap()[2], 0.004, 1e-7);
+        near(
+            next.samples[0].angular_velocity_rad_s.unwrap()[2],
+            0.8, // 0.004 rad / (4 ticks / 800 Hz)
+            1e-5,
+        );
+    }
+}
+
+#[test]
+fn zero_duration_motion_retains_history_epoch_and_rate() {
+    for side in [Side::Left, Side::Right] {
+        let mut decoder = Decoder::default();
+        let before = decoder
+            .decode(&report(&compact(100, 4, 0.0, 2), side, 100_000))
+            .unwrap()
+            .motion
+            .unwrap();
+        // A complete four-byte header with end_tick=100 and duration=0 is a
+        // no-new-sample observation, not an absent motion section.
+        let no_new = decoder
+            .decode(&report(&[100, 0, 0, 15], side, 101_000))
+            .unwrap()
+            .motion
+            .unwrap();
+        assert_eq!(no_new.header.end_tick, 100);
+        assert_eq!(no_new.header.duration_ticks, 0);
+        assert!(no_new.samples.is_empty());
+        assert_eq!(no_new.density, None);
+        let next = decoder
+            .decode(&report(&compact(104, 4, 0.004, 2), side, 107_000))
+            .unwrap()
+            .motion
+            .unwrap();
+        let sample = &next.samples[0];
+        assert!(sample.gyro_valid);
+        assert!(!sample.recovered_gap);
+        assert_eq!(sample.tick_epoch, before.samples[0].tick_epoch);
+        assert_eq!(sample.encoded_gyro_interval_ticks, 4);
+        assert_eq!(sample.effective_gyro_interval_ticks, 4);
+        // Later arrival must not replace the pre-existing minimum-arrival clock.
+        assert_eq!(sample.sample_time_host_micros, Some(105_000.0));
+        near(sample.rotation_delta_rad.unwrap()[2], 0.004, 1e-7);
+        near(sample.angular_velocity_rad_s.unwrap()[2], 0.8, 1e-5);
+    }
 }
 
 #[test]
