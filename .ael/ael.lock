@@ -86,7 +86,7 @@
     "constraint.explicit_adapter_setup": {
       "verifier_files": {
         "scripts/package-release.test.mjs": {
-          "content_hash": "8faf465f63258643867907a836526bfae791baa949a64c851a46f08ebf8c1c0b"
+          "content_hash": "881fc3260f844d41a1a67aa1bd343a4fc3e321c9c4689409e347d6ce8eae255f"
         }
       },
       "verifier_symbols": {
@@ -522,7 +522,7 @@
       },
       "verifier_files": {
         "scripts/package-release.test.mjs": {
-          "content_hash": "8faf465f63258643867907a836526bfae791baa949a64c851a46f08ebf8c1c0b"
+          "content_hash": "881fc3260f844d41a1a67aa1bd343a4fc3e321c9c4689409e347d6ce8eae255f"
         },
         "scripts/prepare-driver-bundle.test.mjs": {
           "content_hash": "c2306a242da062804af54ed5e25536eb0ed96de6b843732b32353b18fafdd358"

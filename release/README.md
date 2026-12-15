@@ -1,6 +1,6 @@
 # Release contents and verification
 
-The current candidate is **v0.1.0-rc.5**, a Windows x64 prerelease. Hardware
+The current candidate is **v0.1.0-rc.6**, a Windows x64 prerelease. Hardware
 acceptance is **NOT_RUN**. Automated
 tests and a successful native Windows build do not establish radio timing,
 controller interoperability, successful driver loading, or coexistence with a
@@ -22,6 +22,7 @@ Keep the archive's directory structure intact:
 | `licenses/` | Original upstream license texts |
 | `docs/` | Allowlisted setup, architecture, validation, design and research text |
 | `docs/design/screenshots/` | Seven native preview images with matching metadata; simulated display state |
+| `docs/design/ub500/` | Simulated warning and unassigned adapter with capture metadata |
 | `.ael/system.k` | Readable architecture contract referenced by the documentation |
 
 The stock usbip installer and its root-hub filter INF are absent. The Windows installer provisions VIIPER output by default after verifying

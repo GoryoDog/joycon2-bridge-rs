@@ -94,3 +94,10 @@ Local checks on the candidate based on `294c3e7` with Rust 1.100.1:
 - [Native UI review](design/verification.md#ub500-warning-and-setup-visibility).
   The Windows installer default path, real UB500 warning state, UAC, binding,
   coexistence and recovery require physical Windows acceptance.
+
+## RC6 release preparation
+
+The integrator owns RC6 packaging and publication. [PR #2](https://github.com/GoryoDog/joycon2-bridge-rs/pull/2)
+was merged in `a7a3a16` after [Linux and Windows CI](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49479982270)
+passed. The Windows smoke test skips physical and virtual driver changes.
+Actual device acceptance remains NOT_RUN.

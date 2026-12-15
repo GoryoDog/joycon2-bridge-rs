@@ -45,7 +45,8 @@ test('offline GUI review links include matching simulated-preview images and met
   assert.equal(links.length, 7);
   const current = ['output-normal', 'optical-compact', 'presets-normal', 'sensors-normal', 'slider-scaled'];
   links.push(...current.map(name => 'rc5/' + name + '.png'));
-  assert.equal(RUNTIME_REVIEW_ASSETS.length, 24);
+  links.push('ub500/warning-compact.png');
+  assert.equal(RUNTIME_REVIEW_ASSETS.length, 26);
   for (const link of links) {
     const image = path.posix.join(path.posix.dirname(document), link);
     const metadata = image.replace(/\.png$/, '.json');
