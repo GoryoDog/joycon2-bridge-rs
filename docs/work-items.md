@@ -77,3 +77,20 @@ See [validation](validation.md) for the tested commit, CI and hardware limits.
 [RC5 validation](validation.md) records CI_VERIFIED software,
 PUBLISHED_PRERELEASE and the artifact audit for `a3ee911`.
 Hardware acceptance remains NOT_RUN.
+
+## UB500 discovery and VIIPER installation
+
+The integrator owns the Windows inventory, setup UI, installer, packaging checks
+and documentation for this change. Physical multi-radio and driver checks remain NOT_RUN.
+
+Local checks on the candidate based on `294c3e7` with Rust 1.100.1:
+
+- `cargo test --locked --workspace --all-targets` passed 140 tests. The additional
+  ignored `native_viiper_three_stream_smoke` passed separately with the hash-checked
+  Linux VIIPER 0.10.0 executable and a synthetic USB/IP host.
+- Workspace Clippy with `--all-targets --locked -- -D warnings` passed on Linux
+  and with `--target x86_64-pc-windows-msvc`. Formatting, the two extractor tests,
+  17 Node packaging checks and the CLI smoke passed.
+- [Native UI review](design/verification.md#ub500-warning-and-setup-visibility).
+  The Windows installer default path, real UB500 warning state, UAC, binding,
+  coexistence and recovery require physical Windows acceptance.

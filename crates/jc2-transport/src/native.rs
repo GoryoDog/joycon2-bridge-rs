@@ -57,6 +57,7 @@ fn adapter_info(info: &nusb::DeviceInfo) -> AdapterInfo {
         serial_number: info.serial_number().map(str::to_owned),
         location: format!("{}:{:?}", info.bus_id(), info.port_chain()),
         driver,
+        windows: None,
     }
 }
 

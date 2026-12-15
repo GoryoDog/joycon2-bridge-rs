@@ -1,4 +1,4 @@
-# Build the same allowlisted payload as the portable release. No device setup.
+# Build the same allowlisted payload as the portable release. The hosted smoke test explicitly skips device provisioning.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $version = (Get-Content -Raw -LiteralPath 'release/upstream-assets.json' | ConvertFrom-Json).release
@@ -27,7 +27,8 @@ if ($found.Count -ne ($manifest.files.Count + 1)) { throw 'Unexpected staging fi
 $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
 if (!(Test-Path -LiteralPath $iscc)) { $iscc = (Get-Command ISCC.exe).Source }
 $appHash = (Get-FileHash -LiteralPath (Join-Path $stage 'joycon2-bridge.exe') -Algorithm SHA256).Hash
-& $iscc "/DAppHash=$appHash" "/DBridgeVersion=$version" "/DDestination=$out" "/DPayload=$stage" 'release/bridge.iss'
+$viiperHash = (Get-FileHash -LiteralPath (Join-Path $stage 'viiper.exe') -Algorithm SHA256).Hash
+& $iscc "/DAppHash=$appHash" "/DViiperHash=$viiperHash" "/DBridgeVersion=$version" "/DDestination=$out" "/DPayload=$stage" 'release/bridge.iss'
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Inno Setup failed' }
 
 function Invoke-BridgeInstaller([string]$Program, [string[]]$Options) {
@@ -54,7 +55,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Native VIIPER HID contract failed' }
 Remove-Item Env:JC2_TEST_VIIPER
 $target = Join-Path $env:RUNNER_TEMP "Bridge install $([guid]::NewGuid())"
 $quiet = @('/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES', '/SP-')
-Invoke-BridgeInstaller $exe ($quiet + @("/DIR=`"$target`""))
+Invoke-BridgeInstaller $exe ($quiet + @('/SKIPOUTPUT=1', "/DIR=`"$target`""))
 Test-BridgeFiles $target
 if ((Get-FileHash -LiteralPath (Join-Path $target 'release-manifest.json')).Hash -ne (Get-FileHash -LiteralPath (Join-Path $stage 'release-manifest.json')).Hash) { throw 'Wrong installed manifest' }
 & node 'scripts/package-release-smoke.mjs' --app (Join-Path $target 'joycon2-bridge.exe')
@@ -103,7 +104,7 @@ Remove-Item -LiteralPath $ledger
 Invoke-RegisteredRemoval -Case 'retain' -Expected 0
 if ((Get-FileHash -LiteralPath $config).Hash -ne $before) { throw 'Default uninstall changed settings' }
 if (Test-Path -LiteralPath $app) { throw 'Default uninstall left the executable' }
-Invoke-BridgeInstaller $exe ($quiet + @("/DIR=`"$target`""))
+Invoke-BridgeInstaller $exe ($quiet + @('/SKIPOUTPUT=1', "/DIR=`"$target`""))
 Test-BridgeFiles $target
 Invoke-RegisteredRemoval -Case 'purge' -Expected 0 -Purge
 if ((Test-Path -LiteralPath $config) -or (Get-Content -LiteralPath $other) -ne 'preserve') { throw 'Unexpected purge scope' }

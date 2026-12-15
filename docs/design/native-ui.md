@@ -119,10 +119,15 @@ calibration and clear actions.
 
 ## Dedicated UB500 workflow
 
+The 224 × 32 pt **Connection setup · WinUSB** action opens the group.
 Each side has its own 40 pt adapter picker. Its label includes USB port and driver
 service. The list exposes the full location and exact transport identity on hover
 and disables identities assigned elsewhere. Refresh is a 32 pt action in the group
-header. No adapter is assigned by enumeration order.
+header. Each 164 × 32 pt driver action stays visible while setup is open.
+A 13 pt hint explains unavailable actions. A present UB500 can be selected
+without a USB interface. Its Windows problem code precedes its port and
+service. Scanning requires a started WinUSB device visible to transport.
+No adapter is assigned by enumeration order.
 
 A selected Windows Bluetooth service offers **Set up WinUSB**. A selected WinUSB
 service offers **Restore Bluetooth**. The 32 pt action opens a centered confirmation

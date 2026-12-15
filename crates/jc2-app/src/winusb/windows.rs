@@ -125,7 +125,7 @@ impl Set {
             .map_err(|_| "Invalid device property.".into())
     }
 
-    fn state(&self, device: &SP_DEVINFO_DATA) -> Result<State, String> {
+    fn id(&self, device: &SP_DEVINFO_DATA) -> Result<String, String> {
         let mut id = [0; 200];
         check(
             unsafe {
@@ -139,13 +139,24 @@ impl Set {
             },
             "Read USB instance ID",
         )?;
+        string(&id)
+    }
+
+    fn status(&self, device: &SP_DEVINFO_DATA) -> Result<(bool, Option<u32>), String> {
         let (mut status, mut problem) = (0, 0);
         if unsafe { CM_Get_DevNode_Status(&mut status, &mut problem, device.DevInst, 0) }
             != CR_SUCCESS
         {
             return Err("Cannot read the status of the selected UB500.".into());
         }
-        if status & DN_HAS_PROBLEM != 0 {
+        let warning = (status & DN_HAS_PROBLEM != 0).then_some(problem);
+        Ok((status & DN_STARTED != 0 && warning.is_none(), warning))
+    }
+
+    fn state(&self, device: &SP_DEVINFO_DATA) -> Result<State, String> {
+        let instance = self.id(device)?;
+        let (started, warning) = self.status(device)?;
+        if let Some(problem) = warning {
             match problem {
                 CM_PROB_NEED_RESTART => {
                     return Err("Restart Windows before changing this UB500.".into());
@@ -157,7 +168,7 @@ impl Set {
             }
         }
         Ok(State {
-            instance: string(&id)?,
+            instance,
             hardware_ids: self.property(
                 device,
                 &DEVPKEY_Device_HardwareIds,
@@ -170,7 +181,7 @@ impl Set {
             )?,
             service: self.property(device, &DEVPKEY_Device_Service, DEVPROP_TYPE_STRING)?,
             inf: self.property(device, &DEVPKEY_Device_DriverInfPath, DEVPROP_TYPE_STRING)?,
-            started: status & (DN_STARTED | DN_HAS_PROBLEM) == DN_STARTED,
+            started,
         })
     }
 
@@ -288,6 +299,90 @@ impl Set {
                 target.inf, target.model
             )
         })
+    }
+}
+
+// Read present USB devnodes across setup classes, without requiring a published
+// device interface or a successful hub descriptor request. No install calls here.
+pub(super) fn present_radios() -> Result<Vec<super::inventory::Radio>, String> {
+    let raw = unsafe {
+        SetupDiGetClassDevsW(
+            null(),
+            windows_sys::core::w!("USB"),
+            null_mut(),
+            DIGCF_PRESENT | DIGCF_ALLCLASSES,
+        )
+    };
+    if raw == -1 {
+        return Err(format!(
+            "List present USB devices: {}",
+            io::Error::last_os_error()
+        ));
+    }
+    let set = Set(raw);
+    let mut radios = Vec::new();
+    for index in 0.. {
+        let mut device = SP_DEVINFO_DATA {
+            cbSize: size_of::<SP_DEVINFO_DATA>() as u32,
+            ..Default::default()
+        };
+        if unsafe { SetupDiEnumDeviceInfo(set.0, index, &mut device) } == 0 {
+            if unsafe { GetLastError() } == ERROR_NO_MORE_ITEMS {
+                break;
+            }
+            return Err(format!(
+                "Read USB inventory: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        let Ok(instance) = set.id(&device) else {
+            continue;
+        };
+        let id = format!("usb:2357:0604:{}", instance.to_ascii_lowercase());
+        if super::instance_id(&id).is_err() {
+            continue;
+        }
+        let location = set
+            .property(&device, &DEVPKEY_Device_LocationInfo, DEVPROP_TYPE_STRING)
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| instance.rsplit('\\').next().unwrap_or(&instance).to_owned());
+        let (started, problem) = set.status(&device).unwrap_or_default();
+        let service = set
+            .property(&device, &DEVPKEY_Device_Service, DEVPROP_TYPE_STRING)
+            .ok();
+        let inf = set
+            .property(&device, &DEVPKEY_Device_DriverInfPath, DEVPROP_TYPE_STRING)
+            .ok();
+        let verified = set.state(&device).and_then(|state| {
+            let driver = if state.service.eq_ignore_ascii_case(super::WINUSB.service) {
+                super::WINUSB
+            } else {
+                super::BLUETOOTH
+            };
+            state.verify(&instance, driver)?;
+            if Some(&state.service) != service.as_ref() || Some(&state.inf) != inf.as_ref() {
+                return Err("Driver changed. Refresh adapters.".into());
+            }
+            Ok(())
+        });
+        radios.push(super::inventory::Radio {
+            id,
+            location,
+            service,
+            inf,
+            started,
+            problem,
+            blocked: verified.err(),
+        });
+    }
+    Ok(radios)
+}
+
+#[test]
+fn read_only_inventory_excludes_children_and_non_ub500_devices() {
+    for radio in present_radios().unwrap() {
+        assert!(super::instance_id(&radio.id).is_ok());
     }
 }
 

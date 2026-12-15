@@ -33,7 +33,28 @@ fn label(adapter: &AdapterInfo) -> String {
         .trim_matches(['[', ']'])
         .replace(", ", ".");
     let service = adapter.driver.as_deref().unwrap_or("Unknown driver");
-    format!("UB500 · port {port} · {service}")
+    let status = match adapter
+        .windows
+        .as_ref()
+        .map(|w| (w.problem_code, w.started))
+    {
+        Some((Some(code), _)) => format!(" · Code {code}"),
+        Some((None, false)) => " · Not started".into(),
+        _ => String::new(),
+    };
+    let port = if adapter.location.contains(":[") {
+        format!("port {port}")
+    } else if let Some((port, hub)) = adapter
+        .location
+        .strip_prefix("Port_#")
+        .and_then(|s| s.split_once(".Hub_#"))
+        && let (Ok(port), Ok(hub)) = (port.parse::<u32>(), hub.parse::<u32>())
+    {
+        format!("port {port} · hub {hub}")
+    } else {
+        adapter.location.clone()
+    };
+    format!("UB500{status} · {port} · {service}")
 }
 
 impl NativeApp {
@@ -59,9 +80,13 @@ impl NativeApp {
     pub(super) fn radio_ready(&self, index: usize) -> bool {
         !self.restart_required
             && !self.adapters_pending
-            && self
-                .selected(index)
-                .is_some_and(|adapter| !(cfg!(windows) || self.preview()) || winusb(adapter))
+            && self.selected(index).is_some_and(|adapter| {
+                !(cfg!(windows) || self.preview())
+                    || (winusb(adapter)
+                        && adapter.windows.as_ref().is_none_or(|w| {
+                            w.started && w.problem_code.is_none() && w.transport_visible
+                        }))
+            })
     }
 
     pub(super) fn radios_ready(&self) -> bool {
@@ -87,25 +112,51 @@ impl NativeApp {
         }
     }
 
-    fn change(&self, index: usize) -> Option<Change> {
-        if !self.loaded
-            || !self.status_known
-            || self.running()
-            || self.action_pending
-            || self.adapters_pending
-            || !self.scanning.is_empty()
-            || self.mock_mode
-            || self.restart_required
-            || !(cfg!(windows) || self.preview())
+    fn change(&self, index: usize) -> Result<Change, &str> {
+        if !self.loaded || !self.status_known {
+            return Err("Checking bridge status…");
+        }
+        if self.running() {
+            return Err("Stop the bridge first.");
+        }
+        if self.restart_required {
+            return Err("Restart Windows first.");
+        }
+        if self.action_pending || self.adapters_pending || !self.scanning.is_empty() {
+            return Err("Wait for the current operation.");
+        }
+        if self.mock_mode {
+            return Err("Turn off simulation in Setup options.");
+        }
+        if !(cfg!(windows) || self.preview()) {
+            return Err("Requires Windows.");
+        }
+        if self.adapters.is_empty() {
+            return Err("Connect a UB500 and refresh.");
+        }
+        if self.config.adapters[index].device_id.is_none() {
+            return Err("Select a UB500 first.");
+        }
+        let adapter = self
+            .selected(index)
+            .ok_or("Check the saved adapter and refresh.")?;
+        if let Some(reason) = adapter
+            .windows
+            .as_ref()
+            .and_then(|w| w.setup_blocked.as_deref())
         {
-            return None;
+            return Err(reason);
         }
-        let adapter = self.selected(index)?;
         let restore = winusb(adapter);
-        if !restore && !adapter.driver.as_deref()?.eq_ignore_ascii_case("bthusb") {
-            return None;
+        if !restore
+            && !adapter
+                .driver
+                .as_deref()
+                .is_some_and(|s| s.eq_ignore_ascii_case("bthusb"))
+        {
+            return Err("Unsupported or unknown driver.");
         }
-        Some(Change {
+        Ok(Change {
             logical: self.config.adapters[index].id.clone(),
             device: adapter.id.0.clone(),
             location: adapter.location.clone(),
@@ -114,7 +165,7 @@ impl NativeApp {
     }
 
     pub(super) fn adapter_picker(&mut self, ui: &mut Ui, index: usize) {
-        caption(ui, "USB adapter");
+        caption(ui, "USB adapter · UB500");
         let mut selected = self.config.adapters[index].device_id.clone();
         let selected_label = self.selected(index).map(label).unwrap_or_else(|| {
             if self.adapters_pending {
@@ -159,49 +210,40 @@ impl NativeApp {
             self.review = None;
             self.peers.clear();
         }
+    }
 
-        if let Some(change) = self.change(index) {
-            let action = if change.restore {
-                "Restore Bluetooth"
-            } else {
-                "Set up WinUSB"
-            };
-            ui.horizontal_wrapped(|ui| {
+    pub(super) fn adapter_action(&mut self, ui: &mut Ui, index: usize) {
+        let restore = self.selected(index).is_some_and(winusb);
+        let action = if restore {
+            "Restore Bluetooth"
+        } else {
+            "Set up WinUSB"
+        };
+        let change = self.change(index);
+        let hint = match &change {
+            Err(reason) => *reason,
+            Ok(_) if self.radio_ready(index) => "Ready to scan",
+            Ok(_) if restore => "Not ready to scan. Refresh adapters.",
+            Ok(_) => "Switch to scan",
+        };
+        let (rect, clicked) = ui
+            .horizontal_wrapped(|ui| {
                 let (button, clicked) = widgets::button(
                     ui,
                     "usb-change",
-                    ButtonSpec::secondary(action, 164.0).compact(),
+                    ButtonSpec::secondary(action, 164.0)
+                        .compact()
+                        .enabled(change.is_ok()),
                     self.effects(),
                 );
-                self.layout.controls.push(button.rect);
-                if clicked {
-                    self.review = Some(change.clone());
-                }
-                caption(
-                    ui,
-                    if change.restore {
-                        "Ready to scan"
-                    } else {
-                        "Switch to scan"
-                    },
-                );
-            });
-        } else if !self.mock_mode
-            && !self.running()
-            && !self.action_pending
-            && !self.adapters_pending
-            && !self.restart_required
-            && self.scanning.is_empty()
-            && self.config.adapters[index].device_id.is_some()
-        {
-            caption(
-                ui,
-                if self.selected(index).is_none() {
-                    "Reconnect this adapter and refresh the list."
-                } else {
-                    "Automatic setup supports Windows inbox Bluetooth and WinUSB only."
-                },
-            );
+                caption(ui, hint);
+                (button.rect, clicked)
+            })
+            .inner;
+        let review = change.ok();
+        self.layout.controls.push(rect);
+        if clicked {
+            self.review = review;
         }
     }
 
@@ -214,7 +256,7 @@ impl NativeApp {
             .adapters
             .iter()
             .position(|settings| settings.id == change.logical)
-            .filter(|&index| self.change(index).as_ref() == Some(&change))
+            .filter(|&index| self.change(index).as_ref() == Ok(&change))
         else {
             self.review = None;
             return;
@@ -240,6 +282,9 @@ impl NativeApp {
                 ui.label(RichText::new(side).strong());
                 caption(ui, &change.location);
                 caption(ui, &change.device);
+                if let Some(code) = self.selected(index).and_then(|a| a.windows.as_ref()?.problem_code) {
+                    caption(ui, format!("Device Manager warning · Code {code}"));
+                }
                 ui.add_space(8.0);
                 ui.label(if change.restore {
                     "Switch only this adapter to the Windows Bluetooth driver. Any other apps using it through WinUSB will lose access. This side will need WinUSB again to use the bridge."
@@ -276,7 +321,7 @@ impl NativeApp {
         };
         if self.preview()
             || !(0..self.config.adapters.len())
-                .any(|index| self.change(index).as_ref() == Some(&change))
+                .any(|index| self.change(index).as_ref() == Ok(&change))
         {
             return;
         }
@@ -327,6 +372,7 @@ impl NativeApp {
                 serial_number: None,
                 location: format!("PCIROOT(0)#PCI(0201)#USBROOT(0):[{port}]"),
                 driver: Some(service.into()),
+                windows: None,
             });
         }
         if review {

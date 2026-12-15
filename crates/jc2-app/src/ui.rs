@@ -107,6 +107,7 @@ pub fn launch(
         if ![
             "setup",
             "winusb",
+            "warning",
             "connected",
             "mode",
             "pressed",
@@ -119,7 +120,7 @@ pub fn launch(
         .contains(&options.state.as_str())
         {
             return Err(
-                "preview state must be setup, winusb, connected, mode, pressed, slider, presets, optical, sensors or output".into(),
+                "preview state must be setup, winusb, warning, connected, mode, pressed, slider, presets, optical, sensors or output".into(),
             );
         }
         if !options.width.is_finite()
@@ -267,7 +268,7 @@ impl NativeApp {
         self.review = None;
         match self
             .background
-            .spawn(context, || Completion::Adapters(jobs::enumerate()))
+            .spawn(context, || Completion::Adapters(crate::native_adapters()))
         {
             Ok(()) => self.adapters_pending = true,
             Err(error) => {
@@ -640,9 +641,20 @@ impl NativeApp {
         self.loaded = true;
         self.status_known = true;
         self.mock_mode = true;
-        self.setup_open = matches!(state, "setup" | "winusb");
+        self.setup_open = matches!(state, "setup" | "winusb" | "warning");
         if self.setup_open {
             self.prepare_adapter_preview(state == "winusb");
+            if state == "warning" {
+                self.adapters[0].windows = Some(jc2_transport::WindowsAdapterStatus {
+                    problem_code: Some(10),
+                    started: false,
+                    transport_visible: false,
+                    driver_inf: Some("bth.inf".into()),
+                    setup_blocked: None,
+                });
+                self.adapters[0].location = "Port_#0002.Hub_#0001".into();
+                self.config.adapters[1].device_id = None;
+            }
             return;
         }
         for (index, adapter) in self.config.adapters.iter_mut().enumerate() {

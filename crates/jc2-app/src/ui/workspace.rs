@@ -245,9 +245,9 @@ impl NativeApp {
                                 if self.setup_open {
                                     "Hide setup"
                                 } else {
-                                    "Connection setup"
+                                    "Connection setup · WinUSB"
                                 },
-                                156.0,
+                                if self.setup_open { 156.0 } else { 224.0 },
                             )
                             .compact()
                             .quiet(),
@@ -393,6 +393,9 @@ impl NativeApp {
             && self.scanning.is_empty();
         ui.add_enabled_ui(editable, |ui| {
             self.adapter_picker(ui, adapter_index);
+        });
+        self.adapter_action(ui, adapter_index);
+        ui.add_enabled_ui(editable, |ui| {
             ui.add_space(8.0);
             caption(ui, "Bluetooth controller");
             let mut address = self.config.controllers[index]

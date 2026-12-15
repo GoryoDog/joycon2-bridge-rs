@@ -46,6 +46,10 @@ enum Command {
         #[arg(long)]
         purge_data: bool,
     },
+    /// Read-only comparison before setup writes the per-user output ledger.
+    #[cfg(windows)]
+    #[command(hide = true)]
+    CheckInstallProfile { local_app_data: PathBuf },
     /// Open the native desktop interface. Closing it leaves the engine running.
     Gui,
     /// Create the initial two-adapter configuration without choosing devices.
@@ -162,6 +166,8 @@ enum DriverAction {
     Inspect,
     Plan,
     Setup {
+        #[arg(long, hide = true, conflicts_with = "bundle")]
+        installer: bool,
         #[arg(long)]
         bundle: Option<PathBuf>,
     },
@@ -180,12 +186,16 @@ fn print_json(value: &impl serde::Serialize) -> Result<(), String> {
 }
 
 fn native_adapters() -> Result<Vec<jc2_transport::AdapterInfo>, String> {
-    tokio::runtime::Builder::new_current_thread()
+    let transport = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?
         .block_on(jc2_transport::enumerate_adapters())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+    #[cfg(windows)]
+    return winusb::inventory::enumerate(transport);
+    #[cfg(not(windows))]
+    transport
 }
 
 fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), String> {
@@ -195,6 +205,16 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
     match command {
         #[cfg(windows)]
         Command::UninstallCleanup { .. } => unreachable!("handled before normal startup"),
+        #[cfg(windows)]
+        Command::CheckInstallProfile { local_app_data } => {
+            if directories::BaseDirs::new()
+                .is_some_and(|dirs| dirs.data_local_dir() == local_app_data)
+            {
+                Ok(())
+            } else {
+                Err("Run Setup from the account that will use Bridge.".into())
+            }
+        }
         Command::InitConfig { force } => {
             if config_path.exists() && !force {
                 return Err(
@@ -438,16 +458,16 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
                 .map_err(|e| e.to_string())?;
             match action {
                 DriverAction::Plan => print_json(&plan),
-                DriverAction::Setup { bundle } | DriverAction::Remove { bundle } => {
+                DriverAction::Setup { bundle, .. } | DriverAction::Remove { bundle } => {
                     storage::ensure_private_directory(&state_dir).map_err(|e| e.to_string())?;
                     let bundle = bundle.unwrap_or(storage::bundled_driver_directory()?);
-                    let report = installer::apply(&plan, &bundle, &ledger_path)
-                        .map_err(|e| e.to_string())?;
-                    let mut config = if config_path.exists() {
+                    let mut config = if config_path.try_exists().map_err(|e| e.to_string())? {
                         storage::load_config(&config_path)?
                     } else {
                         BridgeConfig::default()
                     };
+                    let report = installer::apply(&plan, &bundle, &ledger_path)
+                        .map_err(|e| e.to_string())?;
                     config.output.managed_controller_instance = report
                         .ownership
                         .as_ref()
@@ -514,8 +534,30 @@ fn main() -> std::process::ExitCode {
     } else {
         None
     };
+    let installing = matches!(
+        cli.command,
+        Some(Command::Driver {
+            action: DriverAction::Setup {
+                installer: true,
+                ..
+            }
+        })
+    );
+    if installing
+        && (cli.config.is_some() || cli.state_dir.is_some() || cli.setup_request.is_some())
+    {
+        return std::process::ExitCode::FAILURE;
+    }
     let mut completion = None;
     let mut result = run(cli, &mut completion);
+    if installing && result.is_ok() {
+        return match completion {
+            Some(storage::SetupReceipt::Driver(report)) if report.ownership.is_some() => {
+                std::process::ExitCode::from(if report.restart_required { 13 } else { 0 })
+            }
+            _ => std::process::ExitCode::FAILURE,
+        };
+    }
     if let Some(path) = receipt {
         let receipt = match &result {
             Ok(()) => completion

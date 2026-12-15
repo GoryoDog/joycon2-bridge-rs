@@ -1,7 +1,8 @@
 Stop the engine and close the bridge before installing an update.
 
 Setup includes VIIPER, signed USB/IP driver files and Realtek firmware.
-Device changes require separate confirmation in Connection setup.
+Setup automatically provisions the dedicated VIIPER virtual controller
+and hub. Physical UB500 changes require separate confirmation in Connection setup.
 Switch only dedicated UB500 adapters. Windows Bluetooth devices using
 the selected adapter will disconnect. Keep another input device available.
 

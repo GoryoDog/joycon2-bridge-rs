@@ -35,6 +35,18 @@ pub struct AdapterInfo {
     pub serial_number: Option<String>,
     pub location: String,
     pub driver: Option<String>,
+    /// Present only when the Windows setup inventory has inspected this devnode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows: Option<WindowsAdapterStatus>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowsAdapterStatus {
+    pub problem_code: Option<u32>,
+    pub started: bool,
+    pub transport_visible: bool,
+    pub driver_inf: Option<String>,
+    pub setup_blocked: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

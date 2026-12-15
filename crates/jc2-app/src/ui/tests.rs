@@ -234,6 +234,70 @@ fn winusb_review_tracks_exact_identity_and_never_elevates_a_preview() {
 }
 
 #[test]
+fn warning_radio_is_selectable_but_only_verified_setup_can_open_review() {
+    let (mut app, context) = preview("warning", 900.0, 660.0, 1.0);
+    let parked = app.config.adapters[0].device_id.take().unwrap();
+    app.config.adapters[1].device_id = Some(app.adapters[1].id.0.clone());
+    app.adapters.reverse();
+    let render = |app: &mut NativeApp, events| {
+        context.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 660.0))),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        )
+    };
+    let find = |app: &mut NativeApp, label: &str| {
+        for _ in 0..3 {
+            render(app, vec![]);
+        }
+        render(app, vec![])
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text().contains(label) => {
+                    Some(text.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing {label}"))
+    };
+    let click = |app: &mut NativeApp, label: &str| {
+        let pos = find(app, label);
+        render(app, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            render(
+                app,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                }],
+            );
+        }
+    };
+    click(&mut app, "Set up WinUSB");
+    assert!(app.review.is_none());
+    click(&mut app, "Select an adapter");
+    click(&mut app, "Code 10");
+    assert_eq!(app.config.adapters[0].device_id.as_ref(), Some(&parked));
+    assert!(!app.radio_ready(0));
+    click(&mut app, "Set up WinUSB");
+    assert!(app.review.is_some());
+    find(&mut app, &parked);
+    find(&mut app, "Device Manager warning");
+    app.adapters[1].windows.as_mut().unwrap().setup_blocked = Some("Disabled".into());
+    click(&mut app, "Set up WinUSB");
+    assert!(app.review.is_none());
+    app.adapters[1].driver = Some("WinUSB".into());
+    assert!(!app.radio_ready(0));
+    assert!(!app.action_pending && app.background.receiver.try_iter().next().is_none());
+}
+
+#[test]
 fn adapter_review_expires_on_ambiguous_inventory_or_changed_service() {
     let (mut app, context) = preview("winusb", 900.0, 660.0, 1.0);
     assert!(app.review.is_some());
