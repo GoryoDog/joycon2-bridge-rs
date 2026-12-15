@@ -31,8 +31,10 @@ $appHash = (Get-FileHash -LiteralPath (Join-Path $stage 'joycon2-bridge.exe') -A
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Inno Setup failed' }
 
 function Invoke-BridgeInstaller([string]$Program, [string[]]$Options) {
-    $process = Start-Process -FilePath $Program -ArgumentList $Options -PassThru
-    if (!$process.WaitForExit(120000)) { throw 'Installer timeout' }
+    Write-Output "Running $Program $Options"
+    # Wait for descendants too. Inno's first phase exits before the second
+    # phase deletes the uninstaller and finishes removing its directory.
+    $process = Start-Process -FilePath $Program -ArgumentList $Options -PassThru -Wait
     if ($process.ExitCode -ne 0) { throw "Installer exit code $($process.ExitCode)" }
 }
 # Never exercise purge or system-wide uninstall on a developer profile.
@@ -53,7 +55,34 @@ if ((Get-FileHash -LiteralPath (Join-Path $target 'release-manifest.json')).Hash
 & node 'scripts/package-release-smoke.mjs' --app (Join-Path $target 'joycon2-bridge.exe')
 if ($LASTEXITCODE -ne 0) { throw 'Installed CLI failed' }
 $app = Join-Path $target 'joycon2-bridge.exe'
-$remove = Join-Path $target 'unins000.exe'
+$registration = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{1AD80443-8EE2-4768-B349-56A1CC10666B}_is1'
+function Invoke-RegisteredRemoval([string]$Case, [int]$Expected, [switch]$Purge) {
+    $command = (Get-ItemProperty -LiteralPath $registration -Name UninstallString).UninstallString
+    $program = $command.Trim('"')
+    if ((Split-Path -Parent $program) -ine $target -or (Split-Path -Leaf $program) -notmatch '^unins[0-9]+\.exe$' -or !(Test-Path -LiteralPath $program -PathType Leaf)) {
+        throw "Unexpected uninstall registration for $Case ($command)"
+    }
+    Write-Output "Installed Apps test $Case - $command"
+    $log = Join-Path $env:RUNNER_TEMP "bridge-$Case.log"
+    $options = $quiet + @('/LOG="' + $log + '"')
+    if ($Purge) { $options += '/PURGEDATA=1' }
+    $process = Start-Process -FilePath $program -ArgumentList $options -PassThru -Wait
+    $lines = Get-Content -LiteralPath $log
+    $lines | Select-String 'Bridge cleanup result' | ForEach-Object { Write-Output $_.Line }
+    if (($process.ExitCode -eq 0) -ne ($Expected -eq 0) -or !($lines -match "Bridge cleanup result $Expected\s*$")) {
+        $lines | Select-Object -Last 15 | Write-Output
+        throw "Unexpected uninstall result for $Case ($($process.ExitCode))"
+    }
+    if ($Expected -ne 0) {
+        if (!(Test-Path -LiteralPath $program)) { throw 'Lost the uninstaller after a blocked attempt' }
+        return
+    }
+    for ($attempt = 0; $attempt -lt 100; $attempt++) {
+        if (!(Test-Path -LiteralPath $program) -and !(Test-Path -LiteralPath $registration)) { return }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Uninstaller still registered or present after $Case"
+}
 Invoke-BridgeInstaller $app @('init-config')
 $config = Join-Path $state 'config.json'
 $before = (Get-FileHash -LiteralPath $config).Hash
@@ -62,17 +91,16 @@ Set-Content -LiteralPath $other -Value 'preserve'
 # A damaged ledger must abort before any file deletion, even on a purge request.
 $ledger = Join-Path $state 'driver-ledger.json'
 Set-Content -LiteralPath $ledger -Value 'invalid-ledger'
-$blocked = Start-Process -FilePath $remove -ArgumentList ($quiet + @('/PURGEDATA=1')) -PassThru
-if (!$blocked.WaitForExit(120000) -or $blocked.ExitCode -eq 0) { throw 'Unsafe cleanup was not blocked' }
+Invoke-RegisteredRemoval -Case 'blocked' -Expected 11 -Purge
 Test-BridgeFiles $target
 if (!(Test-Path -LiteralPath $ledger) -or (Get-FileHash -LiteralPath $config).Hash -ne $before) { throw 'Recovery state lost' }
 Remove-Item -LiteralPath $ledger
-Invoke-BridgeInstaller $remove $quiet
+Invoke-RegisteredRemoval -Case 'retain' -Expected 0
 if ((Get-FileHash -LiteralPath $config).Hash -ne $before) { throw 'Default uninstall changed settings' }
 if (Test-Path -LiteralPath $app) { throw 'Default uninstall left the executable' }
 Invoke-BridgeInstaller $exe ($quiet + @("/DIR=`"$target`""))
 Test-BridgeFiles $target
-Invoke-BridgeInstaller $remove ($quiet + @('/PURGEDATA=1'))
+Invoke-RegisteredRemoval -Case 'purge' -Expected 0 -Purge
 if ((Test-Path -LiteralPath $config) -or (Get-Content -LiteralPath $other) -ne 'preserve') { throw 'Unexpected purge scope' }
 Write-Output 'Blocked removal, default retention, reinstall and selective purge passed.'
 foreach ($name in $manifest.files.Keys) {

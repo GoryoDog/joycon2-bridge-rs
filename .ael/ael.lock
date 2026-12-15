@@ -188,7 +188,7 @@
     "constraint.uninstall_recovery": {
       "verifier_files": {
         "scripts/build-installer.ps1": {
-          "content_hash": "5f8ddf0ef038bd7e7936d06abd929d9a5c8b7044a86cadbb337e58bfbac753f4"
+          "content_hash": "0ceea53b1f2bb50a5cdbb116c8aae9959ca841d0fd2a2bf266603cc7f2e12e94"
         }
       },
       "verifier_symbols": {
