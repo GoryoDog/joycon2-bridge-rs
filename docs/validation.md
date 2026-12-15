@@ -1,5 +1,16 @@
 # Validation record
 
+## Published v0.1.0-rc.15
+
+[RC15](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.15) was published from `10a9b95643380e6950021df88757e41c1a82e615`.
+[All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49610514961). CI_VERIFIED workspace totals were
+[195 on Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49610514961/job/152778217573) and
+[186 on Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49610514961/job/152778216694). The [artifact audit](validation/rc15-artifact-audit.json)
+matched 185 Git blobs in the source archive, checked 69 ZIP members and
+verified the tag and four public digests against builds and regenerated checksums.
+Physical button wake, advertisement classification, 05 notification routing
+and restoration remain NOT_RUN. Follow the [trial guide](trial.md).
+
 ## Published v0.1.0-rc.14
 
 [RC14](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.14) was published from `373043290da1ff6087e17c9a37a277f6e480bb44`.
