@@ -2,6 +2,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 #[derive(Debug, Default)]
 pub struct Probe {
+    pub study: Option<Study>,
     /// Only set for the standalone, output-free protocol diagnostic.
     pub protocol: Option<std::sync::Mutex<Vec<serde_json::Value>>>,
     pub received: AtomicU64,
@@ -44,4 +45,19 @@ pub(crate) fn idle(tid: u8) -> [u8; 42] {
 fn idle_has_no_active_amplitude() {
     assert_eq!(&idle(17)[..7], &[0, 81, 0, 0, 16, 30, 0]);
     assert!(idle(15)[7..].iter().all(|x| *x == 0));
+}
+
+/// Per-radio bounded raw GATT capture, shared epoch set by the idle CLI.
+#[derive(Debug, Default)]
+pub struct Study {
+    pub start_us: AtomicU64,
+    pub last_common_us: AtomicU64,
+    pub frames: std::sync::Mutex<Vec<StudyFrame>>,
+}
+
+#[derive(Debug)]
+pub struct StudyFrame {
+    pub us: u64,
+    pub common: bool,
+    pub bytes: Vec<u8>,
 }

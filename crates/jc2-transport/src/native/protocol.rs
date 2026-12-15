@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 use std::sync::Mutex;
 use tokio::time::{Instant, sleep_until, timeout};
 
-type Log = Mutex<Vec<Value>>;
-fn record(log: &Log, row: Value) {
+pub(super) type Log = Mutex<Vec<Value>>;
+pub(super) fn record(log: &Log, row: Value) {
     log.lock().unwrap().push(row);
 }
 
@@ -115,7 +115,7 @@ async fn observe<const MTU: usize>(
     Ok(w)
 }
 
-async fn ccc(
+pub(super) async fn ccc(
     client: &Client<'_>,
     ch: &Characteristic<[u8]>,
     on: bool,

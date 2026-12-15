@@ -38,7 +38,7 @@ fn verdict(rows: &[Value]) -> &'static str {
     }
 }
 
-pub fn run(path: &Path, dir: &Path) -> Result<(), String> {
+pub fn run(path: &Path, dir: &Path, motion: bool) -> Result<(), String> {
     let _lock = storage::lock_idle_engine(dir)?;
     let config = storage::load_config(path)?;
     if config.mode != jc2_core::OperatingMode::BothControllers
@@ -61,7 +61,8 @@ pub fn run(path: &Path, dir: &Path) -> Result<(), String> {
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_millis();
-    let file = dir.join(format!("protocol-{stamp}.json"));
+    let prefix = if motion { "motion05" } else { "protocol" };
+    let file = dir.join(format!("{prefix}-{stamp}.json"));
     let mut report =
         json!({"schema":1,"version":env!("CARGO_PKG_VERSION"),"completed":false,"radios":[]});
     storage::write_json(&file, &report)?;
@@ -70,6 +71,7 @@ pub fn run(path: &Path, dir: &Path) -> Result<(), String> {
         let (tx, rx) = tokio::sync::mpsc::channel(128);
         let probe = Arc::new(Probe {
             protocol: Some(Default::default()),
+            study: motion.then(Default::default),
             ..Default::default()
         });
         options.reconnect = false;
@@ -84,18 +86,56 @@ pub fn run(path: &Path, dir: &Path) -> Result<(), String> {
         ));
     }
     let start = Instant::now();
+    let mut epoch = 0;
+    let mut previous = String::new();
+    let limit = Duration::from_secs(if motion { 145 } else { 90 });
     while jobs
         .iter()
         .any(|(_, _, _, j)| j.as_ref().is_ok_and(|w| !w.is_finished()))
-        && start.elapsed() < Duration::from_secs(90)
+        && start.elapsed() < limit
     {
+        if motion {
+            let now = jc2_transport::host_micros();
+            let ready = jobs.iter().all(|(_, p, _, _)| {
+                let t = p.study.as_ref().unwrap().last_common_us.load(SeqCst);
+                t > 0 && now.saturating_sub(t) < 250_000
+            });
+            if epoch == 0
+                && (ready
+                    || start.elapsed() > Duration::from_secs(40)
+                    || jobs
+                        .iter()
+                        .any(|(_, _, _, j)| !j.as_ref().is_ok_and(|w| !w.is_finished())))
+            {
+                epoch = if ready { now + 500_000 } else { u64::MAX };
+                for (_, p, _, _) in &jobs {
+                    p.study.as_ref().unwrap().start_us.store(epoch, SeqCst);
+                }
+            }
+            let prompt = match epoch {
+                0 => "Wake both controllers. Waiting for 05 on both radios…".into(),
+                u64::MAX => "Both inputs required. Restoring radios…".into(),
+                _ => runtime::study::prompt(now.saturating_sub(epoch) / 1_000_000),
+            };
+            if previous != prompt {
+                use std::io::Write;
+                let _ = writeln!(std::io::stdout(), "{prompt}");
+                previous = prompt;
+            }
+        }
         std::thread::sleep(Duration::from_millis(50));
+    }
+    if motion {
+        report["schema"] = json!(2);
+        report["start_us"] = json!((epoch > 0 && epoch != u64::MAX).then_some(epoch));
+        report["study"] = json!("motion05");
     }
     let mut complete = true;
     for (side, p, mut rx, job) in jobs {
         let timed_out = job.as_ref().is_ok_and(|w| !w.is_finished());
         let result = job.and_then(|w| w.join());
         let mut events = vec![];
+        let mut config = jc2_codec::MotionConfig::default();
         while let Ok(e) = rx.try_recv() {
             match e {
                 TransportEvent::State { state, detail, .. } => {
@@ -106,6 +146,12 @@ pub fn run(path: &Path, dir: &Path) -> Result<(), String> {
                     att_mtu,
                     ..
                 } => events.push(json!({"interval_us":interval_us,"mtu":att_mtu})),
+                TransportEvent::MotionConfiguration { bytes, .. } => {
+                    if let Ok(c) = jc2_codec::MotionConfig::parse_response(&bytes) {
+                        config = c;
+                    }
+                    events.push(json!({"motion_response":bytes}));
+                }
                 _ => {}
             }
         }
@@ -116,12 +162,60 @@ pub fn run(path: &Path, dir: &Path) -> Result<(), String> {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let restored = !p.active.load(SeqCst) && p.restored.load(SeqCst) > 0;
-        let ok =
-            !timed_out && result.is_ok() && restored && rows.iter().any(|r| r["completed"] == true);
+        let analysis = p.study.as_ref().map(|capture| {
+            runtime::study::analyze(
+                &capture.frames.lock().unwrap_or_else(|e| e.into_inner()),
+                epoch,
+                side,
+                config,
+            )
+        });
+        let observed = analysis
+            .as_ref()
+            .is_none_or(|a| a["streams_observed"] == true);
+        let ok = observed
+            && !timed_out
+            && result.is_ok()
+            && restored
+            && rows.iter().any(|r| r["completed"] == true);
         complete &= ok;
-        let outcome = verdict(&rows);
-        println!("{side:?}: {outcome}, completed={ok}");
-        report["radios"].as_array_mut().unwrap().push(json!({"side":side,"events":events,"steps":*rows,"outcome":outcome,"completed":ok,"timed_out":timed_out,"worker_error":result.err().map(|e|e.to_string()),"v26_restored":restored}));
+        let outcome = if motion {
+            if observed {
+                "streams_observed"
+            } else {
+                "missing_stream"
+            }
+        } else {
+            verdict(&rows)
+        };
+        let quality = analysis
+            .as_ref()
+            .map(|a| {
+                let mag = if a["magnetic_candidate"].is_null() {
+                    "unavailable"
+                } else {
+                    "fit"
+                };
+                let gyro = if ["before_05_dps", "after_05_dps", "native_dps"]
+                    .iter()
+                    .all(|k| !a[*k].is_null())
+                {
+                    "ready"
+                } else {
+                    "partial"
+                };
+                format!(", mag={mag}, gyro={gyro}")
+            })
+            .unwrap_or_default();
+        let _ = std::io::Write::write_fmt(
+            &mut std::io::stdout(),
+            format_args!("{side:?}: {outcome}, completed={ok}{quality}\n"),
+        );
+        let mut radio = json!({"side":side,"events":events,"steps":*rows,"outcome":outcome,"completed":ok,"timed_out":timed_out,"worker_error":result.err().map(|e|e.to_string()),"v26_restored":restored});
+        if let Some(a) = analysis {
+            radio["analysis"] = a;
+        }
+        report["radios"].as_array_mut().unwrap().push(radio);
     }
     report["completed"] = json!(complete);
     storage::write_json(&file, &report)?;

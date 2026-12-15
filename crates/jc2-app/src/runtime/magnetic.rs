@@ -49,7 +49,7 @@ impl Sweep {
 
 // Least squares, diagonal ellipsoid on centered/scaled data. Reserve every
 // fifth observation for validation and reject poorly conditioned solutions.
-fn fit(samples: &[[i16; 3]]) -> Option<MagneticCalibration> {
+pub(super) fn fit(samples: &[[i16; 3]]) -> Option<MagneticCalibration> {
     let mut lo = [i16::MAX; 3];
     let mut hi = [i16::MIN; 3];
     for p in samples {

@@ -24,6 +24,12 @@ impl NativeApp {
             )
             .show(context, |ui| {
                 self.header(ui);
+                if let Some(progress) = &self.study_progress {
+                    ui.add_space(8.);
+                    ui.heading(progress.lock().unwrap().as_str());
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(200));
+                }
                 ui.add_space(24.0);
                 self.toolbar(ui);
                 ui.add_space(24.0);
@@ -1193,23 +1199,44 @@ impl NativeApp {
                 ui,
                 "Wake both controllers. Compare 05 and native notifications on both UB500s with temporary v26. No game input. Results in protocol-*.json.",
             );
-            if widgets::button(
+            let short = widgets::button(
                 ui,
                 "protocol-trial",
                 ButtonSpec::primary("Run short 05 test").enabled(ready && !self.action_pending),
                 effects,
             )
-            .1 && !self.preview()
-            {
+            .1;
+            ui.add_space(10.);
+            caption(
+                ui,
+                "90 s • Saves raw button and motion data locally. Start flat, rotate when prompted, then return both to the same position.",
+            );
+            let motion = widgets::button(
+                ui,
+                "motion-study",
+                ButtonSpec::primary("Record 90 s motion test")
+                    .enabled(ready && !self.action_pending),
+                effects,
+            )
+            .1;
+            if (short || motion) && !self.preview() {
+                let progress = std::sync::Arc::new(std::sync::Mutex::new(
+                    "Waiting for both radios…".to_string(),
+                ));
+                if motion {
+                    self.study_progress = Some(progress.clone());
+                }
                 let path = self.config_path.clone();
                 let state = self.state_dir.clone();
                 let config = self.config.clone();
                 self.action_pending = true;
-                self.message = Some((
+                self.message = (!motion).then(|| {
+                    (
                     "Testing both radios. Allow up to 90 seconds for connection and measurement."
                         .into(),
                     false,
-                ));
+                )
+                });
                 self.spawn(ui.ctx(), move || {
                     super::Completion::Protocol((|| {
                         crate::storage::save_config(&path, &config)?;
@@ -1225,6 +1252,37 @@ impl NativeApp {
                         {
                             use std::os::windows::process::CommandExt;
                             cmd.creation_flags(0x0800_0000);
+                        }
+                        if motion {
+                            use std::io::{BufRead, BufReader};
+                            use std::process::Stdio;
+                            let mut child = cmd
+                                .arg("--motion")
+                                .stdout(Stdio::piped())
+                                .stderr(Stdio::piped())
+                                .spawn()
+                                .map_err(|e| e.to_string())?;
+                            let mut result = String::new();
+                            for line in BufReader::new(child.stdout.take().unwrap())
+                                .lines()
+                                .map_while(Result::ok)
+                            {
+                                if line.contains("completed=") || line.ends_with(".json") {
+                                    result.push_str(&line);
+                                    result.push(' ');
+                                } else {
+                                    *progress.lock().unwrap() = line;
+                                }
+                            }
+                            let out = child.wait_with_output().map_err(|e| e.to_string())?;
+                            return if out.status.success() {
+                                Ok(format!("Motion test saved. {result}"))
+                            } else {
+                                Err(format!(
+                                    "Motion test incomplete. {} {result}",
+                                    String::from_utf8_lossy(&out.stderr)
+                                ))
+                            };
                         }
                         let out = cmd.output().map_err(|e| e.to_string())?;
                         if out.status.success() {

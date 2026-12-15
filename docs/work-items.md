@@ -192,3 +192,11 @@ MOCK_VERIFIED with cargo test --workspace --locked (180 passed, two ignored),
 cargo clippy --workspace --all-targets --locked -- -D warnings, and cargo check
 --workspace --all-targets --locked --target x86_64-pc-windows-msvc.
 Physical report routing, throughput and recovery remain NOT_RUN.
+
+## Guided 90-second 05 comparison
+Integrator owns the dual-radio capture, timed notification switching, local analysis,
+GUI and CLI, documentation and verification. Isolated from mapping and HID output.
+
+PR 3 base b534a5e3f7c163901dfd6c6814a2284993c3708d. Linux MOCK_VERIFIED
+with cargo test --workspace --all-targets --locked (182 passed, two ignored).
+Clippy and Windows MSVC cross-check passed. Live 90-second capture NOT_RUN.

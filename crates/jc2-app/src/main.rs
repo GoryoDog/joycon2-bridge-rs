@@ -59,7 +59,11 @@ enum Command {
         force: bool,
     },
     /// Compare native and common BLE notifications on both radios without HID output.
-    ProtocolTrial,
+    ProtocolTrial {
+        /// Guided 90s raw capture, including buttons and motion, on both radios.
+        #[arg(long)]
+        motion: bool,
+    },
     /// Run the background engine. Mock mode never emits operating-system input.
     Engine {
         #[arg(long)]
@@ -279,7 +283,7 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
                 Err("This build does not contain the native GUI".into())
             }
         }
-        Command::ProtocolTrial => protocol::run(&config_path, &state_dir),
+        Command::ProtocolTrial { motion } => protocol::run(&config_path, &state_dir, motion),
         Command::Engine {
             mock,
             run_for_ms,

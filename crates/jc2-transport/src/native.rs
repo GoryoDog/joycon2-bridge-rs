@@ -14,6 +14,7 @@ use crate::{
 };
 
 mod protocol;
+mod study;
 
 const UB500_VID: u16 = 0x2357;
 const UB500_PID: u16 = 0x0604;
@@ -803,6 +804,25 @@ async fn initialize_and_stream(
             )
             .await?,
         }
+    }
+    if let Some(probe) = options.trial.as_ref()
+        && let (Some(study), Some(log)) = (&probe.study, &probe.protocol)
+    {
+        let uuid = profile
+            .common_input_uuid
+            .as_ref()
+            .ok_or_else(|| ble("missing common UUID"))?;
+        let common = find_characteristic(client, &services, uuid).await?;
+        return study::run(
+            client,
+            &mut listener,
+            [&input, &common],
+            first_input,
+            study,
+            log,
+            waiting_for_default,
+        )
+        .await;
     }
     let rate: Descriptor<[u8]> = client
         .descriptor_by_uuid(&input, &gatt_uuid(&profile.report_rate_descriptor_uuid)?)
