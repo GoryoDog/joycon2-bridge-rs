@@ -148,7 +148,9 @@ streaming, indicator behavior and recovery remain NOT_RUN for RC9.
 
 | ID | Work | Owner | Status |
 | --- | --- | --- | --- |
-| JC2-R10-1 | Per-link notification restart, saved-peer fallback and retained failure detail | Integrator | MOCK_VERIFIED |
-| JC2-R10-2 | Two Joy-Con HID endpoints, scoped rollback and simulated USB/IP imports | Integrator | MOCK_VERIFIED + native Linux sidecar |
-| JC2-R10-3 | Motion preference, saved profile migration and Output selector | Integrator | MOCK_VERIFIED / NATIVE_RENDER_REVIEWED |
+| JC2-R10-1 | Per-link notification restart, saved-peer fallback and retained failure detail | Integrator | CI_VERIFIED (mocks) |
+| JC2-R10-2 | Two Joy-Con HID endpoints, scoped rollback and simulated USB/IP imports | Integrator | CI_VERIFIED (mocks) + native Linux sidecar |
+| JC2-R10-3 | Motion preference, saved profile migration and Output selector | Integrator | CI_VERIFIED (mocks) / NATIVE_RENDER_REVIEWED |
 | JC2-R10-HW | Sustained dual radio run, driver enumeration, Steam pairing and motion, G600 | Hardware | NOT_RUN |
+
+[RC10](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.10) is PUBLISHED_PRERELEASE at `9bbc8e2`. The [validation record](validation.md) covers release checks and identifies the physical tests still needed.

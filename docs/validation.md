@@ -1,5 +1,19 @@
 # Validation record
 
+## Published v0.1.0-rc.10
+
+[RC10](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.10) was published on 2026-12-15 at 18:11 JST from `9bbc8e2150f27440a7595ec24f6f0c739a32b3b3`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49503496403).
+
+| Gate | CI_VERIFIED evidence |
+| --- | --- |
+| [Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49503496403/job/152399626480) | 161 workspace tests, two extractor tests, 17 Node tests, CLI smoke and driver bundle check passed. AEL resolved all 124 verifier anchors. |
+| [Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49503496403/job/152399626057) | 170 workspace tests, two extractor tests, 17 Node tests, driver bundle check and installer lifecycle passed. The separate native VIIPER test exercised both Joy-Con endpoints through a simulated USB/IP host. |
+| [Source](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49503496403/job/152404197066) and [publication](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49503496403/job/152404853859) | The [artifact audit](validation/rc10-artifact-audit.json) matched 169 tracked source files to Git, checked 69 runtime ZIP members, and verified the tag and all four published hashes against downloaded workflow artifacts and the regenerated checksum file. |
+
+Additional local simulation (MOCK_VERIFIED) used the Linux sidecar with a synthetic host for 120 seconds. The bridge accepted 30,765 state changes. Four seven-second pauses of the left reader yielded 11,501 left and 15,001 right reports. No old left press survived the pauses. A separate loopback check exercised descriptor requests, fragmented headers, queued reads and unlink. These checks exercised virtual output only.
+
+Hardware acceptance remains NOT_RUN. Check sustained input and notification recovery with two radios, device enumeration on the owned Windows hub, Steam pairing, each motion preference and fallback, and G600 coexistence. Measure the actual axes, scale and timing.
+
 ## Published v0.1.0-rc.9
 
 [Release 482884681](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.9) was published on 2026-12-15 at 17:26 JST from `f5f10b18057232ab7c55fc346b415ae043eb4cc8`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49495937651).
