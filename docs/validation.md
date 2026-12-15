@@ -1,5 +1,17 @@
 # Validation record
 
+## Published v0.1.0-rc.9
+
+[Release 482884681](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.9) was published on 2026-12-15 at 17:26 JST from `f5f10b18057232ab7c55fc346b415ae043eb4cc8`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49495937651).
+
+| Gate | CI_VERIFIED evidence |
+| --- | --- |
+| [Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49495937651/job/152373841490) | 155 workspace tests, two extractor tests, 17 Node tests and the separate driver bundle check passed. The strict AEL check resolved all 120 verifier anchors. |
+| [Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49495937651/job/152373841152) | 164 workspace tests, two extractor tests and 17 Node tests passed. This includes the side report selectors, first-input gate, rejection handling and prior error clearing. Separate checks covered the packaged driver files, simulated VIIPER host and installer lifecycle without installing physical drivers. |
+| [Source](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49495937651/job/152377826473) and [publication](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49495937651/job/152378303590) | The [artifact audit](validation/rc9-artifact-audit.json) verified the release commit, tag and four asset hashes against the downloaded workflow archives and regenerated checksum list. Checked 67 runtime entries and compared 163 tracked source files with Git. |
+
+**NOT_RUN on hardware.** On two UB500s, check that Diagnostics shows increasing Reports on each side, that the player lights come on and that each side resumes input independently after link loss. The tests exercise synthetic responses and input. They do not establish real BLE timing, LED behavior, virtual device installation or Steam Input compatibility.
+
 ## Published v0.1.0-rc.8
 
 [Release 482864560](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.8) was published on 2026-12-15 at 17:06 JST from `e674c4190b098167a2e1fd731f582652abd08006`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49492778577).

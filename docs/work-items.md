@@ -141,3 +141,5 @@ light only after receiving packed data. MOCK_VERIFIED on Linux with 155
 workspace tests, two extractor tests and the separate VIIPER and driver
 bundle checks. No user logs or device identifiers are distributed. Physical
 streaming, indicator behavior and recovery remain NOT_RUN for RC9.
+
+[RC9](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.9) is PUBLISHED_PRERELEASE at `f5f10b1`. Windows and Linux checks and the release artifact audit are CI_VERIFIED. See the [validation record](validation.md) for outstanding physical acceptance.
