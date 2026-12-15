@@ -13,6 +13,9 @@ use crate::{
     TransportError, TransportEvent, TransportOptions, cancelled, emit, hci, host_micros,
 };
 
+mod protocol;
+mod study;
+
 const UB500_VID: u16 = 0x2357;
 const UB500_PID: u16 = 0x0604;
 type UsbController = ExternalController<bt_hci_usb::Transport, 8>;
@@ -305,14 +308,15 @@ async fn link_parameters(
 
 // Only the engine owns recovery. Scan on the same fresh HCI host that
 // will initiate the connection. Never route advertisements through the UI.
-struct RecoveryScan {
+struct RecoveryScan<'a> {
+    diagnostic: Option<(&'a protocol::Log, [u8; 6])>,
     registration: bool,
     expected: Address,
     side: Side,
     seen: tokio::sync::Notify,
 }
 
-impl EventHandler for RecoveryScan {
+impl EventHandler for RecoveryScan<'_> {
     fn on_adv_reports(&self, reports: LeAdvReportsIter<'_>) {
         use bt_hci::param::LeAdvEventKind::{AdvDirectInd, AdvInd};
         for report in reports.flatten() {
@@ -326,6 +330,14 @@ impl EventHandler for RecoveryScan {
                     joycon_advertisement(report.data).is_none_or(|(side, _)| side == self.side)
                 }
             {
+                if let Some((log, local)) = self.diagnostic {
+                    let target = wake_target(report.data, local);
+                    protocol::stage(
+                        log,
+                        "advertisement",
+                        serde_json::json!({"target":target,"directed":report.event_kind==AdvDirectInd,"rssi_dbm":report.rssi}),
+                    );
+                }
                 self.seen.notify_one();
                 break;
             }
@@ -367,6 +379,13 @@ async fn run_session(
     if *shutdown.borrow() {
         return Ok(());
     }
+    let log = options.trial.as_ref().and_then(|p| p.protocol.as_ref());
+    // Never pass the diagnostic address to initialize_and_stream's registration path.
+    let diagnostic = if let Some(log) = log {
+        Some((log, hci::public_address(&transport).await?))
+    } else {
+        None
+    };
     let host = if purpose == Purpose::Register {
         Some(hci::public_address(&transport).await?)
     } else {
@@ -390,13 +409,14 @@ async fn run_session(
         },
     };
     let recovery = RecoveryScan {
+        diagnostic,
         registration: host.is_some(),
         expected: peers[0],
         side: binding.side,
         seen: tokio::sync::Notify::new(),
     };
     let operation = async {
-        if purpose != Purpose::Start {
+        if purpose != Purpose::Start || log.is_some() {
             let mut scanner = Scanner::new(&mut central);
             let config = ScanConfig {
                 filter_accept_list: &peers,
@@ -412,12 +432,25 @@ async fn run_session(
             state(events, binding, AdapterState::Scanning, None).await?;
             // Directed wake adverts can be too brief for a passive scan followed
             // by a second scan. Switch quickly to targeted LE Create Connection.
-            let detected = tokio::time::timeout(purpose.discovery(), recovery.seen.notified())
+            let duration = if let Some(log) = log {
+                protocol::stage(log, "scan_started", serde_json::json!({"window_ms":8000}));
+                Duration::from_secs(8)
+            } else {
+                purpose.discovery()
+            };
+            let detected = tokio::time::timeout(duration, recovery.seen.notified())
                 .await
                 .is_ok();
             tokio::time::timeout(Duration::from_secs(2), scan.stop())
                 .await
                 .map_err(|_| TransportError::Timeout("stopping recovery scan"))?;
+            if let Some(log) = log {
+                protocol::stage(
+                    log,
+                    "scan_finished",
+                    serde_json::json!({"notified":detected}),
+                );
+            }
             if !detected && host.is_some() {
                 return Err(TransportError::Timeout(
                     "hold SYNC on the selected Joy-Con 2 and retry registration",
@@ -425,6 +458,13 @@ async fn run_session(
             }
         }
         state(events, binding, AdapterState::Connecting, None).await?;
+        if let Some(log) = log {
+            protocol::stage(
+                log,
+                "connect_requested",
+                serde_json::json!({"timeout_ms":options.connect_timeout_ms}),
+            );
+        }
         let connection = tokio::time::timeout(
             Duration::from_millis(options.connect_timeout_ms),
             central.connect(&connect),
@@ -432,6 +472,9 @@ async fn run_session(
         .await
         .map_err(|_| TransportError::Timeout("connecting to controller"))?
         .map_err(ble)?;
+        if let Some(log) = log {
+            protocol::stage(log, "connected", serde_json::json!({}));
+        }
         link_parameters(events, binding, &connection).await?;
         let connection_events = async {
             loop {
@@ -482,6 +525,13 @@ async fn run_session(
             }
             link_parameters(events, binding, &connection).await?;
             state(events, binding, AdapterState::Discovering, None).await?;
+            if let Some(log) = log {
+                protocol::stage(
+                    log,
+                    "att_ready",
+                    serde_json::json!({"mtu":connection.att_mtu()}),
+                );
+            }
             let first_input = tokio::sync::Notify::new();
             let signal = async {
                 let Some(probe) = &options.trial else {
@@ -802,10 +852,58 @@ async fn initialize_and_stream(
             .await?,
         }
     }
+    if let Some(probe) = options.trial.as_ref()
+        && let Some(log) = &probe.protocol
+    {
+        protocol::stage(log, "input_ready", serde_json::json!({}));
+        if probe.wake_only {
+            return protocol::wake_only(client, &mut listener, &input, log).await;
+        }
+    }
+    if let Some(probe) = options.trial.as_ref()
+        && let (Some(study), Some(log)) = (&probe.study, &probe.protocol)
+    {
+        let uuid = profile
+            .common_input_uuid
+            .as_ref()
+            .ok_or_else(|| ble("missing common UUID"))?;
+        let common = find_characteristic(client, &services, uuid).await?;
+        return study::run(
+            client,
+            &mut listener,
+            [&input, &common],
+            first_input,
+            study,
+            log,
+            waiting_for_default,
+        )
+        .await;
+    }
     let rate: Descriptor<[u8]> = client
         .descriptor_by_uuid(&input, &gatt_uuid(&profile.report_rate_descriptor_uuid)?)
         .await
         .map_err(ble)?;
+    if let Some(log) = options.trial.as_ref().and_then(|p| p.protocol.as_ref()) {
+        let uuid = profile
+            .common_input_uuid
+            .as_ref()
+            .ok_or_else(|| ble("missing common UUID"))?;
+        let common = find_characteristic(client, &services, uuid).await?;
+        return protocol::run(
+            client,
+            &mut listener,
+            &input,
+            &common,
+            &command,
+            &responses,
+            profile,
+            &rate,
+            first_input,
+            log,
+            waiting_for_default,
+        )
+        .await;
+    }
     client
         .write_descriptor(&rate, &profile.report_rate_value.to_le_bytes())
         .await
@@ -1099,7 +1197,24 @@ fn advertisement_name(data: &[u8]) -> Option<String> {
 /// Returns side and whether this is open discovery (not another host's
 /// reconnection or console wake). No name, address prefix or RSSI inference.
 /// See ndeadly/switch2_controller_research, bluetooth_interface.md.
-pub fn joycon_advertisement(mut data: &[u8]) -> Option<(Side, bool)> {
+pub fn joycon_advertisement(data: &[u8]) -> Option<(Side, bool)> {
+    advertisement_fields(data).map(|(side, slot)| (side, slot == [0; 7]))
+}
+fn wake_target(data: &[u8], local: [u8; 6]) -> &'static str {
+    let Some((_, slot)) = advertisement_fields(data) else {
+        return "unknown";
+    };
+    if slot == [0; 7] {
+        "open_pairing"
+    } else if slot[1..] == [0; 6] || slot[1..] == [255; 6] {
+        "unknown"
+    } else if slot[1..] == local {
+        "this_adapter"
+    } else {
+        "other_host"
+    }
+}
+fn advertisement_fields(mut data: &[u8]) -> Option<(Side, [u8; 7])> {
     let mut found = None;
     while let Some((&len, rest)) = data.split_first() {
         if len == 0 {
@@ -1119,7 +1234,7 @@ pub fn joycon_advertisement(mut data: &[u8]) -> Option<(Side, bool)> {
             0x2066 => Side::Right,
             _ => return None,
         };
-        found = Some((side, m[11..18] == [0; 7]));
+        found = Some((side, m[11..18].try_into().ok()?));
     }
     found
 }
@@ -1384,6 +1499,7 @@ mod tests {
     async fn recovery_waits_for_the_recorded_connectable_address_and_kind() {
         use bt_hci::{FromHciBytes, param::LeAdvReports};
         let recovery = RecoveryScan {
+            diagnostic: None,
             registration: false,
             expected: Address::random([1, 0, 0, 0, 0, 2]),
             side: Side::Right,
@@ -1438,6 +1554,7 @@ mod tests {
     async fn registration_requires_a_saved_open_sync_advertisement() {
         use bt_hci::{FromHciBytes, param::LeAdvReports};
         let scan = RecoveryScan {
+            diagnostic: None,
             expected: Address::random([1, 0, 0, 0, 0, 2]),
             side: Side::Left,
             registration: true,
@@ -1467,5 +1584,45 @@ mod tests {
             .await
             .unwrap();
         assert!(Purpose::Recover.discovery() <= Duration::from_millis(200));
+    }
+
+    #[test]
+    fn wake_trace_matches_saved_peer_and_redacts_target() {
+        use bt_hci::{FromHciBytes, param::LeAdvReports};
+        let host = [17, 22, 33, 44, 55, 66];
+        let log = protocol::Log::default();
+        let scan = RecoveryScan {
+            diagnostic: Some((&log, host)),
+            expected: Address::random([1, 0, 0, 0, 0, 2]),
+            side: Side::Left,
+            registration: false,
+            seen: tokio::sync::Notify::new(),
+        };
+        let mut bytes = vec![
+            1, 0, 1, 1, 0, 0, 0, 0, 2, 31, 2, 1, 6, 27, 255, 83, 5, 1, 0, 3, 126, 5, 103, 32, 0, 1,
+            1,
+        ];
+        bytes.extend(host);
+        bytes.resize(42, 0);
+        let send = |b: &[u8]| {
+            scan.on_adv_reports(LeAdvReports::from_hci_bytes_complete(b).unwrap().iter())
+        };
+        bytes[3] = 2;
+        send(&bytes);
+        assert!(log.lock().unwrap().is_empty());
+        bytes[3] = 1;
+        send(&bytes);
+        send(&bytes);
+        let rows = log.lock().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["target"], "this_adapter");
+        assert!(!rows[0].to_string().contains("17,22"));
+        assert_eq!(
+            wake_target(&bytes[10..41], [66, 55, 44, 33, 22, 17]),
+            "other_host"
+        );
+        bytes[26..33].fill(0);
+        assert_eq!(wake_target(&bytes[10..41], host), "open_pairing");
+        assert_eq!(wake_target(&[], host), "unknown");
     }
 }

@@ -24,6 +24,12 @@ impl NativeApp {
             )
             .show(context, |ui| {
                 self.header(ui);
+                if let Some(progress) = &self.study_progress {
+                    ui.add_space(8.);
+                    ui.heading(progress.lock().unwrap().as_str());
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(200));
+                }
                 ui.add_space(24.0);
                 self.toolbar(ui);
                 ui.add_space(24.0);
@@ -1187,6 +1193,103 @@ impl NativeApp {
             .1
             {
                 self.launch(ui.ctx(), true);
+            }
+            ui.add_space(10.);
+            caption(
+                ui,
+                "Button wake · Press a regular button on each side when prompted. No SYNC or registration. All three tests use temporary v26 without game output.",
+            );
+            ui.add_space(10.);
+            let (wake_only, short, motion) = ui
+                .horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.;
+                    let mut run = |id, label| {
+                        widgets::button(
+                            ui,
+                            id,
+                            ButtonSpec::secondary(label, 210.)
+                                .enabled(ready && !self.action_pending),
+                            effects,
+                        )
+                        .1
+                    };
+                    (
+                        run("wake-only", "Test button wake"),
+                        run("protocol-trial", "Run short 05 test"),
+                        run("motion-study", "Record 90 s motion test"),
+                    )
+                })
+                .inner;
+            ui.add_space(8.);
+            caption(
+                ui,
+                "Choose one. Both 05 tests include wake. The 90 s test saves raw input locally. Start flat, rotate when prompted and return to rest.",
+            );
+            if (short || motion || wake_only) && !self.preview() {
+                let progress = std::sync::Arc::new(std::sync::Mutex::new(
+                    "Waiting for both radios…".to_string(),
+                ));
+                self.study_progress = Some(progress.clone());
+                let path = self.config_path.clone();
+                let state = self.state_dir.clone();
+                let config = self.config.clone();
+                self.action_pending = true;
+                self.message = None;
+                self.spawn(ui.ctx(), move || {
+                    super::Completion::Protocol((|| {
+                        crate::storage::save_config(&path, &config)?;
+                        let mut cmd = std::process::Command::new(
+                            std::env::current_exe().map_err(|e| e.to_string())?,
+                        );
+                        cmd.arg("--config")
+                            .arg(path)
+                            .arg("--state-dir")
+                            .arg(&state)
+                            .arg("protocol-trial");
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::process::CommandExt;
+                            cmd.creation_flags(0x0800_0000);
+                        }
+                        let name = if wake_only {
+                            cmd.arg("--wake-only");
+                            "Wake test"
+                        } else if motion {
+                            cmd.arg("--motion");
+                            "Motion test"
+                        } else {
+                            "05 test"
+                        };
+                        use std::io::{BufRead, BufReader};
+                        use std::process::Stdio;
+                        let mut child = cmd
+                            .stdout(Stdio::piped())
+                            .stderr(Stdio::piped())
+                            .spawn()
+                            .map_err(|e| e.to_string())?;
+                        let mut result = String::new();
+                        for line in BufReader::new(child.stdout.take().unwrap())
+                            .lines()
+                            .map_while(Result::ok)
+                        {
+                            if line.contains("completed=") || line.ends_with(".json") {
+                                result.push_str(&line);
+                                result.push(' ');
+                            } else {
+                                *progress.lock().unwrap() = line;
+                            }
+                        }
+                        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+                        if out.status.success() {
+                            Ok(format!("{name} saved. {result}"))
+                        } else {
+                            Err(format!(
+                                "{name} incomplete. {} {result}",
+                                String::from_utf8_lossy(&out.stderr)
+                            ))
+                        }
+                    })())
+                });
             }
             if !ready {
                 caption(

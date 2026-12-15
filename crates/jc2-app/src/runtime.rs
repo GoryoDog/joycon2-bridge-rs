@@ -1,5 +1,6 @@
 mod calibration;
 mod magnetic;
+pub(crate) mod study;
 mod trial;
 use crate::{
     ipc::{self, EngineCommand, Message, Reply},

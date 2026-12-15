@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod ipc;
+mod protocol;
 #[cfg(any(windows, test))]
 mod purge;
 mod runtime;
@@ -56,6 +57,15 @@ enum Command {
     InitConfig {
         #[arg(long)]
         force: bool,
+    },
+    /// Compare native and common BLE notifications on both radios without HID output.
+    ProtocolTrial {
+        /// Only test button wake through first native input, without re-registering.
+        #[arg(long, conflicts_with = "motion")]
+        wake_only: bool,
+        /// Guided 90s raw capture, including buttons and motion, on both radios.
+        #[arg(long)]
+        motion: bool,
     },
     /// Run the background engine. Mock mode never emits operating-system input.
     Engine {
@@ -275,6 +285,9 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
                 let _ = (output, state, width, height, scale);
                 Err("This build does not contain the native GUI".into())
             }
+        }
+        Command::ProtocolTrial { motion, wake_only } => {
+            protocol::run(&config_path, &state_dir, motion, wake_only)
         }
         Command::Engine {
             mock,

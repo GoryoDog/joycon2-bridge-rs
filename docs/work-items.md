@@ -183,3 +183,32 @@ Hardware checks remain NOT_RUN for RC13. Keep private trial data out of Git.
 Arm local capture before startup, accept recording commands throughout a trial,
 and separate startup notifications from those near sustained side traffic.
 Keep the 5 ms trial schedule unchanged. Hardware validation remains NOT_RUN.
+
+## Adaptive common-report diagnostic
+Integrator owns the isolated dual-radio transport probe, app entry point, tests, AEL and trial documentation. No calibration or normal engine changes.
+
+Base f6011834eaf91a2041c4274372e98edb6540f282. Linux Rust 1.100.1
+MOCK_VERIFIED with cargo test --workspace --locked (180 passed, two ignored),
+cargo clippy --workspace --all-targets --locked -- -D warnings, and cargo check
+--workspace --all-targets --locked --target x86_64-pc-windows-msvc.
+Physical report routing, throughput and recovery remain NOT_RUN.
+
+## Guided 90-second 05 comparison
+Integrator owns the dual-radio capture, timed notification switching, local analysis,
+GUI and CLI, documentation and verification. Isolated from mapping and HID output.
+
+PR 3 base b534a5e3f7c163901dfd6c6814a2284993c3708d. Linux MOCK_VERIFIED
+with cargo test --workspace --all-targets --locked (182 passed, two ignored).
+Clippy and Windows MSVC cross-check passed. Live 90-second capture NOT_RUN.
+
+## RC15 · Button wake and 05
+
+Integrator owns the protocol worker, native scan and notification timing,
+Diagnostics, CLI, evidence and release. Reuse the two experiments from PR #3.
+Observe only the saved peer and redact the target. Keep registration separate.
+Physical button wake, 05 switching and radio restoration remain NOT_RUN.
+
+Local MOCK_VERIFIED on the PR 3 tree 83bf99a7 with RC15 changes. 186 Rust
+workspace tests passed, two ignored. Two extractor and 17 Node tests passed.
+Linux and Windows MSVC target Clippy passed with warnings denied. CLI output
+smoke and compact wake prompt checks passed. CI is required for publication.

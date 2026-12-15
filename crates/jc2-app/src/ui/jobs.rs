@@ -119,6 +119,7 @@ pub(super) enum Completion {
     Wake(Result<jc2_core::Side, String>),
     Saved(Result<(), String>),
     Started(Result<(), String>),
+    Protocol(Result<String, String>),
     Adapters(Result<Vec<AdapterInfo>, String>),
     UsbChanged(Result<(String, bool), String>),
     Scan {

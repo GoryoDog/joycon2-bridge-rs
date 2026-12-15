@@ -151,7 +151,7 @@ ael.Component("codec") {
 
 ael.Component("transport") {
     title = "Controller transport adapters"
-    statement = "The transport crate owns USB and Bluetooth communication, cancellable discovery, independent saved-peer recovery scans with bounded connection attempts, and deterministic mock observations. After a stall, refresh notifications once without disabling input and wait through link supervision. Recovery quickly targets the saved address. Only an explicit idle host registration with fresh open SYNC evidence may write the selected adapter address to one Joy-Con. Physical Joy-Con 2 input selects report 0x07 on the left and 0x08 on the right. Streaming and player light requests require a 63-byte notification on the matching side characteristic. Only the explicit dual-radio trial may activate the pinned v26 volatile selector, with payload and readback checks and restoration on shutdown. Compare keepalive by side, separate concurrent common notifications from fallback reads, and evaluate calibration without changing input modes or saved coefficients."
+    statement = "The transport crate owns USB and Bluetooth communication, cancellable discovery, independent saved-peer recovery scans with bounded connection attempts, and deterministic mock observations. After a stall, refresh notifications once without disabling input and wait through link supervision. Recovery quickly targets the saved address. Only an explicit idle host registration with fresh open SYNC evidence may write the selected adapter address to one Joy-Con. Physical Joy-Con 2 input selects report 0x07 on the left and 0x08 on the right. Streaming and player light requests require a 63-byte notification on the matching side characteristic. Only the explicit dual-radio trial or idle protocol diagnostic may activate the pinned v26 volatile selector, with payload and readback checks and restoration on shutdown. The isolated protocol diagnostic never opens output. Trace saved-peer advertisements, redacted target classification, host connection request, link and first valid-length notifications in one session. Button wake also runs alone without registration. A guided motion capture waits for both radios, timestamps raw input before analysis and switches subscriptions on a shared 90-second schedule without applying candidates. Compare notification order, skip redundant stages on sustained overlap, separate ATT reads and restore temporary changes. Compare keepalive by side, separate concurrent common notifications from fallback reads, and evaluate calibration without changing input modes or saved coefficients."
     runtime = "in_process_rust_crate"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Uses canonical device identities and connection events." }
@@ -353,7 +353,7 @@ impl.Bind(ref.component("core").operation("retire_source")) { code = [impl.symbo
 impl.Bind(ref.invariant("source_owned_key_release")) { verified_by = [impl.symbol("last_source_owns_release_of_shared_key", "crates/jc2-core/src/mapping.rs")] }
 impl.Bind(ref.component("app")) {
     code = [impl.symbol("Processor", "crates/jc2-app/src/runtime.rs"), impl.symbol("ensure_private_directory", "crates/jc2-app/src/windows_privacy.rs")]
-    verified_by = [impl.symbol("recording_in_trial_preserves_first_common_and_side_reports", "crates/jc2-app/src/runtime.rs"), impl.symbol("heavy_input_preserves_both_streams_and_measures_queue_delay", "crates/jc2-app/src/runtime.rs"), impl.symbol("integrated_trial_crosses_all_phases_without_changing_profile", "crates/jc2-app/src/runtime.rs"), impl.symbol("link_parameters_do_not_imply_input_and_recovery_clears_the_old_error", "crates/jc2-app/src/runtime.rs"), impl.symbol("full_mock_pipeline_decodes_both_controllers_and_releases_output", "crates/jc2-app/src/runtime.rs"), impl.symbol("command_output_failure_latches_terminal_state", "crates/jc2-app/src/runtime.rs"), impl.symbol("recording_flush_failure_still_finalizes_lifecycle", "crates/jc2-app/src/runtime.rs"), impl.symbol("failed_save_stays_dirty_and_shutdown_persists_last_command", "crates/jc2-app/src/runtime.rs")]
+    verified_by = [impl.symbol("wake_evidence_keeps_missing_advertisements_separate_from_link_failure", "crates/jc2-app/src/protocol.rs"), impl.symbol("motion_capture_separates_streams_and_rejects_missing_rest", "crates/jc2-app/src/runtime/study.rs"), impl.symbol("order_inference_needs_both_controls_and_both_orders", "crates/jc2-app/src/protocol.rs"), impl.symbol("recording_in_trial_preserves_first_common_and_side_reports", "crates/jc2-app/src/runtime.rs"), impl.symbol("heavy_input_preserves_both_streams_and_measures_queue_delay", "crates/jc2-app/src/runtime.rs"), impl.symbol("integrated_trial_crosses_all_phases_without_changing_profile", "crates/jc2-app/src/runtime.rs"), impl.symbol("link_parameters_do_not_imply_input_and_recovery_clears_the_old_error", "crates/jc2-app/src/runtime.rs"), impl.symbol("full_mock_pipeline_decodes_both_controllers_and_releases_output", "crates/jc2-app/src/runtime.rs"), impl.symbol("command_output_failure_latches_terminal_state", "crates/jc2-app/src/runtime.rs"), impl.symbol("recording_flush_failure_still_finalizes_lifecycle", "crates/jc2-app/src/runtime.rs"), impl.symbol("failed_save_stays_dirty_and_shutdown_persists_last_command", "crates/jc2-app/src/runtime.rs")]
 }
 impl.Bind(ref.component("app").operation("process_report")) {
     code = [impl.symbol("Processor::report", "crates/jc2-app/src/runtime.rs")]
@@ -368,6 +368,7 @@ impl.Bind(ref.constraint("native_accessible_visuals")) {
     verified_by = [
         impl.symbol("workspace_layout_preserves_primary_mode_and_controller_controls_at_required_sizes", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("native_capture_events_drive_mode_press_and_slider_without_engine_work", "crates/jc2-app/src/ui/tests.rs")
+        impl.symbol("wake_prompt_remains_visible_in_compact_diagnostics", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("stopped_recording_switch_arms_without_starting_engine", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("wake_review_expires_when_peer_changes_without_launching_a_job", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("diagnostics_distinguishes_actual_input_rate_from_connection_interval", "crates/jc2-app/src/ui/tests.rs")
@@ -553,6 +554,11 @@ impl.Bind(ref.component("codec")) {
 impl.Bind(ref.component("transport")) {
     code = [impl.symbol("spawn_adapter", "crates/jc2-transport/src/lib.rs"), impl.symbol("open_adapter", "crates/jc2-transport/src/native.rs")]
     verified_by = [
+        impl.symbol("wake_trace_matches_saved_peer_and_redacts_target", "crates/jc2-transport/src/native.rs")
+        impl.symbol("first_input_requires_expected_length_and_is_recorded_once", "crates/jc2-transport/src/native/protocol.rs")
+        impl.symbol("study_switches_only_at_three_boundaries_then_stops", "crates/jc2-transport/src/native/study.rs")
+        impl.symbol("interleaved_counters_survive_wrap_and_invalid_lengths", "crates/jc2-transport/src/native/protocol.rs")
+        impl.symbol("startup_bursts_and_repeated_frames_do_not_prove_overlap", "crates/jc2-transport/src/native/protocol.rs")
         impl.symbol("a_stalled_stream_rearms_once_per_gap_and_only_on_the_affected_side", "crates/jc2-transport/src/native.rs")
         impl.symbol("right_startup_preserves_framing_and_selects_the_right_input", "crates/jc2-transport/src/profile.rs")
         impl.symbol("side_input_matches_its_characteristic_at_startup_and_after_calibration", "crates/jc2-transport/src/profile.rs")
@@ -676,7 +682,7 @@ impl.Bind(ref.constraint("profile_routing")) {
 
 ael.Constraint("bounded_sensor_calibration") {
     title = "Per-peer calibration and isolated common reports"
-    statement = "Three-second stationary calibration uses physical interval weights. Automatic gyro needs explicit consent and an existing manual reference and expires on disconnect. Magnetic collection requires separate opt-in, checks three-axis coverage and residuals and exits within sixty seconds. Only a manual sweep can pause a side and request a report mode change. Automatic fitting uses concurrent common notifications without stopping controls. No magnetic vector alters gyro or controls. Failure preserves prior coefficients. Calibration never writes device firmware."
+    statement = "Three-second stationary calibration uses physical interval weights. Automatic gyro needs explicit consent and an existing manual reference and expires on disconnect. Magnetic collection requires separate opt-in, checks three-axis coverage and residuals and exits within sixty seconds. During operation only a manual sweep may pause a side and request a report mode change. The separate idle protocol diagnostic has no game output or calibration writes. Automatic fitting uses concurrent common notifications without stopping controls. No magnetic vector alters gyro or controls. Failure preserves prior coefficients. Calibration never writes device firmware."
     category = "policy"
     scope = [ref.component("app"), ref.component("transport"), ref.component("codec"), ref.component("core")]
 }

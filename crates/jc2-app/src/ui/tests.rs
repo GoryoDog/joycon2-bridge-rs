@@ -675,3 +675,16 @@ fn stopped_recording_switch_arms_without_starting_engine() {
         assert!(!app.running() && !app.action_pending);
     }
 }
+
+#[test]
+fn wake_prompt_remains_visible_in_compact_diagnostics() {
+    let (mut app, ctx) = preview("trial", 900., 660., 1.);
+    let prompt = "Left: press a button now · Right: connecting";
+    app.study_progress = Some(Arc::new(Mutex::new(prompt.into())));
+    app.action_pending = true;
+    for i in 0..3 {
+        let _ = frame(&mut app, &ctx, i);
+    }
+    let out = frame(&mut app, &ctx, 3);
+    assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==prompt && s.clip_rect.contains_rect(t.visual_bounding_rect()))));
+}

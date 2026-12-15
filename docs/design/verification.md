@@ -189,3 +189,6 @@ previews cannot register a host. Automated review expiry changes the selected pe
 RC14 preview states armed, trial and diagnostics cover stopped and active
 capture controls at normal, compact and 150% sizes. The compact pointer test
 arms and disarms recording without issuing an engine command.
+
+RC15 uses the trial and armed previews at 1120 × 780, 900 × 660 and 150%.
+The compact layout test checks visibility of a mixed wake and connecting prompt.

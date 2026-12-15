@@ -2,15 +2,21 @@
 
 Joy-Con 2 の左右を Steam Input 向けの初代 Joy-Con 互換の仮想デバイス 2 台として出力し、光学マウスやキーボードにも切り替えられる、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
 
-**このプレリリースは `0.1.0-rc.14` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
+**このプレリリースは `0.1.0-rc.15` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
 
-- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.14/joycon2-bridge-v0.1.0-rc.14-windows-x64-setup.exe)
-- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.14/joycon2-bridge-v0.1.0-rc.14-windows-x64.zip)
-- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.14)
+- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.15/joycon2-bridge-v0.1.0-rc.15-windows-x64-setup.exe)
+- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.15/joycon2-bridge-v0.1.0-rc.15-windows-x64.zip)
+- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.15)
+
+RC15 では **Diagnostics → Run short 05 test** の最初に[ボタン復帰診断](docs/trial.md#ボタン復帰診断)を行います。左右の合図に合わせて通常ボタンを押してください。復帰のみなら **Test button wake** を選べます。
 
 RC14 では Stop 後に **Diagnostics → Record controller input locally** で次の起動・試験の入力記録を予約できます。[保存先と注意点](docs/trial.md)
 
 RC13 では、停止中に **Controllers → Connection setup · WinUSB → Set up button wake** を選ぶと左右別に復帰先を登録できます。Switch 2 の登録が置き換わる場合があります。[設定手順と注意点](docs/setup.md#button-wake)
+
+**Diagnostics → Record 90 s motion test** で [左右の地磁気・ジャイロ比較](docs/trial.md#90秒のモーション試験) を開始できます。操作は 25〜55 秒の全方向回転と前後の静置です。
+
+停止中に **Diagnostics → Run short 05 test** を押すと、左右の 0x05 と通常通知の購読順を 1 回の操作で比較できます。[短時間試験](docs/trial.md#0x05-短時間試験)
 
 停止中の **Diagnostics → Start 200 Hz trial** から [60 分の統合試験](docs/trial.md) を開始できます。試験時に限り、専用 UB500 2 台の RAM に v26 を一時ロードします。
 - [CI の実行結果](https://github.com/GoryoDog/joycon2-bridge-rs/actions)

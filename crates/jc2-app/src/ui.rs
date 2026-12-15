@@ -92,6 +92,7 @@ struct NativeApp {
     status_known: bool,
     status_pending: bool,
     action_pending: bool,
+    study_progress: Option<Arc<Mutex<String>>>,
     record_next_start: bool,
     adapters_pending: bool,
     mapping_dirty: bool,
@@ -228,6 +229,7 @@ impl NativeApp {
             status_known: false,
             status_pending: false,
             action_pending: false,
+            study_progress: None,
             record_next_start: false,
             adapters_pending: false,
             mapping_dirty: false,
@@ -573,6 +575,15 @@ impl NativeApp {
                         self.mapping_dirty = false;
                     }
                     self.accept_result(result, Some("Changes saved."));
+                }
+                Completion::Protocol(result) => {
+                    self.study_progress = None;
+                    self.action_pending = false;
+                    self.reveal_message = true;
+                    self.message = Some(match result {
+                        Ok(text) => (text, false),
+                        Err(e) => (e, true),
+                    });
                 }
                 Completion::Started(result) => {
                     self.action_pending = false;

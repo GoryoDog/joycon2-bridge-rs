@@ -292,6 +292,11 @@
           "signature_hash": "b171b55fb0674c57628b0dd95b0f893b19e834b924654f7e032de87bf8bd18ca",
           "body_hash": "75d8a1fad709a6c1af2dda7517d2030376ccd3e41ff94893cfa355163f3acf28"
         },
+        "crates::jc2-app::src::ui::tests::wake_prompt_remains_visible_in_compact_diagnostics": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "3fa1e79e3876409eee59f504ecb8da3b940f5bec6d678df4bc8a465ff3257a97",
+          "body_hash": "609b5bc28158d9958fcc8cd4908b1b813f7b50b5b898c5c0a0391b254a0f662a"
+        },
         "crates::jc2-app::src::ui::tests::wake_review_expires_when_peer_changes_without_launching_a_job": {
           "file": "crates/jc2-app/src/ui/tests.rs",
           "signature_hash": "7d3a97e9dca4b4e0460fcabab9bf2e991177eeffef88931df66ec34126dd69fb",
@@ -506,6 +511,21 @@
         }
       },
       "verifier_symbols": {
+        "crates::jc2-app::src::protocol::order_inference_needs_both_controls_and_both_orders": {
+          "file": "crates/jc2-app/src/protocol.rs",
+          "signature_hash": "ca24c7a824fb2a50f7886b2ce74e02afe1898a9dcb258735980f6124f43c34ff",
+          "body_hash": "2a6af6a3fc350aca4687bdeaca5d72c9c81c4de8b6976f95e3a0a89f708afa7c"
+        },
+        "crates::jc2-app::src::protocol::wake_evidence_keeps_missing_advertisements_separate_from_link_failure": {
+          "file": "crates/jc2-app/src/protocol.rs",
+          "signature_hash": "564e433b27a665393b408df58ec37e2a843b74117a1404b73f298a9dc76913ee",
+          "body_hash": "e5209966091ae96d90f0f0b61baadc37decb018afbbdb4dd6c91f6a6413735e4"
+        },
+        "crates::jc2-app::src::runtime::study::motion_capture_separates_streams_and_rejects_missing_rest": {
+          "file": "crates/jc2-app/src/runtime/study.rs",
+          "signature_hash": "4c987509dd4f7b2e1325107cc16159876af53db5ea2050349862b8734f97f616",
+          "body_hash": "8b8a89967a320d9daaf7a2a6275a337a247b90b6318664f8bf960dee81ff5317"
+        },
         "crates::jc2-app::src::runtime::tests::command_output_failure_latches_terminal_state": {
           "file": "crates/jc2-app/src/runtime.rs",
           "signature_hash": "6a42241e86248e83aac6fccb132aca4e44f523e3cc1156d682de99447fca3fc0",
@@ -693,6 +713,26 @@
           "signature_hash": "2bf0476be3cb4d618afb710c16ea87b8605addb8a4e0c4fc101ec32acebc5b42",
           "body_hash": "67450f7f219cfd302ffe54bbb999bd6c9d742fb6c4bec68a1d36bc4c6b418d2e"
         },
+        "crates::jc2-transport::src::native::protocol::first_input_requires_expected_length_and_is_recorded_once": {
+          "file": "crates/jc2-transport/src/native/protocol.rs",
+          "signature_hash": "bf02ce15a457b8f05a60c7fd36a5efd290bf481a944cfab927d1052b8817860f",
+          "body_hash": "ff053a38e8e5ebbc742cd679b882f954ae67c33d7a909700c0e26040f6faf3d9"
+        },
+        "crates::jc2-transport::src::native::protocol::interleaved_counters_survive_wrap_and_invalid_lengths": {
+          "file": "crates/jc2-transport/src/native/protocol.rs",
+          "signature_hash": "ede9e675158d9bfd90f159a9639e2a05779442a8f70bb5d6c6f20c04dfc7e188",
+          "body_hash": "a2344fb311ce7132586db643dc2dc2d988dcfe117b449c088b3e140beee406e4"
+        },
+        "crates::jc2-transport::src::native::protocol::startup_bursts_and_repeated_frames_do_not_prove_overlap": {
+          "file": "crates/jc2-transport/src/native/protocol.rs",
+          "signature_hash": "0f56adabf1dd4a8d4150ff64c68fd852037a2933062ecd0a2134aff8a9c4540c",
+          "body_hash": "4b0ff7b8129d456431a42d5b5c808f509dc0fb0ceffda88c467c89ff17fe1218"
+        },
+        "crates::jc2-transport::src::native::study::study_switches_only_at_three_boundaries_then_stops": {
+          "file": "crates/jc2-transport/src/native/study.rs",
+          "signature_hash": "fa3b77af356baf17e0b2460a3dc96ea14824972815ae1a78a8869f91891afe91",
+          "body_hash": "c91614f7277d8819cae16e10cff453f5163c762e23d2d7a9e3a46f9e92f6a79d"
+        },
         "crates::jc2-transport::src::native::tests::a_stalled_stream_rearms_once_per_gap_and_only_on_the_affected_side": {
           "file": "crates/jc2-transport/src/native.rs",
           "signature_hash": "280e4ad78289defc126de13de7176a190466724042227e1c4dd9db8426adc18e",
@@ -711,12 +751,12 @@
         "crates::jc2-transport::src::native::tests::recovery_waits_for_the_recorded_connectable_address_and_kind": {
           "file": "crates/jc2-transport/src/native.rs",
           "signature_hash": "a2bd1e48942a7fd7337baf8fa4f4dd064ab582111718338e5826badf44fbbe17",
-          "body_hash": "2d013200260aae1a56be88322eb8b4a2cf6aec924dd0d2c73ce53494f1d4f7b3"
+          "body_hash": "9b2da75b75c77bbf19a828df9267590018b4dd33243781d4d3e05594786f5256"
         },
         "crates::jc2-transport::src::native::tests::registration_requires_a_saved_open_sync_advertisement": {
           "file": "crates/jc2-transport/src/native.rs",
           "signature_hash": "7752654cfc886be8eee495b7928553b332fab64edf5667c1a18d600cbeb1bba8",
-          "body_hash": "bedbbdd89077a5b69b29fcb428be1c3597352055ce6e28f49a9c793ffb29ee35"
+          "body_hash": "3791857cadfebfc443c413da4a1258c9809ce321112240315cea2613d51813d3"
         },
         "crates::jc2-transport::src::native::tests::unnamed_advertisements_distinguish_side_and_host_target": {
           "file": "crates/jc2-transport/src/native.rs",
@@ -727,6 +767,11 @@
           "file": "crates/jc2-transport/src/native.rs",
           "signature_hash": "2e27a00bf7f09167bbd724e7a31e642fd92d3af8ccc57929e748984c8ecb62a6",
           "body_hash": "f8545498e9aafa71cd87449ebfa2425670c6b848565d5a0ab9bb5ec17107981c"
+        },
+        "crates::jc2-transport::src::native::tests::wake_trace_matches_saved_peer_and_redacts_target": {
+          "file": "crates/jc2-transport/src/native.rs",
+          "signature_hash": "e817d7852196ab0caf9b6f4be978d9ab374c66665485a5bed2e2057b1476941e",
+          "body_hash": "5b7600cb722c88fc2ae4a8e62fffdbd6145ec3fdeefe6d4d393f759cf611cdc4"
         },
         "crates::jc2-transport::src::profile::tests::right_startup_preserves_framing_and_selects_the_right_input": {
           "file": "crates/jc2-transport/src/profile.rs",

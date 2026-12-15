@@ -206,3 +206,9 @@ Dismiss the review if the binding changes. Registration runs off the UI thread.
 Diagnostics shows the local capture switch and destination above the trial
 action while stopped. The armed caption describes the next launch. During
 operation the switch reflects the engine snapshot. No persistent preference.
+
+## Button wake diagnostics
+
+Use the existing 40-point secondary button (210 points wide) and 10-point
+horizontal gaps. The two side prompts share the fixed header above the scroller
+and update at 200 ms intervals while the diagnostic process runs.
