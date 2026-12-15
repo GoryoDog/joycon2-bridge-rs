@@ -116,6 +116,7 @@ pub(super) enum Completion {
         reply: Result<Reply, String>,
         applied_mapping: bool,
     },
+    Wake(Result<jc2_core::Side, String>),
     Saved(Result<(), String>),
     Started(Result<(), String>),
     Adapters(Result<Vec<AdapterInfo>, String>),

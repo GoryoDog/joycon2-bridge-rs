@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, SyncSender};
+use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tokio::{io::AsyncReadExt, sync::mpsc as requests};
@@ -93,6 +94,9 @@ struct Request {
 /// A bounded synchronous interface to the official async Rust client on its own
 /// thread. GUI runtimes cannot accidentally nest Tokio runtimes or own input timing.
 pub struct ViiperSink {
+    // Only the worker owns attachment and teardown. Publish physical input
+    // directly to the bounded HID sample queues without a blocking RPC.
+    direct: Option<Weak<crate::joycon::Pair>>,
     sender: requests::Sender<Request>,
     worker: Option<JoinHandle<()>>,
     timeout: Duration,
@@ -146,7 +150,9 @@ impl ViiperSink {
                     }
                 };
                 let mut state = Session::new(config, attacher);
-                let connected = runtime.block_on(state.connect());
+                let connected = runtime
+                    .block_on(state.connect())
+                    .map(|()| state.pair.as_ref().map(Arc::downgrade));
                 let failed = connected.is_err();
                 if ready_sender.send(connected).is_err() || failed {
                     let _ = runtime.block_on(state.close());
@@ -155,7 +161,8 @@ impl ViiperSink {
                 runtime.block_on(run_worker(receiver, &mut state));
             })?;
         match ready_receiver.recv_timeout(timeout * 11 + Duration::from_secs(6)) {
-            Ok(Ok(())) => Ok(Self {
+            Ok(Ok(direct)) => Ok(Self {
+                direct,
                 sender,
                 worker: Some(worker),
                 timeout,
@@ -194,6 +201,15 @@ impl ViiperSink {
 
 impl Sink for ViiperSink {
     fn send(&mut self, event: &OutputEvent) -> Result<()> {
+        if let (Some(pair), OutputEvent::Gamepad { state }) = (&self.direct, event) {
+            if self.closed || self.sender.is_closed() {
+                return Err(OutputError::Closed);
+            }
+            return pair
+                .upgrade()
+                .ok_or(OutputError::Closed)?
+                .publish(state, false);
+        }
         self.request(Action::Send(event.clone()))
     }
     fn neutralize(&mut self) -> Result<()> {
@@ -313,7 +329,7 @@ struct Session {
     keyboard: Option<AsyncDeviceStream>,
     mouse: Option<AsyncDeviceStream>,
     gamepad: Option<AsyncDeviceStream>,
-    pair: Option<crate::joycon::Pair>,
+    pair: Option<Arc<crate::joycon::Pair>>,
     attachments: Vec<Attachment>,
     attacher: Box<dyn UsbIpAttacher>,
     sidecar: Option<Sidecar>,
@@ -432,9 +448,10 @@ impl Session {
             self.attachments.push(attachment);
         }
         if !self.config.legacy_pro {
-            let pair = self
-                .pair
-                .insert(crate::joycon::Pair::start(bus, self.config.trial)?);
+            let pair = self.pair.insert(Arc::new(crate::joycon::Pair::start(
+                bus,
+                self.config.trial,
+            )?));
             for (endpoint, id) in &pair.endpoints {
                 if self.attachments.iter().any(|a| a.bus_id == *id) {
                     return Err(OutputError::Protocol("duplicate virtual device ID".into()));
@@ -762,5 +779,43 @@ mod tests {
             ..config
         };
         assert!(invalid.validate().is_err());
+    }
+    #[test]
+    fn high_rate_joycon_output_does_not_wait_for_control_rpc() {
+        let pair = Arc::new(crate::joycon::Pair::start(7, true).unwrap());
+        let (sender, mut receiver) = requests::channel(1);
+        // No control worker is servicing this channel.
+        let mut sink = ViiperSink {
+            sender,
+            worker: None,
+            timeout: Duration::ZERO,
+            closed: false,
+            direct: Some(Arc::downgrade(&pair)),
+        };
+        for n in 0..4000 {
+            let mut state = GamepadState {
+                left: [n, 4095 - n],
+                right: [4095 - n, n],
+                ..Default::default()
+            };
+            if n % 2 == 1 {
+                state
+                    .buttons
+                    .extend([Button::L, Button::Zl, Button::A, Button::R]);
+            }
+            sink.send(&OutputEvent::Gamepad { state }).unwrap();
+            if n % 32 == 31 {
+                pair.publish(&GamepadState::default(), true).unwrap();
+            }
+        }
+        assert!(receiver.try_recv().is_err());
+        drop(pair);
+        assert!(matches!(
+            sink.send(&OutputEvent::Gamepad {
+                state: Default::default()
+            }),
+            Err(OutputError::Closed)
+        ));
+        drop(receiver);
     }
 }

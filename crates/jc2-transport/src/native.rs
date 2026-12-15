@@ -122,6 +122,66 @@ async fn state(
     .await
 }
 
+/// Explicit, single-use host registration. The GUI holds the idle engine lock.
+/// The adapter lease is independent of the ordinary streaming worker.
+pub async fn register_wake_host(
+    binding: &AdapterBinding,
+    options: &TransportOptions,
+) -> Result<(), TransportError> {
+    options.validate()?;
+    if options.trial.is_some() || options.magnetic_request.is_some() || binding.device_id.is_empty()
+    {
+        return Err(TransportError::Configuration(
+            "Host registration requires an idle dedicated adapter".into(),
+        ));
+    }
+    let _lease = crate::AdapterLease::acquire(&AdapterId(binding.device_id.clone()))?;
+    let (events, _rx) = mpsc::channel(64);
+    let (_keep, mut shutdown) = watch::channel(false);
+    run_session(binding, options, &events, &mut shutdown, Purpose::Register).await
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Start,
+    Recover,
+    Register,
+}
+impl Purpose {
+    fn discovery(self) -> Duration {
+        match self {
+            Self::Start => Duration::ZERO,
+            Self::Recover => Duration::from_millis(150),
+            Self::Register => Duration::from_secs(30),
+        }
+    }
+}
+fn valid_wake_reply(step: u8, reply: &[u8], peer: [u8; 6]) -> bool {
+    reply.first() == Some(&1)
+        && match step {
+            1 => reply.get(3..9) == Some(peer.as_slice()),
+            4 | 2 => reply.len() >= 17,
+            3 => true,
+            _ => false,
+        }
+}
+fn wake_commands(host: [u8; 6], keys: [[u8; 16]; 2]) -> [ControllerCommand; 4] {
+    // HCI Read_BD_ADDR and the Joy-Con vendor command both use LE octets.
+    let mut address = vec![0, 2];
+    address.extend(host);
+    address.extend(host);
+    let key = |sub, k: [u8; 16]| {
+        let mut p = [0; 17];
+        p[1..].copy_from_slice(&k);
+        ControllerCommand::new(0x15, sub, &p)
+    };
+    [
+        ControllerCommand::new(0x15, 1, &address),
+        key(4, keys[0]),
+        key(2, keys[1]),
+        ControllerCommand::new(0x15, 3, &[0]),
+    ]
+}
+
 pub(crate) async fn run_adapter(
     binding: AdapterBinding,
     options: TransportOptions,
@@ -129,12 +189,12 @@ pub(crate) async fn run_adapter(
     mut shutdown: watch::Receiver<bool>,
 ) {
     let mut failed = false;
-    let mut rediscover = false;
+    let mut purpose = Purpose::Start;
     loop {
         if *shutdown.borrow() {
             break;
         }
-        let result = run_session(&binding, &options, &events, &mut shutdown, rediscover).await;
+        let result = run_session(&binding, &options, &events, &mut shutdown, purpose).await;
         if *shutdown.borrow() {
             break;
         }
@@ -165,7 +225,7 @@ pub(crate) async fn run_adapter(
                     .await;
                     break;
                 }
-                rediscover = true;
+                purpose = Purpose::Recover;
                 if state(&events, &binding, AdapterState::Reconnecting, None)
                     .await
                     .is_err()
@@ -175,7 +235,7 @@ pub(crate) async fn run_adapter(
                 tokio::select! {
                     biased;
                     _ = cancelled(&mut shutdown) => break,
-                    _ = tokio::time::sleep(Duration::from_millis(options.reconnect_delay_ms)) => {}
+                    _ = tokio::time::sleep(Duration::from_millis(options.reconnect_delay_ms.min(250))) => {}
                 }
             }
         }
@@ -246,6 +306,7 @@ async fn link_parameters(
 // Only the engine owns recovery. Scan on the same fresh HCI host that
 // will initiate the connection. Never route advertisements through the UI.
 struct RecoveryScan {
+    registration: bool,
     expected: Address,
     side: Side,
     seen: tokio::sync::Notify,
@@ -258,7 +319,12 @@ impl EventHandler for RecoveryScan {
             if matches!(report.event_kind, AdvInd | AdvDirectInd)
                 && report.addr == self.expected.addr
                 && report.addr_kind == self.expected.kind
-                && joycon_advertisement(report.data).is_none_or(|(side, _)| side == self.side)
+                && if self.registration {
+                    report.event_kind == AdvInd
+                        && joycon_advertisement(report.data) == Some((self.side, true))
+                } else {
+                    joycon_advertisement(report.data).is_none_or(|(side, _)| side == self.side)
+                }
             {
                 self.seen.notify_one();
                 break;
@@ -272,7 +338,7 @@ async fn run_session(
     options: &TransportOptions,
     events: &mpsc::Sender<TransportEvent>,
     shutdown: &mut watch::Receiver<bool>,
-    rediscover: bool,
+    purpose: Purpose,
 ) -> Result<(), TransportError> {
     state(events, binding, AdapterState::Opening, None).await?;
     let bootstrap = async {
@@ -301,6 +367,11 @@ async fn run_session(
     if *shutdown.borrow() {
         return Ok(());
     }
+    let host = if purpose == Purpose::Register {
+        Some(hci::public_address(&transport).await?)
+    } else {
+        None
+    };
     let controller = ExternalController::<_, 8>::new(transport);
     let mut resources: HostResources<PacketPool521, 1, 3> = HostResources::new();
     // Use the dongle's actual public Bluetooth address. No synthesized shared
@@ -312,17 +383,20 @@ async fn run_session(
     let connect = ConnectConfig {
         connect_params: requested_params(options),
         scan_config: ScanConfig {
+            interval: embassy_time::Duration::from_millis(30),
+            window: embassy_time::Duration::from_millis(30),
             filter_accept_list: &peers,
             ..Default::default()
         },
     };
     let recovery = RecoveryScan {
+        registration: host.is_some(),
         expected: peers[0],
         side: binding.side,
         seen: tokio::sync::Notify::new(),
     };
     let operation = async {
-        if rediscover {
+        if purpose != Purpose::Start {
             let mut scanner = Scanner::new(&mut central);
             let config = ScanConfig {
                 filter_accept_list: &peers,
@@ -336,12 +410,19 @@ async fn run_session(
                 .map_err(|_| TransportError::Timeout("starting recovery scan"))?
                 .map_err(ble)?;
             state(events, binding, AdapterState::Scanning, None).await?;
-            // Some controllers filter directed reports. Periodically give
-            // LE Create Connection a chance with the same exact allowlist.
-            let _ = tokio::time::timeout(Duration::from_secs(12), recovery.seen.notified()).await;
+            // Directed wake adverts can be too brief for a passive scan followed
+            // by a second scan. Switch quickly to targeted LE Create Connection.
+            let detected = tokio::time::timeout(purpose.discovery(), recovery.seen.notified())
+                .await
+                .is_ok();
             tokio::time::timeout(Duration::from_secs(2), scan.stop())
                 .await
                 .map_err(|_| TransportError::Timeout("stopping recovery scan"))?;
+            if !detected && host.is_some() {
+                return Err(TransportError::Timeout(
+                    "hold SYNC on the selected Joy-Con 2 and retry registration",
+                ));
+            }
         }
         state(events, binding, AdapterState::Connecting, None).await?;
         let connection = tokio::time::timeout(
@@ -402,6 +483,16 @@ async fn run_session(
             link_parameters(events, binding, &connection).await?;
             state(events, binding, AdapterState::Discovering, None).await?;
             let first_input = tokio::sync::Notify::new();
+            let signal = async {
+                let Some(probe) = &options.trial else {
+                    return std::future::pending::<()>().await;
+                };
+                loop {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    let sample = connection.rssi(&stack).await.ok().filter(|v| *v != 127);
+                    *probe.rssi.lock().unwrap() = sample;
+                }
+            };
             let retry_interval = async {
                 first_input.notified().await;
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -421,9 +512,10 @@ async fn run_session(
                 std::future::pending::<()>().await
             };
             tokio::select! {
+                _=signal, if options.trial.is_some()=>unreachable!(),
                 _=retry_interval, if options.trial.is_some()=>unreachable!(),
                 result = client.task() => Err(ble(result.err().map_or_else(|| "GATT task ended".into(), |error| format!("{error:?}")))),
-                result = initialize_and_stream(&client, binding, options, events,&first_input) => result,
+                result = initialize_and_stream(&client, binding, options, events,&first_input,host) => result,
             }
         };
         tokio::select! {
@@ -582,6 +674,7 @@ async fn initialize_and_stream(
     options: &TransportOptions,
     events: &mpsc::Sender<TransportEvent>,
     first_input: &tokio::sync::Notify,
+    host: Option<[u8; 6]>,
 ) -> Result<(), TransportError> {
     let mut selected = options
         .profiles
@@ -617,6 +710,35 @@ async fn initialize_and_stream(
         .write_characteristic(&control, &[1, 0])
         .await
         .map_err(ble)?;
+    if let Some(address) = host {
+        let mut keys = [[0; 16]; 2];
+        for key in &mut keys {
+            getrandom::fill(key).map_err(|_| {
+                TransportError::Worker("Could not create registration material".into())
+            })?;
+        }
+        // No retries or persistent secrets. Only a matching response advances
+        // the four-step exchange. Never start the normal report stream here.
+        for step in wake_commands(address, keys) {
+            let reply = transact(
+                client,
+                &mut listener,
+                &command,
+                &responses,
+                profile,
+                &step,
+                options.command_timeout_ms,
+            )
+            .await?;
+            if !valid_wake_reply(step.bytes[3], &reply, binding.peer.hci_octets()?) {
+                return Err(TransportError::Bluetooth(
+                    "Invalid registration reply for the selected controller".into(),
+                ));
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        return Ok(());
+    }
     let mut waiting_for_default = false;
     for startup in profile.startup_commands() {
         let response = transact(
@@ -693,6 +815,7 @@ async fn initialize_and_stream(
             let ch = find_characteristic(client, &services, uuid).await?;
             if let Err(e) = enable_notifications(client, &ch).await {
                 if let Some(probe) = &options.trial {
+                    *probe.read_failure.lock().unwrap() = Some("Common subscription failed".into());
                     probe.read_errors.fetch_add(1, Relaxed);
                 } else {
                     return Err(e);
@@ -707,6 +830,8 @@ async fn initialize_and_stream(
         let common = match tokio::time::timeout(Duration::from_secs(2), common).await {
             Ok(Ok(ch)) => ch,
             _ => {
+                *probe.read_failure.lock().unwrap() =
+                    Some("Common discovery failed or timed out".into());
                 probe.read_errors.fetch_add(1, Relaxed);
                 None
             }
@@ -781,7 +906,12 @@ async fn initialize_and_stream(
                         *probe.latest.lock().unwrap() = Some((host_micros(), bytes[..n].to_vec()));
                         probe.reads.fetch_add(1, Relaxed);
                     }
-                    _ => {
+                    failure => {
+                        *probe.read_failure.lock().unwrap() = Some(match failure {
+                            Err(_) => "ATT read timeout".into(),
+                            Ok(Err(e)) => format!("ATT read: {e:?}"),
+                            Ok(Ok(_)) => "Empty ATT read".into(),
+                        });
                         probe.read_errors.fetch_add(1, Relaxed);
                         break;
                     }
@@ -840,12 +970,16 @@ async fn initialize_and_stream(
                         adapter_id: binding.adapter_id.clone(),
                         message: format!("{:?}: no side input for {} ms, restarting notifications on this link", binding.side, options.input_timeout_ms),
                     });
-                    let handle = input.cccd_handle.ok_or_else(|| ble("missing side CCCD"))?;
-                    tokio::time::timeout(Duration::from_millis(1000), async {
-                        client.write_handle(handle, &[0, 0]).await.map_err(ble)?;
-                        enable_notifications(client, &input).await
-                    }).await.map_err(|_| TransportError::Timeout("restarting side notifications"))??;
-                    deadline = tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
+                    if let Some(p)=&options.trial{p.rearm_attempts.fetch_add(1,Relaxed);}
+                    // Do not disable notifications on a marginal link. A lost ATT
+                    // response is not a disconnect. Leave the listener and HCI
+                    // runner alive through the 8 s supervision timeout.
+                    let rearm=tokio::time::timeout(Duration::from_secs(1),enable_notifications(client,&input)).await;
+                    if !matches!(rearm,Ok(Ok(()))) {
+                        if let Some(p)=&options.trial{p.rearm_errors.fetch_add(1,Relaxed);}
+                        let _=events.try_send(TransportEvent::Diagnostic{adapter_id:binding.adapter_id.clone(),message:format!("{:?}: notification refresh not acknowledged, waiting for input or link loss",binding.side)});
+                    }
+                    deadline = tokio::time::Instant::now() + Duration::from_secs(6);
                     continue;
                 }
                 return Err(TransportError::Timeout(if collecting {
@@ -910,6 +1044,9 @@ async fn initialize_and_stream(
                 });
             }
             continue;
+        }
+        if let Some(p) = &options.trial {
+            p.received.fetch_add(1, Relaxed);
         }
         if watch.received() {
             let _ = events.try_send(TransportEvent::Diagnostic {
@@ -1247,6 +1384,7 @@ mod tests {
     async fn recovery_waits_for_the_recorded_connectable_address_and_kind() {
         use bt_hci::{FromHciBytes, param::LeAdvReports};
         let recovery = RecoveryScan {
+            registration: false,
             expected: Address::random([1, 0, 0, 0, 0, 2]),
             side: Side::Right,
             seen: tokio::sync::Notify::new(),
@@ -1268,5 +1406,66 @@ mod tests {
         tokio::time::timeout(Duration::from_millis(10), recovery.seen.notified())
             .await
             .unwrap();
+    }
+    #[test]
+    fn wake_registration_uses_the_selected_public_address_and_strict_replies() {
+        let peer = [1, 2, 3, 4, 5, 6];
+        let cmds = wake_commands([6, 5, 4, 3, 2, 1], [[42; 16], [43; 16]]);
+        assert_eq!(cmds.each_ref().map(|c| c.bytes[3]), [1, 4, 2, 3]);
+        assert_eq!(
+            cmds[0].bytes,
+            [
+                21, 145, 1, 1, 0, 14, 0, 0, 0, 2, 6, 5, 4, 3, 2, 1, 6, 5, 4, 3, 2, 1
+            ]
+        );
+        assert_eq!(cmds[1].bytes[9..], [42; 16]);
+        assert_eq!(cmds[2].bytes[9..], [43; 16]);
+        assert_eq!(cmds[3].bytes, [21, 145, 1, 3, 0, 1, 0, 0, 0]);
+        for side in [Side::Left, Side::Right] {
+            let p = GattProfile::for_side(side);
+            let frame = p.frame_command(&cmds[0]);
+            assert_eq!(frame.len(), if side == Side::Left { 22 } else { 39 });
+            assert!(p.startup_commands().iter().all(|c| c.id != 21));
+        }
+        assert!(valid_wake_reply(1, &[1, 0, 1, 1, 2, 3, 4, 5, 6], peer));
+        assert!(!valid_wake_reply(1, &[1, 0, 1, 1, 2, 3, 4, 5, 7], peer));
+        assert!(!valid_wake_reply(4, &[1; 16], peer));
+        assert!(!valid_wake_reply(2, &[], peer));
+        assert!(!valid_wake_reply(3, &[0], peer));
+        assert!(valid_wake_reply(3, &[1], peer));
+    }
+    #[tokio::test(start_paused = true)]
+    async fn registration_requires_a_saved_open_sync_advertisement() {
+        use bt_hci::{FromHciBytes, param::LeAdvReports};
+        let scan = RecoveryScan {
+            expected: Address::random([1, 0, 0, 0, 0, 2]),
+            side: Side::Left,
+            registration: true,
+            seen: tokio::sync::Notify::new(),
+        };
+        let report = |pid, target| {
+            let mut bytes = vec![
+                1, 0, 1, 1, 0, 0, 0, 0, 2, 31, 2, 1, 6, 27, 255, 83, 5, 1, 0, 3, 126, 5, pid, 32,
+                0, 1, 0, target,
+            ];
+            bytes.resize(42, 0);
+            scan.on_adv_reports(
+                LeAdvReports::from_hci_bytes_complete(&bytes)
+                    .unwrap()
+                    .iter(),
+            );
+        };
+        report(103, 1);
+        report(102, 0);
+        assert!(
+            tokio::time::timeout(Purpose::Register.discovery(), scan.seen.notified())
+                .await
+                .is_err()
+        );
+        report(103, 0);
+        tokio::time::timeout(Duration::from_millis(1), scan.seen.notified())
+            .await
+            .unwrap();
+        assert!(Purpose::Recover.discovery() <= Duration::from_millis(200));
     }
 }

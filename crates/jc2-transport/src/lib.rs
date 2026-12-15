@@ -22,7 +22,7 @@ use jc2_core::{AdapterId, ControllerId, RawReport, Side};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 
-pub use native::{enumerate_adapters, joycon_advertisement};
+pub use native::{enumerate_adapters, joycon_advertisement, register_wake_host};
 pub use profile::{GattProfile, ProfileRegistry};
 
 /// A durable USB instance/port identity, never an enumeration ordinal.
@@ -84,7 +84,7 @@ impl BluetoothAddress {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdapterBinding {
     /// Stable application identity, retained when the physical USB port is remapped.
     pub adapter_id: AdapterId,

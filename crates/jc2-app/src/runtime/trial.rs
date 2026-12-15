@@ -23,6 +23,10 @@ struct Radio {
     reports: u64,
     last_us: Option<u64>,
     max_gap: u64,
+    last_rx: u64,
+    max_queue_us: u64,
+    button_changes: u64,
+    stick_changes: u64,
     last_counter: Option<u8>,
     missing: u64,
     duplicates: u64,
@@ -110,6 +114,8 @@ pub(super) struct Trial {
     last: u64,
     sec: u64,
     created: u64,
+    max_send_us: u64,
+    output_count: u64,
 }
 impl Trial {
     pub fn new(dir: &Path, s: &EngineSnapshot) -> Result<Self, String> {
@@ -133,10 +139,21 @@ impl Trial {
             last: 0,
             sec: 0,
             created: jc2_transport::host_micros(),
+            max_send_us: 0,
+            output_count: 0,
         })
     }
     pub fn probe(&self, id: &ControllerId) -> Arc<Probe> {
         self.radios[id].probe.clone()
+    }
+    pub fn output(&mut self, elapsed: Duration) {
+        self.max_send_us = self.max_send_us.max(elapsed.as_micros() as u64);
+        self.output_count += 1;
+    }
+    pub fn activity(&mut self, id: &ControllerId, buttons: bool, stick: bool) {
+        let r = self.radios.get_mut(id).unwrap();
+        r.button_changes += u64::from(buttons);
+        r.stick_changes += u64::from(stick);
     }
     pub fn motion(&mut self, id: &ControllerId, sample: &jc2_codec::MotionSample) {
         if (900..960).contains(&self.sec) || (1020..1200).contains(&self.sec) {
@@ -168,6 +185,7 @@ impl Trial {
                 if let Some(n) = f.bytes.first() {
                     r.counter(*n);
                 }
+                r.max_queue_us = r.max_queue_us.max(now.saturating_sub(f.received_micros));
                 r.online = true;
             }
             TransportEvent::Common {
@@ -193,6 +211,7 @@ impl Trial {
                         r.losses[usize::from(r.probe.keep.load(Relaxed))] += 1;
                     }
                     r.online = false;
+                    r.probe.rssi.lock().unwrap().take();
                     r.last_counter = None;
                     r.last_read = None;
                     r.probe.latest.lock().unwrap().take();
@@ -250,6 +269,10 @@ impl Trial {
                 r.valid = 0;
                 r.changed = 0;
                 r.last = r.probe.counts();
+                r.last_rx = r.probe.received.load(Relaxed);
+                r.button_changes = 0;
+                r.stick_changes = 0;
+                r.max_queue_us = 0;
                 r.schedule(v.side, 0, 0);
             }
         }
@@ -270,13 +293,14 @@ impl Trial {
                 let counts = r.probe.counts();
                 let delta: Vec<_> = counts.iter().zip(r.last).map(|(a, b)| a - b).collect();
                 let hz = (v.reports - r.reports) as f64 * 1e6 / (now - self.last) as f64;
+                let rx = r.probe.received.load(Relaxed);
                 r.windows += 1;
                 if v.connection_interval_us == Some(5000) && (170.0..=230.0).contains(&hz) {
                     r.at_target += 1;
                 }
                 write_event(
                     &mut self.writer,
-                    &json!({"counter_missing_total":r.missing,"duplicates_total":r.duplicates,"notify_changes":r.notify_changes,"read_changes":r.read_changes,"sec":sec,"at_us":now,"phase":phase(self.sec),"side":v.side,"hz":hz,"interval_us":v.connection_interval_us,"max_gap_us":r.max_gap,"online":r.online,"disconnects":v.disconnects,"keep":r.probe.keep.load(Relaxed),"counts":delta,"valid05":r.valid,"changes05":r.changed,"length05":r.last_len,"motion_errors":v.motion_errors}),
+                    &json!({"side_rx":rx-r.last_rx,"max_queue_us":r.max_queue_us,"button_changes":r.button_changes,"stick_changes":r.stick_changes,"global_max_send_us":self.max_send_us,"global_output_events":self.output_count,"rssi_dbm":*r.probe.rssi.lock().unwrap(),"common_error":r.probe.read_failure.lock().unwrap().take(),"refreshes":r.probe.rearm_attempts.load(Relaxed),"refresh_errors":r.probe.rearm_errors.load(Relaxed),"counter_missing_total":r.missing,"duplicates_total":r.duplicates,"notify_changes":r.notify_changes,"read_changes":r.read_changes,"sec":sec,"at_us":now,"phase":phase(self.sec),"side":v.side,"hz":hz,"interval_us":v.connection_interval_us,"max_gap_us":r.max_gap,"online":r.online,"disconnects":v.disconnects,"keep":r.probe.keep.load(Relaxed),"counts":delta,"valid05":r.valid,"changes05":r.changed,"length05":r.last_len,"motion_errors":v.motion_errors}),
                 )?;
                 if [300, 600, 900, 1200, 1800, 3600]
                     .iter()
@@ -287,6 +311,10 @@ impl Trial {
                         &json!({"checkpoint":sec,"side":v.side,"summary":r.summary()}),
                     )?;
                 }
+                r.last_rx = rx;
+                r.button_changes = 0;
+                r.stick_changes = 0;
+                r.max_queue_us = 0;
                 r.schedule(v.side, sec, r.notify_changes);
                 r.notify_changes = 0;
                 r.read_changes = 0;
@@ -301,6 +329,8 @@ impl Trial {
                 }
             }
             self.writer.flush().map_err(|e| e.to_string())?;
+            self.max_send_us = 0;
+            self.output_count = 0;
             self.last = now;
             self.sec = sec;
         }

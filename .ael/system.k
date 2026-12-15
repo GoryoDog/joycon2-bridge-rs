@@ -151,7 +151,7 @@ ael.Component("codec") {
 
 ael.Component("transport") {
     title = "Controller transport adapters"
-    statement = "The transport crate owns USB and Bluetooth communication, cancellable discovery, independent saved-peer recovery scans with bounded connection attempts, and deterministic mock observations. After established input stalls, rearm notifications once per gap before reopening the affected link. Physical Joy-Con 2 input selects report 0x07 on the left and 0x08 on the right. Streaming and player light requests require a 63-byte notification on the matching side characteristic. Only the explicit dual-radio trial may activate the pinned v26 volatile selector, with payload and readback checks and restoration on shutdown. Compare keepalive by side, separate concurrent common notifications from fallback reads, and evaluate calibration without changing input modes or saved coefficients."
+    statement = "The transport crate owns USB and Bluetooth communication, cancellable discovery, independent saved-peer recovery scans with bounded connection attempts, and deterministic mock observations. After a stall, refresh notifications once without disabling input and wait through link supervision. Recovery quickly targets the saved address. Only an explicit idle host registration with fresh open SYNC evidence may write the selected adapter address to one Joy-Con. Physical Joy-Con 2 input selects report 0x07 on the left and 0x08 on the right. Streaming and player light requests require a 63-byte notification on the matching side characteristic. Only the explicit dual-radio trial may activate the pinned v26 volatile selector, with payload and readback checks and restoration on shutdown. Compare keepalive by side, separate concurrent common notifications from fallback reads, and evaluate calibration without changing input modes or saved coefficients."
     runtime = "in_process_rust_crate"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Uses canonical device identities and connection events." }
@@ -163,7 +163,7 @@ ael.Component("transport") {
 
 ael.Component("output") {
     title = "Virtual HID output"
-    statement = "The output crate manages independent loopback Joy-Con HID endpoints, VIIPER reports, owned USBIP attachment, and scoped provisioning while keeping ordinary input processing unprivileged."
+    statement = "The output crate manages independent loopback Joy-Con HID endpoints, VIIPER reports, owned USBIP attachment, and scoped provisioning while keeping ordinary input processing unprivileged. Paired gamepad reports go directly to bounded HID sample queues without a control thread round trip."
     runtime = "in_process_rust_crate"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Consumes mapped actions and reports output status." }
@@ -353,7 +353,7 @@ impl.Bind(ref.component("core").operation("retire_source")) { code = [impl.symbo
 impl.Bind(ref.invariant("source_owned_key_release")) { verified_by = [impl.symbol("last_source_owns_release_of_shared_key", "crates/jc2-core/src/mapping.rs")] }
 impl.Bind(ref.component("app")) {
     code = [impl.symbol("Processor", "crates/jc2-app/src/runtime.rs"), impl.symbol("ensure_private_directory", "crates/jc2-app/src/windows_privacy.rs")]
-    verified_by = [impl.symbol("integrated_trial_crosses_all_phases_without_changing_profile", "crates/jc2-app/src/runtime.rs"), impl.symbol("link_parameters_do_not_imply_input_and_recovery_clears_the_old_error", "crates/jc2-app/src/runtime.rs"), impl.symbol("full_mock_pipeline_decodes_both_controllers_and_releases_output", "crates/jc2-app/src/runtime.rs"), impl.symbol("command_output_failure_latches_terminal_state", "crates/jc2-app/src/runtime.rs"), impl.symbol("recording_flush_failure_still_finalizes_lifecycle", "crates/jc2-app/src/runtime.rs"), impl.symbol("failed_save_stays_dirty_and_shutdown_persists_last_command", "crates/jc2-app/src/runtime.rs")]
+    verified_by = [impl.symbol("heavy_input_preserves_both_streams_and_measures_queue_delay", "crates/jc2-app/src/runtime.rs"), impl.symbol("integrated_trial_crosses_all_phases_without_changing_profile", "crates/jc2-app/src/runtime.rs"), impl.symbol("link_parameters_do_not_imply_input_and_recovery_clears_the_old_error", "crates/jc2-app/src/runtime.rs"), impl.symbol("full_mock_pipeline_decodes_both_controllers_and_releases_output", "crates/jc2-app/src/runtime.rs"), impl.symbol("command_output_failure_latches_terminal_state", "crates/jc2-app/src/runtime.rs"), impl.symbol("recording_flush_failure_still_finalizes_lifecycle", "crates/jc2-app/src/runtime.rs"), impl.symbol("failed_save_stays_dirty_and_shutdown_persists_last_command", "crates/jc2-app/src/runtime.rs")]
 }
 impl.Bind(ref.component("app").operation("process_report")) {
     code = [impl.symbol("Processor::report", "crates/jc2-app/src/runtime.rs")]
@@ -368,6 +368,7 @@ impl.Bind(ref.constraint("native_accessible_visuals")) {
     verified_by = [
         impl.symbol("workspace_layout_preserves_primary_mode_and_controller_controls_at_required_sizes", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("native_capture_events_drive_mode_press_and_slider_without_engine_work", "crates/jc2-app/src/ui/tests.rs")
+        impl.symbol("wake_review_expires_when_peer_changes_without_launching_a_job", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("diagnostics_distinguishes_actual_input_rate_from_connection_interval", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("opening_native_gui_does_not_claim_connected_hardware", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("keyboard_mode_moves_one_segment_per_key_and_switch_and_slider_are_operable", "crates/jc2-app/src/ui/widgets.rs")
@@ -476,13 +477,13 @@ ael.Invariant("owned_install_plans") {
 
 impl.Bind(ref.component("output")) {
     code = [impl.symbol("ViiperSink", "crates/jc2-output/src/viiper.rs")]
-    verified_by = [impl.symbol("tcp_lifecycle_preserves_reports_and_detaches_only_owned_devices", "crates/jc2-output/tests/viiper_protocol.rs"), impl.symbol("accepted_nonblocking_socket_waits_for_delayed_and_fragmented_hid_input", "crates/jc2-output/tests/viiper_protocol.rs")]
+    verified_by = [impl.symbol("high_rate_joycon_output_does_not_wait_for_control_rpc", "crates/jc2-output/src/viiper.rs"), impl.symbol("tcp_lifecycle_preserves_reports_and_detaches_only_owned_devices", "crates/jc2-output/tests/viiper_protocol.rs"), impl.symbol("accepted_nonblocking_socket_waits_for_delayed_and_fragmented_hid_input", "crates/jc2-output/tests/viiper_protocol.rs")]
 }
 impl.Bind(ref.component("output").state("session")) { code = [impl.symbol("Session", "crates/jc2-output/src/viiper.rs")] }
 impl.Bind(ref.component("output").state("ownership_ledger")) { code = [impl.symbol("OwnershipLedger", "crates/jc2-output/src/installer.rs")] }
 impl.Bind(ref.component("output").operation("connect")) { code = [impl.symbol("Session::connect", "crates/jc2-output/src/viiper.rs")] }
 impl.Bind(ref.component("output").operation("send")) {
-    code = [impl.symbol("Session::send", "crates/jc2-output/src/viiper.rs")]
+    code = [impl.symbol("ViiperSink::send", "crates/jc2-output/src/viiper.rs"), impl.symbol("Session::send", "crates/jc2-output/src/viiper.rs")]
     verified_by = [impl.symbol("modifier_usages_and_keys_use_separate_fields", "crates/jc2-output/src/viiper.rs"), impl.symbol("large_mouse_deltas_are_additive_without_repeating_wheels", "crates/jc2-output/src/viiper.rs")]
 }
 impl.Bind(ref.component("output").operation("close")) {
@@ -561,6 +562,8 @@ impl.Bind(ref.component("transport")) {
         impl.symbol("reversed_or_unrecognized_rom_never_receives_vendor_commands", "crates/jc2-transport/src/hci.rs")
         impl.symbol("unnamed_advertisements_distinguish_side_and_host_target", "crates/jc2-transport/src/native.rs")
         impl.symbol("continuous_scan_waits_past_cli_limit_and_stops_on_request", "crates/jc2-transport/src/native.rs")
+        impl.symbol("wake_registration_uses_the_selected_public_address_and_strict_replies", "crates/jc2-transport/src/native.rs")
+        impl.symbol("registration_requires_a_saved_open_sync_advertisement", "crates/jc2-transport/src/native.rs")
         impl.symbol("recovery_waits_for_the_recorded_connectable_address_and_kind", "crates/jc2-transport/src/native.rs")
         impl.symbol("lease_prevents_duplicate_owners_but_allows_independent_adapters", "crates/jc2-transport/src/lib.rs")
         impl.symbol("disconnect_precedes_reconnected_reports_with_preserved_timestamps", "crates/jc2-transport/src/mock.rs")

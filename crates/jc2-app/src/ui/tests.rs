@@ -609,3 +609,14 @@ fn diagnostics_distinguishes_actual_input_rate_from_connection_interval() {
         }
     }
 }
+
+#[test]
+fn wake_review_expires_when_peer_changes_without_launching_a_job() {
+    let (mut app, ctx) = preview("wake", 900., 660., 1.);
+    frame(&mut app, &ctx, 0);
+    assert!(app.wake_review.is_some());
+    app.config.controllers[0].bluetooth_address = Some("02:00:00:00:00:03".into());
+    frame(&mut app, &ctx, 1);
+    assert!(app.wake_review.is_none());
+    assert!(!app.action_pending);
+}

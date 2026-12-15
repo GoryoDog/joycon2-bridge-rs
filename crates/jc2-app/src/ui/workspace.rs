@@ -71,6 +71,7 @@ impl NativeApp {
             });
         self.appearance(context);
         self.review_adapter(context);
+        self.review_wake(context);
         self.review_removal(context);
     }
 
@@ -334,6 +335,106 @@ impl NativeApp {
         self.setup_dirty = true;
     }
 
+    fn wake_target(&self, index: usize) -> Option<jc2_transport::AdapterBinding> {
+        let c = self.config.controllers.get(index)?;
+        let adapter = self
+            .config
+            .adapters
+            .iter()
+            .position(|a| a.id == c.adapter_id)?;
+        if self.running()
+            || self.action_pending
+            || !self.loaded
+            || !self.status_known
+            || self.mock_mode
+            || self.adapters_pending
+            || !self.scanning.is_empty()
+            || !self.radio_ready(adapter)
+        {
+            return None;
+        }
+        let (binding, _) = crate::runtime::binding(&self.config, index, false).ok()?;
+        binding.peer.hci_octets().ok()?;
+        Some(binding)
+    }
+
+    fn review_wake(&mut self, ctx: &egui::Context) {
+        let Some((index, expected)) = self.wake_review.clone() else {
+            return;
+        };
+        if self.wake_target(index).as_ref() != Some(&expected) {
+            self.wake_review = None;
+            return;
+        }
+        let mut accepted = false;
+        let modal=egui::Modal::new(egui::Id::new("wake-review"))
+            .frame(Frame::window(&ctx.style()).inner_margin(24).corner_radius(20))
+            .backdrop_color(Color32::from_black_alpha(62)).show(ctx,|ui|{
+                ui.set_width((ctx.content_rect().width()-88.).clamp(290.,460.));
+                heading(ui,"Reconnect with a button press?");
+                ui.add_space(8.);
+                ui.label(RichText::new(format!("{:?} Joy-Con 2 · {}",expected.side,expected.peer.address)).strong());
+                caption(ui,format!("UB500 · {}",expected.device_id));
+                ui.add_space(16.);
+                ui.label("This saves the adapter in this Joy-Con 2 and can replace its Switch 2 pairing. Reattach it to the console to pair it there again.");
+                ui.add_space(8.);
+                ui.label("Choose Register, then hold SYNC on this controller within 30 seconds. Keep the bridge open until it finishes.");
+                ui.add_space(16.);
+                ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
+                    accepted=widgets::button(ui,"wake-accept",ButtonSpec::primary("Register"),self.effects()).1;
+                    if widgets::button(ui,"wake-cancel",ButtonSpec::secondary("Cancel",100.).quiet(),self.effects()).1{ui.close();}
+                });
+            });
+        if modal.should_close() {
+            self.wake_review = None;
+        } else if accepted {
+            self.wake_review = None;
+            if self.preview() {
+                return;
+            }
+            let Ok((binding, options)) = crate::runtime::binding(&self.config, index, false) else {
+                return;
+            };
+            if binding != expected {
+                return;
+            }
+            self.action_pending = true;
+            self.message = Some((
+                format!(
+                    "Hold SYNC on the {:?} Joy-Con 2 now. Waiting for registration…",
+                    binding.side
+                ),
+                false,
+            ));
+            self.reveal_message = true;
+            let dir = self.state_dir.clone();
+            let path = self.config_path.clone();
+            let config = self.config.clone();
+            self.spawn(ctx, move || {
+                super::Completion::Wake((|| {
+                    let _lock = crate::storage::lock_idle_engine(&dir)?;
+                    crate::storage::save_config(&path, &config)?;
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(|e| e.to_string())?;
+                    tokio::task::LocalSet::new().block_on(&rt, async {
+                        tokio::time::timeout(
+                            std::time::Duration::from_secs(90),
+                            jc2_transport::register_wake_host(&binding, &options),
+                        )
+                        .await
+                        .map_err(
+                            |_| "Registration timed out. Check the selected controller and retry.",
+                        )?
+                        .map_err(|e| e.to_string())
+                    })?;
+                    Ok(binding.side)
+                })())
+            });
+        }
+    }
+
     fn controller_tile(&mut self, ui: &mut Ui, index: usize) {
         let controller = self.config.controllers[index].clone();
         let adapter_index = self
@@ -351,7 +452,8 @@ impl NativeApp {
             .map_or("Not connected", |view| match view.state.as_str() {
                 "streaming" => "Connected",
                 "calibrating" => "Calibrating…",
-                "connecting" | "initializing" | "discovering" | "opening" => "Connecting…",
+                "connecting" => "Waiting · press a button to wake",
+                "initializing" | "discovering" | "opening" => "Connecting…",
                 "reconnecting" => "Reconnecting…",
                 "scanning" => "Scanning to reconnect…",
                 "failed" => "Needs attention",
@@ -540,7 +642,10 @@ impl NativeApp {
             }
         }
         if recovering {
-            caption(ui, "Waiting for the saved controller. Stop ends recovery.");
+            caption(
+                ui,
+                "Press a button to wake the registered controller. Stop ends recovery.",
+            );
         } else if !self.running() && enabled {
             let count = self.peers.get(&controller.id).map_or(0, Vec::len);
             caption(
@@ -557,6 +662,19 @@ impl NativeApp {
                     "Starts the bridge when both sides are set."
                 },
             );
+        }
+        if let Some(binding) = self.wake_target(index) {
+            ui.add_space(8.);
+            if widgets::button(
+                ui,
+                ("wake", index),
+                ButtonSpec::secondary("Set up button wake", 200.),
+                effects,
+            )
+            .1
+            {
+                self.wake_review = Some((index, binding));
+            }
         }
         egui::CollapsingHeader::new("Connection details")
             .id_salt("details")

@@ -193,3 +193,10 @@ of Apple's private implementation. No Apple assets or private APIs are used.
 While idle, Diagnostics offers Start 200 Hz trial with the two-radio RAM disclosure
 and result path. The engine owns the clock and updates the phase and motion prompt.
 Stop remains the toolbar action. Preview state trial cannot launch an engine.
+
+## RC13 button wake
+
+An idle configured tile offers a 200-point Set up button wake action. Review uses
+24-point padding, 20-point corners and a maximum width of 460 points. Show the
+side, peer, USB identity, console pairing consequence and physical SYNC step.
+Dismiss the review if the binding changes. Registration runs off the UI thread.

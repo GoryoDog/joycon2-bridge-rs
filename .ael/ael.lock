@@ -287,6 +287,11 @@
           "signature_hash": "b5407a857104af5b27799da695cf03a92b1bfdcb479860d7aa17e7bc84e441a1",
           "body_hash": "b520e791ddc0985c6a3af20eee43bf2af21b4fdeff972ace764260a290a7f43b"
         },
+        "crates::jc2-app::src::ui::tests::wake_review_expires_when_peer_changes_without_launching_a_job": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "7d3a97e9dca4b4e0460fcabab9bf2e991177eeffef88931df66ec34126dd69fb",
+          "body_hash": "898d669975eabaf0fef8f5fb9a27e34596b51dcfdcc348aa4a332fe45b11a241"
+        },
         "crates::jc2-app::src::ui::tests::workspace_layout_preserves_primary_mode_and_controller_controls_at_required_sizes": {
           "file": "crates/jc2-app/src/ui/tests.rs",
           "signature_hash": "32fa33ba3e6a87cd9bfe61501163ab6873e03681b97b4289178eaf37d9cc6ad2",
@@ -511,6 +516,11 @@
           "signature_hash": "9592787b2b76129302851c7d22e05888cb1201ea0a4e273729ebeb20a1b5d2b1",
           "body_hash": "edaeee1c9b8e758f7ee396f079002fa022f33630bf9537e690e87e13a074afd1"
         },
+        "crates::jc2-app::src::runtime::tests::heavy_input_preserves_both_streams_and_measures_queue_delay": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "8e3a502faf1c88a19ce9372eb8bc24f1348dd374fa27f0e2ed83df79997de752",
+          "body_hash": "f1ca500fd290643ae1f9752262266d338ce42e692ab17519db75cb1dcf9d4782"
+        },
         "crates::jc2-app::src::runtime::tests::integrated_trial_crosses_all_phases_without_changing_profile": {
           "file": "crates/jc2-app/src/runtime.rs",
           "signature_hash": "9c45f65efae30eeeaa78805e059c6fb106076e8b26c30bc5ffdb5834f7ddedf3",
@@ -581,6 +591,11 @@
         }
       },
       "verifier_symbols": {
+        "crates::jc2-output::src::viiper::tests::high_rate_joycon_output_does_not_wait_for_control_rpc": {
+          "file": "crates/jc2-output/src/viiper.rs",
+          "signature_hash": "1c327985dab2a8ccc21b6b7a3eb6a043d86f47e36310e3ddfa4dcec93b35c602",
+          "body_hash": "233fc734cb866c639a6cdbd0071a70a7be29650e5e1cf0ff081d880d701d3bda"
+        },
         "crates::jc2-output::tests::viiper_protocol::accepted_nonblocking_socket_waits_for_delayed_and_fragmented_hid_input": {
           "file": "crates/jc2-output/tests/viiper_protocol.rs",
           "signature_hash": "132a8d5f1dec116e3c5bcf0bc73a16d64db3cba24175fdb980e8598f81e94a40",
@@ -686,12 +701,22 @@
         "crates::jc2-transport::src::native::tests::recovery_waits_for_the_recorded_connectable_address_and_kind": {
           "file": "crates/jc2-transport/src/native.rs",
           "signature_hash": "a2bd1e48942a7fd7337baf8fa4f4dd064ab582111718338e5826badf44fbbe17",
-          "body_hash": "8253040e1773c7aaec7069d770f479d4dc5e801b403043dd8ca3bf2909851343"
+          "body_hash": "2d013200260aae1a56be88322eb8b4a2cf6aec924dd0d2c73ce53494f1d4f7b3"
+        },
+        "crates::jc2-transport::src::native::tests::registration_requires_a_saved_open_sync_advertisement": {
+          "file": "crates/jc2-transport/src/native.rs",
+          "signature_hash": "7752654cfc886be8eee495b7928553b332fab64edf5667c1a18d600cbeb1bba8",
+          "body_hash": "bedbbdd89077a5b69b29fcb428be1c3597352055ce6e28f49a9c793ffb29ee35"
         },
         "crates::jc2-transport::src::native::tests::unnamed_advertisements_distinguish_side_and_host_target": {
           "file": "crates/jc2-transport/src/native.rs",
           "signature_hash": "0ed873bf30f2a4b9e5dcc7dec6dbf9590257ed0c5245a517866e2fc227743727",
           "body_hash": "10aa33510ba5893050330a3f70875f72f200b16c8cdbcbdbd32c849cc595a57b"
+        },
+        "crates::jc2-transport::src::native::tests::wake_registration_uses_the_selected_public_address_and_strict_replies": {
+          "file": "crates/jc2-transport/src/native.rs",
+          "signature_hash": "2e27a00bf7f09167bbd724e7a31e642fd92d3af8ccc57929e748984c8ecb62a6",
+          "body_hash": "f8545498e9aafa71cd87449ebfa2425670c6b848565d5a0ab9bb5ec17107981c"
         },
         "crates::jc2-transport::src::profile::tests::right_startup_preserves_framing_and_selects_the_right_input": {
           "file": "crates/jc2-transport/src/profile.rs",
@@ -883,6 +908,10 @@
         "crates::jc2-output::src::viiper::Session::send": {
           "file": "crates/jc2-output/src/viiper.rs",
           "signature_hash": "00daa8ccbed266bbd86324a469e9e726eb6ee1957f9a70dfed4af5a3ade37e49"
+        },
+        "crates::jc2-output::src::viiper::ViiperSink::send": {
+          "file": "crates/jc2-output/src/viiper.rs",
+          "signature_hash": "8bd54aa3c8399051d650b48d7551e5bd093c52244b3a3971d84cda5ca03fdfca"
         }
       },
       "verifier_symbols": {

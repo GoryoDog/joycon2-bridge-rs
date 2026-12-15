@@ -27,12 +27,18 @@ available through `spawn_scan`. The GUI uses cancellable `spawn_discovery` on
 an idle adapter. It parses [Nintendo manufacturer data](https://github.com/ndeadly/switch2_controller_research/blob/master/bluetooth_interface.md#bluetooth-le-advertisements)
 to distinguish left (2067) and right (2066) without a local name. For a new
 automatic selection, host targeting and wake fields must be clear.
-After link loss, the engine passively scans for connectable reports matching the
-recorded address and type before retrying on the same adapter. Selecting a discovered
-address does not pair or authenticate the controller. This initial path uses the
-normal GATT initialization supported by the previous v12 experiment; it does not
-perform Nintendo proprietary pairing/key exchange. A controller requiring that
-state will produce an explicit connection/GATT failure.
+After link loss, a 150 ms passive observation is followed by targeted LE Create
+Connection using the same saved peer and address kind. This lets the initiator catch
+brief directed advertising. Input expiry still releases controls independently of
+radio supervision. A stalled stream refreshes the CCCD once without disabling it.
+
+Only an explicit idle registration starts the 0x15 exchange. Require a fresh open
+SYNC advertisement matching address, address kind and side. Read the public address
+from this USB controller. Validate replies in sequence including the returned peer.
+Do not retry a partial registration. No keys are logged or saved by the app.
+Registration changes the controller's remembered host. Physical acceptance is pending.
+Protocol references include [joy2-input](https://docs.rs/crate/joy2-input/0.2.1),
+joy2-protocol 0.2.1 command framing and libjoy2 0.2.1 bonding responses.
 
 ## Realtek initialization
 

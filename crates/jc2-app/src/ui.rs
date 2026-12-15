@@ -79,6 +79,7 @@ struct NativeApp {
     system_preferences: SystemPreferences,
     adapters: Vec<AdapterInfo>,
     review: Option<adapters::Change>,
+    wake_review: Option<(usize, jc2_transport::AdapterBinding)>,
     restart_required: bool,
     reveal_message: bool,
     peers: BTreeMap<ControllerId, Vec<DiscoveredPeer>>,
@@ -122,12 +123,13 @@ pub fn launch(
             "sensors",
             "diagnostics",
             "trial",
+            "wake",
             "output",
         ]
         .contains(&options.state.as_str())
         {
             return Err(
-                "preview state must be setup, winusb, warning, oem, scanning, connected, mode, pressed, slider, presets, optical, sensors, diagnostics, trial or output".into(),
+                "preview state must be setup, winusb, warning, oem, scanning, connected, mode, pressed, slider, presets, optical, sensors, diagnostics, trial, wake or output".into(),
             );
         }
         if !options.width.is_finite()
@@ -211,6 +213,7 @@ impl NativeApp {
             system_preferences: SystemPreferences::default(),
             adapters: Vec::new(),
             review: None,
+            wake_review: None,
             restart_required: false,
             reveal_message: false,
             peers: BTreeMap::new(),
@@ -543,6 +546,19 @@ impl NativeApp {
                     self.accept_result(result, None);
                     self.last_status = Instant::now() - Duration::from_secs(5);
                 }
+                Completion::Wake(result) => {
+                    self.action_pending = false;
+                    self.reveal_message = true;
+                    self.message = Some(match result {
+                        Ok(side) => (
+                            format!(
+                                "{side:?} Joy-Con 2 registered. Start the bridge and press a regular button to wake it."
+                            ),
+                            false,
+                        ),
+                        Err(e) => (format!("Registration unconfirmed. {e}"), true),
+                    });
+                }
                 Completion::Saved(result) => {
                     self.action_pending = false;
                     if result.is_ok() {
@@ -628,9 +644,19 @@ impl NativeApp {
         self.loaded = true;
         self.status_known = true;
         self.mock_mode = true;
-        self.setup_open = matches!(state, "setup" | "winusb" | "warning" | "oem" | "scanning");
+        self.setup_open = matches!(
+            state,
+            "setup" | "winusb" | "warning" | "oem" | "scanning" | "wake"
+        );
         if self.setup_open {
             self.prepare_adapter_preview(state == "winusb");
+            if state == "wake" {
+                self.adapters[0].driver = Some("WinUSB".into());
+                self.config.controllers[0].bluetooth_address = Some("02:00:00:00:00:01".into());
+                self.wake_review = crate::runtime::binding(&self.config, 0, false)
+                    .ok()
+                    .map(|(b, _)| (0, b));
+            }
             if state == "scanning" {
                 for (index, controller) in self.config.controllers.iter().enumerate() {
                     self.adapters[index].driver = Some("WinUSB".into());

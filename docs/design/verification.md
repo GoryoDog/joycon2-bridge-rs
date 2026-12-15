@@ -181,3 +181,7 @@ The simulated diagnostics preview shows 120.0 Hz and 132.5 Hz alongside equal 7.
 RC12 adds the idle trial preview. Render with `preview --state trial` at default,
 900 × 660 and 1.5× scale. Confirm that the RAM notice, action and local log path
 remain readable. Follow [trial.md](../trial.md) separately for hardware acceptance.
+
+RC13 preview state wake renders the registration review at normal, compact and
+1.5× scale. Verify the console warning, action and cancel button. Synthetic
+previews cannot register a host. Automated review expiry changes the selected peer.

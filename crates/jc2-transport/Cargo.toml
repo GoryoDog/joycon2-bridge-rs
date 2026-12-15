@@ -12,6 +12,7 @@ jc2-core = { path = "../jc2-core" }
 bt-hci = "=0.10.1"
 bt-hci-transport = "=0.1.0"
 bt-hci-usb = "=0.2.0"
+getrandom = "0.3"
 critical-section = { version = "1.2", features = ["std"] }
 embassy-time = { version = "=0.5.1", features = ["std", "generic-queue-8"] }
 embedded-io = { version = "0.7", features = ["std"] }

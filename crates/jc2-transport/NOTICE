@@ -15,4 +15,7 @@ cross-checked against Linux drivers/bluetooth/btrtl.c.
 Joy-Con GATT constants and startup commands come from the user's normal v12
 experiment and the GPL-3.0-only Switch2Native source pinned in this repository's
 research provenance. Private captures, example device addresses, proprietary
-pairing keys and later firmware experiments are not incorporated.
+pairing keys and private hardware logs are not incorporated.
+The opt-in v26 RAM layout is attributed in docs/trial.md. Host registration uses
+independently implemented protocol details cross-checked against joy2-protocol
+and libjoy2 0.2.1. The bridge generates fresh registration material locally.

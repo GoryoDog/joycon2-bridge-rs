@@ -272,6 +272,7 @@ impl Processor {
             return Err(error.clone());
         }
         for event in events {
+            let began = self.trial.as_ref().map(|_| Instant::now());
             if let Err(error) = self.sink.send(&event) {
                 self.snapshot.phase = "output failed".into();
                 self.snapshot.note(error.to_string());
@@ -280,6 +281,9 @@ impl Processor {
                 self.snapshot.held_keys = 0;
                 self.snapshot.neutralized = self.sink.neutralize().is_ok();
                 return Err(error.to_string());
+            }
+            if let (Some(t), Some(start)) = (&mut self.trial, began) {
+                t.output(start.elapsed());
             }
             self.snapshot.output_events += 1;
         }
@@ -353,6 +357,16 @@ impl Processor {
             *epoch = Some((now, view.reports));
         }
         view.last_received_micros = report.received_micros;
+        if let Some(t) = &mut self.trial {
+            t.activity(
+                &id,
+                !view.buttons.iter().eq(decoded.controls.buttons.iter()),
+                view.stick_raw
+                    .iter()
+                    .zip(decoded.controls.stick_raw)
+                    .any(|(a, b)| a.abs_diff(b) >= 32),
+            );
+        }
         view.buttons = decoded.controls.buttons.iter().copied().collect();
         view.stick_raw = decoded.controls.stick_raw;
         if let Some(error) = decoded.motion_error {
@@ -871,7 +885,7 @@ pub struct EngineOptions {
     pub run_for_ms: Option<u64>,
 }
 
-fn binding(
+pub(crate) fn binding(
     config: &BridgeConfig,
     index: usize,
     mock: bool,
@@ -2166,5 +2180,58 @@ mod tests {
         assert_eq!(data.matches("\"checkpoint\":3600").count(), 2);
         assert!(data.contains("synthetic loss"));
         assert!(!p.snapshot.hardware_verified);
+    }
+    #[test]
+    fn heavy_input_preserves_both_streams_and_measures_queue_delay() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = Processor::new(
+            BridgeConfig::default(),
+            Box::new(RecordingSink::default()),
+            true,
+        )
+        .unwrap();
+        p.trial = Some(trial::Trial::new(dir.path(), &p.snapshot).unwrap());
+        for n in 0..=2000u64 {
+            let now = 1000000 + n * 5000;
+            for side in [Side::Left, Side::Right] {
+                let mut f = frame(side, now, n % 2 == 1);
+                f.bytes[0] = n as u8;
+                f.bytes[5] = if n % 2 == 1 { 128 } else { 0 };
+                p.trial
+                    .as_ref()
+                    .unwrap()
+                    .probe(&f.controller_id)
+                    .received
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                p.event(TransportEvent::Report(f), now + 750).unwrap();
+            }
+            p.trial
+                .as_mut()
+                .unwrap()
+                .tick(&mut p.snapshot, now + 750)
+                .unwrap();
+        }
+        let log = std::fs::read_to_string(
+            std::fs::read_dir(dir.path())
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path(),
+        )
+        .unwrap();
+        let rows: Vec<_> = log
+            .lines()
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+            .filter(|r| r.get("sec").is_some())
+            .collect();
+        assert_eq!(rows.len(), 20);
+        for row in rows {
+            assert_eq!(row["side_rx"], 200);
+            assert_eq!(row["max_queue_us"], 750);
+            assert_eq!(row["button_changes"], 200);
+            assert_eq!(row["stick_changes"], 200);
+            assert_eq!(row["hz"], 200.0);
+        }
     }
 }

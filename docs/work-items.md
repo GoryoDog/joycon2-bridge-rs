@@ -170,3 +170,10 @@ streaming, indicator behavior and recovery remain NOT_RUN for RC9.
 Integrator owns transport, output, GUI, runtime, AEL, tests and packaging for the
 [one-hour P0–P2 session](trial.md). MOCK_VERIFIED for the v26 wire layout and
 accelerated phase schedule. Physical dual-radio acceptance remains NOT_RUN.
+
+## RC13 · 2026-12-16
+
+Integrator owns targeted radio recovery, reviewed wake registration, paired HID
+publication, pressure diagnostics, AEL and release packaging. Mock checks cover
+identity, reply framing, review expiry, button bursts and the output path.
+Hardware checks remain NOT_RUN for RC13. Keep private trial data out of Git.

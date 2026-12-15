@@ -2,6 +2,11 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 #[derive(Debug, Default)]
 pub struct Probe {
+    pub received: AtomicU64,
+    pub rssi: std::sync::Mutex<Option<i8>>,
+    pub read_failure: std::sync::Mutex<Option<String>>,
+    pub rearm_attempts: AtomicU64,
+    pub rearm_errors: AtomicU64,
     pub keep: AtomicBool,
     pub fallback: AtomicBool,
     pub sent: AtomicU64,

@@ -272,6 +272,22 @@ where
     Ok("UB500 v26 RAM verified. Awaiting actual link interval.".into())
 }
 
+pub(crate) async fn public_address<T: Transport>(t: &T) -> Result<[u8; 6], TransportError>
+where
+    T::Error: std::fmt::Debug,
+{
+    let bytes = command(t, 0x1009, &[], Duration::from_secs(3)).await?;
+    let addr: [u8; 6] = bytes
+        .try_into()
+        .map_err(|_| TransportError::Hci("invalid Bluetooth address length".into()))?;
+    if addr == [0; 6] || addr == [255; 6] {
+        return Err(TransportError::Hci(
+            "UB500 has no usable public address".into(),
+        ));
+    }
+    Ok(addr)
+}
+
 pub(crate) async fn initialize_realtek<T: Transport>(
     transport: &T,
     options: &TransportOptions,
