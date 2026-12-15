@@ -1,6 +1,7 @@
 //! Native presentation client. The engine owns all input/output timing and keeps
 //! running when this window closes.
 
+mod adapters;
 mod jobs;
 mod motion;
 #[cfg(test)]
@@ -66,6 +67,9 @@ struct NativeApp {
     preferences: Preferences,
     system_preferences: SystemPreferences,
     adapters: Vec<AdapterInfo>,
+    review: Option<adapters::Change>,
+    restart_required: bool,
+    reveal_message: bool,
     peers: BTreeMap<ControllerId, Vec<DiscoveredPeer>>,
     scanning: BTreeSet<ControllerId>,
     page: Page,
@@ -91,8 +95,12 @@ pub fn launch(
     capture: Option<CaptureOptions>,
 ) -> Result<(), String> {
     if let Some(options) = &capture {
-        if !["setup", "connected", "mode", "pressed", "slider"].contains(&options.state.as_str()) {
-            return Err("preview state must be setup, connected, mode, pressed or slider".into());
+        if !["setup", "winusb", "connected", "mode", "pressed", "slider"]
+            .contains(&options.state.as_str())
+        {
+            return Err(
+                "preview state must be setup, winusb, connected, mode, pressed or slider".into(),
+            );
         }
         if !options.width.is_finite()
             || !options.height.is_finite()
@@ -169,6 +177,9 @@ impl NativeApp {
             preferences: Preferences::default(),
             system_preferences: SystemPreferences::default(),
             adapters: Vec::new(),
+            review: None,
+            restart_required: false,
+            reveal_message: false,
             peers: BTreeMap::new(),
             scanning: BTreeSet::new(),
             page: Page::Workspace,
@@ -225,11 +236,20 @@ impl NativeApp {
     }
 
     fn refresh_adapters(&mut self, context: &egui::Context) {
-        if self.preview() {
+        if self.preview() || self.adapters_pending {
             return;
         }
-        self.adapters_pending = true;
-        self.spawn(context, || Completion::Adapters(jobs::enumerate()));
+        self.review = None;
+        match self
+            .background
+            .spawn(context, || Completion::Adapters(jobs::enumerate()))
+        {
+            Ok(()) => self.adapters_pending = true,
+            Err(error) => {
+                self.adapters.clear();
+                self.message = Some((error, true));
+            }
+        }
     }
 
     fn reload_config(&mut self, context: &egui::Context) {
@@ -445,6 +465,7 @@ impl NativeApp {
                             self.setup_dirty = false;
                             self.mapping_dirty = false;
                             self.message = Some((notice, false));
+                            self.reveal_message = true;
                         }
                         Err(error) => self.message = Some((error, true)),
                     }
@@ -506,10 +527,11 @@ impl NativeApp {
                 }
                 Completion::Adapters(result) => {
                     self.adapters_pending = false;
-                    match result {
-                        Ok(adapters) => self.adapters = adapters,
-                        Err(error) => self.message = Some((error, true)),
-                    }
+                    self.accept_inventory(result);
+                }
+                Completion::UsbChanged(result) => {
+                    self.finish_change(result);
+                    self.refresh_adapters(context);
                 }
                 Completion::Scan { controller, result } => {
                     self.scanning.remove(&controller);
@@ -531,6 +553,9 @@ impl NativeApp {
                 Completion::PreferencesSaved(result) => self.accept_result(result, None),
                 Completion::SetupOpened(result) => {
                     self.action_pending = false;
+                    self.reveal_message = true;
+                    self.restart_required |=
+                        result.as_ref().is_ok_and(|report| report.restart_required);
                     match result {
                         Ok(report) => self.reload_config_with_notice(context, if report.restart_required {
                             "Output devices are set up. Restart Windows before starting the bridge.".into()
@@ -572,8 +597,9 @@ impl NativeApp {
         self.loaded = true;
         self.status_known = true;
         self.mock_mode = true;
-        self.setup_open = state == "setup";
-        if state == "setup" {
+        self.setup_open = matches!(state, "setup" | "winusb");
+        if self.setup_open {
+            self.prepare_adapter_preview(state == "winusb");
             return;
         }
         for (index, adapter) in self.config.adapters.iter_mut().enumerate() {

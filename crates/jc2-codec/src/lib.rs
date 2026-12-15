@@ -9,6 +9,7 @@ mod error;
 mod framing;
 mod model;
 mod motion;
+mod p0;
 
 pub use error::{ConfigError, DecodeError, MotionError};
 pub use framing::decode_controls;
@@ -17,6 +18,7 @@ pub use model::{
     MotionConfig, MotionFrame, MotionHeader, MotionSample,
 };
 pub use motion::parse_header;
+pub use p0::{P0Analysis, P0State};
 
 use jc2_core::{AdapterId, ControllerId, RawReport, Side};
 
@@ -28,6 +30,7 @@ pub struct Decoder {
     identity: Option<(AdapterId, ControllerId, Side)>,
     session_id: u64,
     sequence: u64,
+    analyze_p0: bool,
 }
 
 impl Decoder {
@@ -58,9 +61,24 @@ impl Decoder {
         Ok(())
     }
 
-    /// Start a new session on disconnect/reconnect, even for the same identity.
-    pub fn reset(&mut self) {
+    /// Enable the bounded Integrated 03 inverse check for offline analysis.
+    /// Ordinary live input never needs to run a search.
+    pub fn set_p0_analysis(&mut self, enabled: bool) {
+        self.analyze_p0 = enabled;
+    }
+
+    /// Invalidate stale motion while retaining this link's reported scales.
+    pub fn reset_motion_history(&mut self) {
         self.motion_state.reset();
+    }
+
+    /// Start a new session. A reported scale is valid only on the link that
+    /// supplied it. Keep explicit fallback assumptions and fixed calibration.
+    pub fn reset(&mut self) {
+        self.reset_motion_history();
+        if self.config.origin == ConfigurationOrigin::ControllerResponseV1 {
+            self.config = MotionConfig::default();
+        }
         self.identity = None;
         self.session_id = self.session_id.saturating_add(1);
         self.sequence = 0;
@@ -105,6 +123,7 @@ impl Decoder {
                     report.received_micros,
                     &self.config,
                     &self.bias,
+                    self.analyze_p0 && report.side == Side::Right,
                 ) {
                     Ok(frame) => motion = Some(frame),
                     Err(error) => motion_error = Some(error),

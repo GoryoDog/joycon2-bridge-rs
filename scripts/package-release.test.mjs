@@ -187,3 +187,15 @@ test('published tag receipt must resolve directly to the exact verified source c
     { ...receipt, object: null },
   ]) assert.throws(() => validateTagReceipt(changed, expected));
 });
+
+test('offline installer uses the same staged runtime without hardware commands', async () => {
+  const manifest = await readManifest();
+  const { sha256 } = await import('./package-release-lib.mjs');
+  assert.deepEqual(Object.keys(manifest.firmware.files).sort(), ['LICENCE.rtlwifi_firmware.txt', 'rtl8761bu_config.bin', 'rtl8761bu_fw.bin']);
+  for (const [name, hash] of Object.entries(manifest.firmware.files)) {
+    assert.equal(sha256(await readFile(path.join(repoRoot, 'release/firmware', name))), hash);
+  }
+  const installer = await readFile(path.join(repoRoot, 'release/bridge.iss'), 'utf8');
+  assert.match(installer, /postinstall nowait skipifsilent runasoriginaluser/);
+  assert.doesNotMatch(installer, /driver setup|winusb bind|pnputil|powershell|cmd\.exe|\[Registry\]/i);
+});

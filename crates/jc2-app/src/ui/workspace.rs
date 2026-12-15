@@ -34,7 +34,7 @@ impl NativeApp {
                         ui.set_width(ui.available_width());
                         if let Some((message, error)) = &self.message {
                             let abbreviated: String = message.chars().take(220).collect();
-                            Frame::new()
+                            let notice = Frame::new()
                                 .fill(if *error {
                                     Color32::from_rgb(255, 244, 241)
                                 } else {
@@ -56,6 +56,10 @@ impl NativeApp {
                                             });
                                     }
                                 });
+                            if self.reveal_message {
+                                self.reveal_message = false;
+                                notice.response.scroll_to_me(Some(Align::Min));
+                            }
                             ui.add_space(16.0);
                         }
                         match self.page {
@@ -65,6 +69,7 @@ impl NativeApp {
                     });
             });
         self.appearance(context);
+        self.review_adapter(context);
     }
 
     fn header(&mut self, ui: &mut Ui) {
@@ -108,7 +113,7 @@ impl NativeApp {
 
     fn toolbar(&mut self, ui: &mut Ui) {
         let running = self.running();
-        let complete = self.config.missing_setup().is_empty();
+        let complete = self.config.missing_setup().is_empty() && self.radios_ready();
         let effects = self.effects();
         let label = if self.action_pending {
             "Working…"
@@ -134,6 +139,8 @@ impl NativeApp {
                         ui,
                         if running {
                             "Bridge is running"
+                        } else if self.restart_required {
+                            "Restart Windows to finish setup"
                         } else if complete {
                             "Ready to connect"
                         } else {
@@ -144,6 +151,11 @@ impl NativeApp {
                         caption(ui, "Preview · simulated controllers · no device access");
                     } else if self.snapshot.as_ref().is_some_and(|snapshot| snapshot.mock) {
                         caption(ui, "Simulation is active. No desktop input is sent.");
+                    } else if self.restart_required && !running {
+                        caption(
+                            ui,
+                            "Reopen the bridge after restarting, then check both adapters.",
+                        );
                     } else if running {
                         caption(ui, "You can close this window. Your controls keep working.");
                     } else {
@@ -244,6 +256,32 @@ impl NativeApp {
                         .1
                         {
                             self.setup_open = !self.setup_open;
+                        }
+                        if self.setup_open
+                            && widgets::button(
+                                ui,
+                                "refresh-adapters",
+                                ButtonSpec::secondary(
+                                    if self.adapters_pending {
+                                        "Refreshing…"
+                                    } else {
+                                        "Refresh adapters"
+                                    },
+                                    160.0,
+                                )
+                                .compact()
+                                .quiet()
+                                .enabled(
+                                    !self.running()
+                                        && !self.action_pending
+                                        && self.scanning.is_empty()
+                                        && !self.adapters_pending,
+                                ),
+                                effects,
+                            )
+                            .1
+                        {
+                            self.refresh_adapters(ui.ctx());
                         }
                     });
                 });
@@ -353,47 +391,14 @@ impl NativeApp {
             ui.label(RichText::new("Adapter configuration is missing.").color(widgets::ERROR));
             return;
         };
-        let editable = self.loaded
+        let editable = !self.adapters_pending
+            && self.loaded
             && self.status_known
             && !self.running()
             && !self.action_pending
             && self.scanning.is_empty();
         ui.add_enabled_ui(editable, |ui| {
-            caption(ui, "USB adapter");
-            let mut selected = self.config.adapters[adapter_index].device_id.clone();
-            let selected_label = self
-                .adapters
-                .iter()
-                .find(|adapter| Some(&adapter.id.0) == selected.as_ref())
-                .map(adapter_label)
-                .unwrap_or_else(|| {
-                    if selected.is_some() {
-                        "Saved adapter".into()
-                    } else {
-                        "Select an adapter".into()
-                    }
-                });
-            let response = egui::ComboBox::from_id_salt("usb-adapter")
-                .width(ui.available_width())
-                .selected_text(selected_label)
-                .show_ui(ui, |ui| {
-                    for adapter in &self.adapters {
-                        ui.selectable_value(
-                            &mut selected,
-                            Some(adapter.id.0.clone()),
-                            adapter_label(adapter),
-                        )
-                        .on_hover_text(&adapter.id.0);
-                    }
-                    if self.adapters.is_empty() {
-                        ui.label("No UB500 adapters found.");
-                    }
-                });
-            self.layout.controls.push(response.response.rect);
-            if selected != self.config.adapters[adapter_index].device_id {
-                self.config.adapters[adapter_index].device_id = selected;
-                self.setup_dirty = true;
-            }
+            self.adapter_picker(ui, adapter_index);
             ui.add_space(8.0);
             caption(ui, "Bluetooth controller");
             let mut address = self.config.controllers[index]
@@ -403,6 +408,8 @@ impl NativeApp {
             let response = ui.add_sized(
                 [ui.available_width(), 40.0],
                 egui::TextEdit::singleline(&mut address)
+                    .vertical_align(Align::Center)
+                    .margin(Margin::symmetric(16, 8))
                     .hint_text("Select below, or enter an address"),
             );
             self.layout.controls.push(response.rect);
@@ -441,7 +448,7 @@ impl NativeApp {
         ui.add_space(8.0);
         let searching = self.scanning.contains(&controller.id);
         let device = self.config.adapters[adapter_index].device_id.clone();
-        let enabled = editable && device.is_some();
+        let enabled = editable && !self.mock_mode && self.radio_ready(adapter_index);
         if widgets::button(
             ui,
             ("scan", &controller.id.0),
@@ -479,7 +486,7 @@ impl NativeApp {
                     if response.changed() {
                         self.setup_dirty = true;
                     }
-                    caption(ui, "Vendor firmware folder");
+                    caption(ui, "Firmware folder");
                     let mut path = self.config.adapters[adapter_index]
                         .firmware_directory
                         .as_ref()
@@ -487,18 +494,14 @@ impl NativeApp {
                         .unwrap_or_default();
                     let response = ui.add_sized(
                         [ui.available_width(), 40.0],
-                        egui::TextEdit::singleline(&mut path)
-                            .hint_text("Folder containing rtl8761bu_fw.bin"),
+                        egui::TextEdit::singleline(&mut path).hint_text("Use bundled firmware"),
                     );
                     if response.changed() {
                         self.config.adapters[adapter_index].firmware_directory =
                             (!path.trim().is_empty()).then(|| PathBuf::from(path.trim()));
                         self.setup_dirty = true;
                     }
-                    caption(
-                        ui,
-                        "A cold adapter needs the unmodified vendor firmware files.",
-                    );
+                    caption(ui, "Leave blank to use the bundled Realtek firmware.");
                 });
                 if let Some(view) = &view
                     && let Some(error) = &view.last_error
@@ -510,7 +513,8 @@ impl NativeApp {
 
     fn output_setup(&mut self, ui: &mut Ui) {
         let effects = self.effects();
-        let idle = self.status_known
+        let idle = self.loaded
+            && self.status_known
             && !self.running()
             && !self.action_pending
             && self.scanning.is_empty();
@@ -522,7 +526,7 @@ impl NativeApp {
             if self.config.output.managed_controller_instance.is_some() {
                 "An owned virtual controller is recorded."
             } else {
-                "Set up the Windows output devices before your first connection."
+                "Set up the signed USB/IP drivers for VIIPER before your first connection."
             },
         );
         ui.add_space(8.0);
@@ -530,7 +534,8 @@ impl NativeApp {
             if widgets::button(
                 ui,
                 "driver-setup",
-                ButtonSpec::secondary("Set up output devices", 196.0).enabled(idle),
+                ButtonSpec::secondary("Set up output devices", 196.0)
+                    .enabled(idle && !self.mock_mode && !self.restart_required),
                 effects,
             )
             .1
@@ -549,24 +554,6 @@ impl NativeApp {
             }
             if widgets::button(
                 ui,
-                "refresh-adapters",
-                ButtonSpec::secondary(
-                    if self.adapters_pending {
-                        "Refreshing…"
-                    } else {
-                        "Refresh adapters"
-                    },
-                    160.0,
-                )
-                .enabled(idle && !self.adapters_pending),
-                effects,
-            )
-            .1
-            {
-                self.refresh_adapters(ui.ctx());
-            }
-            if widgets::button(
-                ui,
                 "save-setup",
                 ButtonSpec::secondary("Save setup", 128.0).enabled(idle && self.setup_dirty),
                 effects,
@@ -578,7 +565,11 @@ impl NativeApp {
         });
         caption(
             ui,
-            "Output setup opens a separate Windows administrator prompt.",
+            if self.mock_mode {
+                "Turn off simulated controllers in Setup options to set up hardware."
+            } else {
+                "Output setup uses a Windows administrator prompt and targets only the bridge’s virtual hub."
+            },
         );
         egui::CollapsingHeader::new("Setup options")
             .id_salt("output-options")
@@ -1097,21 +1088,6 @@ fn controller_icon(ui: &mut Ui, side: Side) {
         ui.painter()
             .circle_filled(cross + offset, 2.0, Color32::from_rgb(118, 124, 136));
     }
-}
-
-fn adapter_label(adapter: &jc2_transport::AdapterInfo) -> String {
-    let port = adapter
-        .location
-        .rsplit(':')
-        .next()
-        .unwrap_or(&adapter.location)
-        .trim_matches(['[', ']'])
-        .replace(", ", ".");
-    format!(
-        "{} · port {}",
-        adapter.product.as_deref().unwrap_or("UB500"),
-        port
-    )
 }
 
 fn side_picker(ui: &mut Ui, side: &mut Side) -> bool {

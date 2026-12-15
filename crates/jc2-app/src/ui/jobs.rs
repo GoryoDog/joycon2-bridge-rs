@@ -123,6 +123,7 @@ pub(super) enum Completion {
     Saved(Result<(), String>),
     Started(Result<(), String>),
     Adapters(Result<Vec<AdapterInfo>, String>),
+    UsbChanged(Result<(String, bool), String>),
     Scan {
         controller: ControllerId,
         result: Result<Vec<DiscoveredPeer>, String>,
@@ -206,7 +207,7 @@ pub(super) fn scan(
         let worker = jc2_transport::spawn_scan(
             jc2_core::AdapterId(device_id),
             TransportOptions {
-                firmware_directory,
+                firmware_directory: firmware_directory.or_else(storage::bundled_firmware_directory),
                 ..Default::default()
             },
             8_000,

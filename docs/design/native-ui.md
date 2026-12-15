@@ -58,9 +58,9 @@ Explicit focus strokes and keyboard activation are required for custom controls.
 
 The UI is a client of the engine. USB discovery, BLE scanning, IPC, process launch
 and file I/O run on background threads. GUI painting never clocks input or output.
-An explicit setup control is the sole UI entry point for elevated driver setup.
+Explicit setup controls are the only UI entry points for elevated driver changes.
 Selecting a mode, changing appearance or opening Diagnostics never installs drivers.
-The background setup job waits for the elevated helper to finish, reads its
+The background output setup job waits for the elevated helper to finish, reads its
 nonce-bound result, reloads the saved configuration on success, and reports any
 restart requirement. A helper error remains available in full under Details and
 Diagnostics. Merely opening the Windows consent dialog does not indicate success.
@@ -69,6 +69,33 @@ Device selection uses exact enumerated identities. Scanning requires an idle,
 selected adapter; discovered peers retain public/random address kind. Configuration
 changes are validated and saved explicitly. While running, mapping and mode changes
 use the authenticated local engine API. Errors remain readable inline.
+
+## Dedicated UB500 workflow
+
+Each side has its own 40 pt adapter picker. Its label includes USB port and driver
+service. The list exposes the full location and exact transport identity on hover
+and disables identities assigned elsewhere. Refresh is a 32 pt action in the group
+header. No adapter is assigned by enumeration order.
+
+A selected Windows Bluetooth service offers **Set up WinUSB**. A selected WinUSB
+service offers **Restore Bluetooth**. The 32 pt action opens a centered confirmation
+with 24 pt padding, a 20 pt radius, a maximum content width of 460 pt and a black
+backdrop at alpha 62/255. The dialog shows the side, location, full device ID and
+the consequence of switching drivers. Its single primary 48 pt button confirms
+the direction. Cancel, Escape or backdrop dismissal leaves the device untouched.
+
+The bridge saves the selected configuration before requesting a bind. The GUI
+invokes the same executable's elevated CLI on a background thread. The helper
+checks the exact USB instance and inbox driver package. An unknown or OEM driver
+is outside the installation contract. After completion, including failures, the
+UI discards cached inventory and scan results and requests fresh enumeration.
+A reported restart blocks physical setup, scanning and native start in that
+window. The reminder lasts only for the current GUI session.
+
+On Windows, **Find controller** becomes available for a uniquely selected
+WinUSB radio while the engine is idle. A blank firmware field uses the firmware
+shipped beside the executable. Virtual keyboard and mouse setup stays separate
+from radio selection. Simulation disables hardware setup actions.
 
 ## Verification contract
 

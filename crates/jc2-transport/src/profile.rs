@@ -196,14 +196,16 @@ impl ControllerCommand {
 }
 
 /// Both known response characteristics are accepted, but only for the serialized
-/// outstanding command. Subcommand correlation is not established by the source.
+/// outstanding command. Offset 3 echoes the subcommand in both observed 0x11
+/// responses (ndeadly/switch2_controller_research a3306b47, commands.md).
 pub(crate) fn response_payload(
     value: &[u8],
     prefix: usize,
     expected_command: u8,
+    expected_subcommand: u8,
 ) -> Option<Result<&[u8], TransportError>> {
     let body = value.get(prefix..)?;
-    if body.len() < 8 || body[0] != expected_command {
+    if body.len() < 8 || body[0] != expected_command || body[3] != expected_subcommand {
         return None;
     }
     if body[1] != 1 {
@@ -241,16 +243,31 @@ mod tests {
 
     #[test]
     fn acknowledgements_cannot_match_unrelated_or_truncated_reports() {
-        assert!(response_payload(&[0x11, 1, 0, 3, 0, 0, 0, 0], 0, 0x0c).is_none());
-        assert!(response_payload(&[0x0c, 1], 0, 0x0c).is_none());
+        assert!(response_payload(&[0x11, 1, 0, 3, 0, 0, 0, 0], 0, 0x0c, 4).is_none());
+        assert!(response_payload(&[0x0c, 1], 0, 0x0c, 4).is_none());
         let mut second = vec![0; 15];
         second.extend_from_slice(&[0x0c, 1, 0, 4, 0, 0, 0, 0, 0xaa]);
         assert_eq!(
-            response_payload(&second, 15, 0x0c).unwrap().unwrap(),
+            response_payload(&second, 15, 0x0c, 4).unwrap().unwrap(),
             [0xaa]
         );
         second[16] = 2;
-        assert!(response_payload(&second, 15, 0x0c).unwrap().is_err());
+        assert!(response_payload(&second, 15, 0x0c, 4).unwrap().is_err());
+    }
+
+    #[test]
+    fn delayed_startup_ack_cannot_replace_motion_configuration() {
+        for prefix in [0, 15] {
+            let mut delayed = vec![0; prefix];
+            delayed.extend_from_slice(&[0x11, 1, 1, 1, 0x10, 0x78, 0, 0, 1, 0, 0, 0]);
+            assert!(response_payload(&delayed, prefix, 0x11, 3).is_none());
+            let mut actual = vec![0; prefix];
+            actual.extend_from_slice(&[0x11, 1, 1, 3, 0x10, 0x78, 0, 0, 1, 0x20, 3]);
+            actual.resize(prefix + 37, 0);
+            let bytes = response_payload(&actual, prefix, 0x11, 3).unwrap().unwrap();
+            assert_eq!(bytes.len(), 29);
+            assert_eq!(&bytes[..3], &[1, 0x20, 3]);
+        }
     }
 
     #[test]

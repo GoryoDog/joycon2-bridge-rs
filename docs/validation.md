@@ -1,12 +1,17 @@
 # Validation record
 
-Date: 2026-12-15 JST. Current release candidate: `0.1.0-rc.2`.
+Date: 2026-12-15 JST. Candidate `0.1.0-rc.3` adds the model, versioned capture,
+explicit WinUSB provisioning and an offline installer. Local Linux tests
+passed (103 workspace Rust, 17 Node). See the matching Actions run for
+Windows installer checks. No physical hardware was accessed.
+
+## Historical RC2 evidence
 
 This record separates local execution, CI execution, and physical-device
 acceptance. The immutable release source revision and actual CI links are
 recorded below. An AEL verifier reference is not a test execution.
 
-## Current candidate and research boundary
+### RC2 research boundary
 
 The Phase3 review distinguishes an envelope whose declared motion length is zero
 from a four-byte motion header whose duration is zero. The former clears motion

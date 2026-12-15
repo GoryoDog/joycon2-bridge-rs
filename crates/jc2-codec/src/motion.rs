@@ -16,6 +16,7 @@ const ACCEL_BITS: [[u8; 3]; 4] = [[32, 0, 0], [22, 22, 0], [14, 13, 14], [14, 13
 #[derive(Clone, Debug)]
 pub(crate) struct History {
     orientation: [f64; 4],
+    p0_code: Option<[u32; 4]>,
     tick: u16,
     host_micros: u64,
     unwrapped_tick: u64,
@@ -42,10 +43,12 @@ impl MotionState {
         host_micros: u64,
         config: &MotionConfig,
         bias: &BiasCalibration,
+        analyze_p0: bool,
     ) -> Result<MotionFrame, MotionError> {
         let header = parse_header(payload)?;
         let mut frame = MotionFrame {
             header: header.clone(),
+            p0_analysis: None,
             density: None,
             samples: Vec::with_capacity(header.sample_count),
             raw_payload: payload.to_vec(),
@@ -171,6 +174,8 @@ impl MotionState {
                 recovered_gap,
                 interval_aliased_possible: rotation.is_some() && alias_range * seconds >= PI,
                 wire_orientation_wxyz: new_orientation,
+                accel_start_orientation_wxyz: (rotation.is_some() && !recovered_gap)
+                    .then_some(orientation),
                 rotation_delta_rad: rotation,
                 angular_velocity_rad_s: angular_velocity,
                 calibrated_angular_velocity_rad_s: calibrated,
@@ -202,8 +207,19 @@ impl MotionState {
             let time = end_time - f64::from(age) * 1_000_000.0 / config.codec_frequency_hz;
             sample.sample_time_host_micros = (time >= 0.0).then_some(time);
         }
+        let p0_code = (analyze_p0 && header.pattern == 0 && config.codec_frequency_hz == 800.0)
+            .then(|| crate::p0::wire_code(payload));
+        if header.duration_ticks == 1
+            && elapsed == Some(1)
+            && let Some(first) = previous.and_then(|h| h.p0_code)
+            && let Some(last) = p0_code
+            && let Some(delta) = frame.samples[0].rotation_delta_rad
+        {
+            frame.p0_analysis = crate::p0::analyze(first, last, delta, config.origin);
+        }
         self.history = Some(History {
             orientation,
+            p0_code,
             tick: header.end_tick,
             host_micros,
             unwrapped_tick: unwrapped_end,

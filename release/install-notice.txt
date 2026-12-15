@@ -1,0 +1,11 @@
+Stop the engine and close the bridge before installing an update.
+
+Setup includes VIIPER, signed USB/IP driver files and Realtek firmware.
+Device changes require separate confirmation in Connection setup.
+Switch only dedicated UB500 adapters. Windows Bluetooth devices using
+the selected adapter will disconnect. Keep another input device available.
+
+Before uninstalling, stop the engine, restore Bluetooth for each adapter
+and use "joycon2-bridge.exe driver remove" as administrator if you want
+to remove the managed virtual output. Uninstall keeps device settings
+and personal data. Hardware validation is pending.

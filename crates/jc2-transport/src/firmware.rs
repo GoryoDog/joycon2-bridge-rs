@@ -264,3 +264,14 @@ mod tests {
         assert!(validate_config(&[0x55, 0xab, 0x23, 0x87, 2, 0, 0x0c, 0]).is_err());
     }
 }
+
+#[test]
+fn distributed_firmware_supports_both_packaged_rom_variants() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release/firmware");
+    for rom in [0, 1] {
+        let image = load(&dir, rom).unwrap();
+        assert_eq!(image.version, 0xdfc6d922);
+        assert!(!image.payload.is_empty());
+    }
+    assert!(load(&dir, 2).is_err());
+}

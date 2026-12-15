@@ -555,3 +555,42 @@ impl.Bind(ref.component("transport")) {
         impl.symbol("rejects_malformed_firmware_before_any_download", "crates/jc2-transport/src/firmware.rs")
     ]
 }
+
+ael.Constraint("explicit_adapter_setup") {
+    title = "Explicit one-adapter setup"
+    statement = "Installing the application stages verified dependencies. Only a separate confirmed action may switch the selected UB500 instance between Windows inbox Bluetooth and WinUSB. Ambiguous or foreign bindings fail closed."
+    category = "security"
+    scope = [ref.component("app"), ref.component("release_tools")]
+}
+
+ael.Constraint("motion_provenance") {
+    title = "Preserve measured motion and session boundaries"
+    statement = "The Integrated 03 inverse model is an optional offline comparison for eligible right P0 observations. Its candidate counts never replace measured orientation or drive HID. Replay preserves configuration changes and distinguishes stale history from a new connection."
+    category = "policy"
+    scope = [ref.component("codec"), ref.component("app"), ref.component("transport")]
+}
+
+impl.Bind(ref.constraint("explicit_adapter_setup")) {
+    verified_by = [
+        impl.symbol("hardware_changes_require_an_idle_engine", "crates/jc2-app/src/storage.rs")
+        impl.symbol("winusb_review_tracks_exact_identity_and_never_elevates_a_preview", "crates/jc2-app/src/ui/tests.rs")
+        impl.symbol("adapter_review_expires_on_ambiguous_inventory_or_changed_service", "crates/jc2-app/src/ui/tests.rs")
+        impl.symbol("adapter_change_blocks_start_before_refresh_and_during_pending_restart", "crates/jc2-app/src/ui/tests.rs")
+        impl.symbol("only_the_selected_inbox_ub500_can_change_driver", "crates/jc2-app/src/winusb.rs")
+        impl.symbol("failed_or_pending_installs_never_claim_a_started_device", "crates/jc2-app/src/winusb.rs")
+        impl.symbol("distinct_dongles_are_never_substituted", "crates/jc2-app/src/winusb.rs")
+        impl.symbol("reads_inbox_driver_models_without_installing", "crates/jc2-app/src/winusb/windows.rs")
+    ]
+}
+
+impl.Bind(ref.constraint("motion_provenance")) {
+    verified_by = [
+        impl.symbol("versioned_capture_replays_config_stale_disconnect_and_legacy", "crates/jc2-app/src/runtime.rs")
+        impl.symbol("delayed_startup_ack_cannot_replace_motion_configuration", "crates/jc2-transport/src/profile.rs")
+        impl.symbol("p0_cyclic_matches_documented_code_without_overwriting_wire_motion", "crates/jc2-codec/tests/codec_contract.rs")
+        impl.symbol("p0_analysis_respects_history_and_configuration_boundaries", "crates/jc2-codec/tests/codec_contract.rs")
+        impl.symbol("acceleration_start_orientation_tracks_only_known_intervals", "crates/jc2-codec/tests/codec_contract.rs")
+        impl.symbol("p0_search_distinguishes_exhaustion_from_a_budget_limit", "crates/jc2-codec/tests/codec_contract.rs")
+        impl.symbol("p0_state_keeps_binary32_history_and_matches_selector_changes", "crates/jc2-codec/tests/codec_contract.rs")
+    ]
+}

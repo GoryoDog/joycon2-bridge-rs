@@ -15,7 +15,7 @@ dimensions, scale, renderer, capture path and absence of hardware access.
 
 | Capture | Logical viewport | Pixels | Scale | Reviewed interaction |
 | --- | --- | --- | --- | --- |
-| [Setup](screenshots/setup.png) | 1120 × 780 | 1120 × 780 | 100% | Empty adapter/controller selectors and setup disclosure |
+| [Setup](screenshots/setup.png) | 1120 × 780 | 1120 × 780 | 100% | Separate simulated BTHUSB and WinUSB services, bind and restore actions |
 | [Connected](screenshots/connected.png) | 1120 × 780 | 1120 × 780 | 100% | Explicit simulated connection and normal workspace |
 | [Mode](screenshots/mode.png) | 1120 × 780 | 1120 × 780 | 100% | Pointer click selects Left only and moves the segment lens |
 | [Pressed](screenshots/pressed.png) | 1120 × 780 | 1120 × 780 | 100% | Held pointer compresses the primary control |
@@ -34,12 +34,31 @@ click began. A regression reproduced it with an initial pointer at `(1280, 800)`
 The harness now filters unrelated pointer/key/wheel events and positions its
 pointer before pressing. Renderer screenshot events remain intact.
 
-## Automated checks
+## UB500 setup review for rc.3
 
-All 12 UI tests passed with:
+The setup capture uses synthetic adapters on ports 2 and 3 with no paired peers.
+The left side requires WinUSB and the right already reports that service. Both
+actions fit at 900 × 660. At 150% the 1120 × 780 logical viewport produces a
+1680 × 1170 image. The selected side, USB identity, warning about Bluetooth
+disconnection and confirmation controls were reviewed at all three sizes.
+The preview harness can reproduce the confirmation without administrator access.
 
 ```sh
-cargo test -p jc2-app ui:: --target-dir target/gui-worker
+joycon2-bridge preview --state winusb --output winusb-review.png
+joycon2-bridge preview --state setup --width 900 --height 660 --output compact-setup.png
+joycon2-bridge preview --state winusb --scale 1.5 --output scaled-review.png
+```
+
+No setup command runs during these previews. The hardware-free review cannot
+verify Windows device changes, the UAC prompt or the result of a driver restart.
+
+## Automated checks
+
+All 15 UI tests passed locally on Linux for the rc.3 changes with these checks.
+
+```sh
+cargo test --locked -p jc2-app ui::
+cargo clippy --locked -p jc2-app --all-targets --no-deps -- -D warnings
 ```
 
 The tests exercise analytical spring settling and reversal, frame partition
@@ -54,7 +73,13 @@ changing focus during the same frame cannot consume the key again in a later
 segment. The native-capture regression also requires the selected mode to remain
 visible after the click.
 
-Static validation passed with:
+The adapter tests reverse inventory order and press both the per-side operation
+and its confirmation. They verify the exact ID shown in the modal and that
+preview activation spawns no work. Additional cases cover a changed service,
+duplicate IDs, a failed refresh, canceled elevation, re-enumeration and a
+restart-required outcome.
+
+The earlier rc.2 static validation passed with the following commands.
 
 ```sh
 cargo clippy -p jc2-app --all-targets --no-deps --target-dir target/gui-worker -- -D warnings

@@ -1,13 +1,13 @@
 # Reviewed Joy-Con 2 codec contract
 
-See the [Japanese decoding guide and synthetic replay](joycon2-reports.md),
-[33 research findings and counterexamples](report-evidence.md), and
+See the [Japanese decoding guide and synthetic replay](https://github.com/GoryoDog/joycon2-bridge-rs/blob/e721c7ee18084ad689fe56a912c9eb8f41f220ec/docs/research/joycon2-reports.md),
+[33 research findings and counterexamples](https://github.com/GoryoDog/joycon2-bridge-rs/blob/e721c7ee18084ad689fe56a912c9eb8f41f220ec/docs/research/report-evidence.md), and
 [tracking issue #1](https://github.com/GoryoDog/joycon2-bridge-rs/issues/1).
-These research notes leave the runtime revision and hardware acceptance unchanged.
+Hardware acceptance remains separate from the numerical comparisons below.
 
 ## Revision and attribution
 
-The runtime implements revision `phase3-2026-12-15-zero-length-reset`.
+The runtime implements revision `unified03-2026-12-15-p0-cyclic-v1`.
 It retains the reviewed Phase2 numeric codec and density-selector correction,
 and adopts the zero-length motion boundary from the owner's Phase3 integrated
 analysis dated 2026-12-15, sections 3.2 and 9. The Phase3 research inspector is
@@ -97,12 +97,85 @@ temperature units or compensation. Pattern 3's remaining bit is also retained.
 No undocumented flags or currently unused bytes are silently promoted into
 magnetic observations.
 
+## Integrated 03 P0 reproduction
+
+The [owner's candidate update](https://github.com/GoryoDog/joycon2-bridge-rs/blob/e721c7ee18084ad689fe56a912c9eb8f41f220ec/docs/research/report-evidence.md#quaternion) from repository
+revision `e721c7e` describes an inverse problem. A matching state and integer
+input explain two received endpoints. Multiple inputs can yield the same
+endpoint, even with an identical starting state. A witness alone establishes
+neither true raw gyro values nor the firmware implementation.
+
+For an existing local capture, request the comparison explicitly.
+
+```powershell
+.\joycon2-bridge.exe replay --input .\capture.jsonl --analyze-p0 --json
+```
+
+Read `snapshot.p0_analysis` for comparisons, matches, budget-limited misses
+and the latest comparison per controller. A capture without eligible P0 pairs
+can legitimately yield zero comparisons. Legacy report-only captures lack
+configuration events and link boundaries. An assumed 800 Hz comparison on
+those captures is conditional on that assumption. Each comparison retains
+its own `configuration_origin` even after the connection has ended.
+
+For a two-frame synthetic example, run from the repository root.
+
+```powershell
+@'
+1 4000 ff1f000c0000008000000000010000800000000000000000000000000000
+2 5250 0010000c007cba800039a1ff001e34800000000000000000000000000000
+'@ | cargo run --quiet --locked -p jc2-codec --example decode_motion -- --sensor-hz 800 --analyze-p0
+```
+
+The first endpoint seeds history. The second wraps from tick 4095 to 0.
+Expect `matched=true`, `counts_candidate=[1370,-2541,487]` and a witness
+near `[0.8,-0.6,0,0]`. Its output code is
+`[0,539926272,1072188992,1075449600]`. Repeating without the flag leaves
+all samples identical and returns `p0_analysis=null`.
+
+### Eligibility and interpretation
+
+- `Decoder::set_p0_analysis(true)` enables comparisons on the right controller
+  for valid consecutive P0 endpoints in one motion epoch with 800 Hz scaling.
+  The ending frame must encode one tick and advance exactly one tick. An
+  out-of-range nearest count on any axis skips the comparison. A new link,
+  a configuration change, a motion reset or a non-P0 sample breaks the pair.
+  A valid empty four-byte header supplies no new endpoint.
+- `P0State::new` accepts an initial binary32 quaternion within 10⁻⁷ of unit
+  length. `step` applies the candidate integer gyro vector with gain bits
+  `0x3a8b7d79`, fixed cyclic fused multiply-add order, Y/X/Z/W squared norm
+  and first-order correction. To check a supplied sequence, call `step`
+  repeatedly without replacing the state by the decoded endpoint.
+  `code` uses direct division, the earliest largest absolute component,
+  and all 96 bits. An upper-bound overflow returns `None`.
+- The inverse check derives the nearest signed 16-bit counts from the
+  uncalibrated shortest rotation. It bounds the positive dominant component,
+  uses monotone binary searches for the remaining binary32 values and checks
+  the starting norm and both codes exactly. A coprime stride distributes the
+  search across axes. Up to 4,096 candidate tuples are inspected per pair,
+  including tuples later rejected by the norm check.
+- A match ends the search early and provides one `starting_state_wxyz`.
+  `search_complete` means the candidates were exhausted. A miss with that flag
+  false is inconclusive. An exhaustive miss tests only this model and its
+  nearest-count hypothesis. A long sequence cannot be inferred by joining
+  independently fitted starting states.
+- Live control decoding leaves this search disabled. The received quaternion,
+  angular velocity, explicit bias, magnetic policy and HID calculations keep
+  their independent paths. P3 retains the 19-tick partition threshold. The
+  research's future-sample acceleration correction and 1 kHz extrapolation
+  remain outside the live path.
+
 ## State, gaps, and clocks
 
 Each controller uses its own Decoder. Sharing one decoder across controller or
 adapter identities is rejected until reset. Create a new decoder for a different
 physical controller rather than reusing another device's captured configuration
-or calibration. Reset on every disconnect/reconnect.
+or calibration. On disconnect/reconnect, `Decoder::reset` discards the last
+controller-reported configuration and returns to the assumed defaults. A
+fixed bias and explicitly assumed scales survive a reset. Within the same
+link, `reset_motion_history` preserves the current configuration while
+invalidating stale timing and orientation. A configuration update starts
+a new motion epoch.
 
 A valid side-specific envelope declaring motion length zero resets only motion
 orientation, tick, and host-clock history, and advances the motion epoch. It
@@ -137,11 +210,12 @@ rotation aliasing; it is not evidence that aliasing occurred.
 
 The public model reviewed in Phase3 assigns average acceleration to the encoded
 interval's start frame, whereas the transmitted quaternion is its end state.
-Physical sensor acquisition phase remains unverified. This API retains the
-separate support intervals but does not yet expose a known start-reference
-orientation. Consumers must not unconditionally rotate acceleration with the
-same sample's end quaternion, especially after a gap. The current runtime does
-not perform that transform or acceleration-based orientation fusion.
+Physical sensor acquisition phase remains unverified. The optional
+`accel_start_orientation_wxyz` records the preceding endpoint when it
+coincides with the start of the encoded interval. A seed or recovered gap
+leaves it absent. Later directly encoded intervals in the same frame have
+a known start. The runtime keeps the received acceleration unchanged and
+applies no end-quaternion transform or acceleration-based orientation fusion.
 
 The host clock retains the pinned approach: a half-second minimum-arrival
 window with at most 2 percent slew per elapsed device interval. This port uses

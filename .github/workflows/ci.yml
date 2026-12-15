@@ -16,7 +16,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  RELEASE_TAG: v0.1.0-rc.2
+  RELEASE_TAG: v0.1.0-rc.3
 
 jobs:
   linux:
@@ -135,13 +135,17 @@ jobs:
           }
       - name: Package explicit runtime allowlist
         run: node scripts/package-release.mjs binary --app target/x86_64-pc-windows-msvc/release/joycon2-bridge.exe --drivers dist/driver-bundle --cache dist/cache --output dist/windows-release --commit ${{ github.sha }} --validation CI_VERIFIED
+      - name: Build installer and test silent install, installed mock and uninstall
+        shell: pwsh
+        run: ./scripts/build-installer.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-runtime
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/windows-release/joycon2-bridge-v0.1.0-rc.2-windows-x64.zip
+            dist/windows-release/joycon2-bridge-v0.1.0-rc.3-windows-x64.zip
+            dist/windows-release/joycon2-bridge-v0.1.0-rc.3-windows-x64-setup.exe
             dist/windows-release/SHA256SUMS
 
   sources:
@@ -171,7 +175,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/source-release/joycon2-bridge-v0.1.0-rc.2-corresponding-source.tar.gz
+            dist/source-release/joycon2-bridge-v0.1.0-rc.3-corresponding-source.tar.gz
             dist/source-release/SHA256SUMS
 
   release:
@@ -206,6 +210,7 @@ jobs:
           (cd dist/artifacts/corresponding-source && sha256sum --check SHA256SUMS)
           mkdir -p dist/publish
           cp "dist/artifacts/windows-runtime/joycon2-bridge-${RELEASE_TAG}-windows-x64.zip" dist/publish/
+          cp "dist/artifacts/windows-runtime/joycon2-bridge-${RELEASE_TAG}-windows-x64-setup.exe" dist/publish/
           cp "dist/artifacts/corresponding-source/joycon2-bridge-${RELEASE_TAG}-corresponding-source.tar.gz" dist/publish/
           node scripts/package-release.mjs checksums --output dist/publish
       - name: Create a new prerelease without replacing existing tags or assets
@@ -219,6 +224,7 @@ jobs:
             --title "Joy-Con 2 Bridge $RELEASE_TAG — hardware NOT_RUN" \
             --notes-file "release/notes-${RELEASE_TAG}.md" \
             "dist/publish/joycon2-bridge-${RELEASE_TAG}-windows-x64.zip" \
+            "dist/publish/joycon2-bridge-${RELEASE_TAG}-windows-x64-setup.exe" \
             "dist/publish/joycon2-bridge-${RELEASE_TAG}-corresponding-source.tar.gz" \
             dist/publish/SHA256SUMS
       - name: Select the unique draft by immutable release ID

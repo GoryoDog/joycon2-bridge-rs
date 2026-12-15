@@ -5,7 +5,19 @@ the required evidence; a source implementation or test name is not an execution
 result. Automated software results do not establish driver loading, physical input
 delivery, or device coexistence.
 
-## Current prerelease: v0.1.0-rc.2
+## RC3 additions
+
+Motion provenance requires endpoint comparison, unchanged HID events,
+rejection of late 0x11/01 replies for 0x11/03, and replay of configuration
+and session boundaries. Explicit adapter setup requires a single verified
+inbox target, no changes during preview or concurrent engine operation,
+and a result tied to the chosen adapter. CI must install the actual runtime,
+compare payload hashes, run the installed mock and uninstall without
+driver changes. HW09 remains NOT_RUN for the actual Bluetooth to WinUSB
+transition, ordinary-user scan, restoration, and checking the untouched
+second adapter and G600 at each step.
+
+## Historical prerelease v0.1.0-rc.2
 
 [v0.1.0-rc.2][release] is a published prerelease. Its fresh Linux/Windows software
 gates, uploaded-asset receipts, and exact published tag are **`CI_VERIFIED`** at

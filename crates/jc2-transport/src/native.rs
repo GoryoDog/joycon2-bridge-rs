@@ -90,7 +90,7 @@ async fn open_adapter(device_id: &str) -> Result<bt_hci_usb::Transport, Transpor
         .driver()
         .is_some_and(|driver| driver.eq_ignore_ascii_case("winusb"))
     {
-        return Err(TransportError::Configuration("this dedicated UB500 must already be bound to WinUSB; the application does not change USB driver bindings automatically".into()));
+        return Err(TransportError::Configuration("Select this dedicated UB500 under Connection setup and use Set up WinUSB before scanning.".into()));
     }
     let device = info
         .open()
@@ -425,7 +425,8 @@ async fn transact<const MTU: usize>(
             if let Some((_, prefix)) = responses
                 .iter()
                 .find(|(handle, _)| *handle == notification.handle())
-                && let Some(response) = response_payload(notification.as_ref(), *prefix, command.id)
+                && let Some(response) =
+                    response_payload(notification.as_ref(), *prefix, command.id, command.bytes[3])
             {
                 return response.map(<[u8]>::to_vec);
             }
@@ -483,9 +484,38 @@ async fn initialize_and_stream(
         .await?;
     }
     if profile.request_motion_configuration {
-        match transact(client, &mut listener, &command, &responses, profile, &ControllerCommand::new(0x11, 0x03, &[]), options.command_timeout_ms).await {
-            Ok(bytes) => emit(events, TransportEvent::MotionConfiguration { adapter_id: binding.adapter_id.clone(), controller_id: binding.controller_id.clone(), bytes }).await?,
-            Err(error) => emit(events, TransportEvent::Diagnostic { adapter_id: binding.adapter_id.clone(), message: format!("motion configuration unavailable; controls may continue with undecoded motion: {error}") }).await?,
+        match transact(
+            client,
+            &mut listener,
+            &command,
+            &responses,
+            profile,
+            &ControllerCommand::new(0x11, 0x03, &[]),
+            options.command_timeout_ms,
+        )
+        .await
+        {
+            Ok(bytes) => {
+                emit(
+                    events,
+                    TransportEvent::MotionConfiguration {
+                        adapter_id: binding.adapter_id.clone(),
+                        controller_id: binding.controller_id.clone(),
+                        bytes,
+                    },
+                )
+                .await?
+            }
+            Err(error) => emit(
+                events,
+                TransportEvent::Diagnostic {
+                    adapter_id: binding.adapter_id.clone(),
+                    message: format!(
+                        "motion configuration unavailable; using assumed motion settings: {error}"
+                    ),
+                },
+            )
+            .await?,
         }
     }
     let rate: Descriptor<[u8]> = client

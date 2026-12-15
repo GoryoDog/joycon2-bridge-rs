@@ -2,7 +2,6 @@ use crate::{
     ipc::{self, EngineCommand, Message, Reply},
     storage,
 };
-use fs2::FileExt;
 use jc2_codec::{BiasCalibration, BiasOrigin, DECODER_REVISION, Decoder, MotionConfig};
 use jc2_core::{
     BridgeConfig, Button, ControllerId, MappingEngine, OperatingMode, OutputEvent, RawReport,
@@ -65,6 +64,14 @@ impl ControllerView {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct P0Summary {
+    pub comparisons: u64,
+    pub matches: u64,
+    pub incomplete_searches: u64,
+    pub last: BTreeMap<ControllerId, (u64, jc2_codec::P0Analysis)>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EngineSnapshot {
     pub version: String,
     pub running: bool,
@@ -75,6 +82,8 @@ pub struct EngineSnapshot {
     pub output_events: u64,
     pub held_keys: usize,
     pub decoder_revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p0_analysis: Option<P0Summary>,
     pub recording: bool,
     pub neutralized: bool,
     pub hardware_verified: bool,
@@ -93,6 +102,7 @@ impl EngineSnapshot {
             output_events: 0,
             held_keys: 0,
             decoder_revision: DECODER_REVISION.into(),
+            p0_analysis: None,
             recording: false,
             neutralized: false,
             hardware_verified: false,
@@ -105,6 +115,34 @@ impl EngineSnapshot {
             self.messages.remove(0);
         }
     }
+}
+
+/// This stream records decoder inputs in application order. It intentionally
+/// omits peers, setup paths, IPC tokens and the rest of the user's settings.
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case", deny_unknown_fields)]
+enum CaptureEvent {
+    Start {
+        version: u32,
+        decoder: String,
+    },
+    Configuration {
+        id: ControllerId,
+        bytes: Vec<u8>,
+    },
+    Report {
+        report: RawReport,
+    },
+    Boundary {
+        id: ControllerId,
+        disconnected: bool,
+        micros: u64,
+    },
+}
+
+fn write_event(writer: &mut impl Write, event: &CaptureEvent) -> Result<(), String> {
+    serde_json::to_writer(&mut *writer, event).map_err(|e| e.to_string())?;
+    writer.write_all(b"\n").map_err(|e| e.to_string())
 }
 
 struct CalibrationJob {
@@ -207,8 +245,12 @@ impl Processor {
         self.report_watermarks
             .insert(report.controller_id.clone(), report.received_micros);
         if let Some(writer) = &mut self.recording {
-            serde_json::to_writer(&mut *writer, &report).map_err(|e| e.to_string())?;
-            writer.write_all(b"\n").map_err(|e| e.to_string())?;
+            write_event(
+                writer,
+                &CaptureEvent::Report {
+                    report: report.clone(),
+                },
+            )?;
         }
         let id = report.controller_id.clone();
         let decoded = match self.decoders.entry(id.clone()).or_default().decode(&report) {
@@ -235,6 +277,17 @@ impl Processor {
         let events = self.mapping.apply(decoded.controls);
         self.output(events)?;
         if let Some(motion) = decoded.motion {
+            if let (Some(summary), Some(observation)) =
+                (&mut self.snapshot.p0_analysis, motion.p0_analysis)
+            {
+                summary.comparisons += 1;
+                summary.matches += u64::from(observation.matched);
+                summary.incomplete_searches +=
+                    u64::from(!observation.matched && !observation.search_complete);
+                summary
+                    .last
+                    .insert(id.clone(), (report.received_micros, observation));
+            }
             let view = self
                 .snapshot
                 .controllers
@@ -318,20 +371,7 @@ impl Processor {
                         | AdapterState::Failed
                         | AdapterState::Reconnecting
                 ) {
-                    self.report_watermarks
-                        .entry(id.clone())
-                        .and_modify(|time| *time = (*time).max(now))
-                        .or_insert(now);
-                    let events = self.mapping.release_controller(&id);
-                    self.output(events)?;
-                    if let Some(decoder) = self.decoders.get_mut(&id) {
-                        decoder.reset();
-                    }
-                    self.calibration.remove(&id);
-                    if let Some(view) = self.snapshot.controllers.get_mut(&id) {
-                        view.buttons.clear();
-                        view.gyro_rad_s = None;
-                    }
+                    self.boundary(&id, now, true)?;
                 }
             }
             TransportEvent::LinkParameters {
@@ -346,24 +386,20 @@ impl Processor {
                 }
             }
             TransportEvent::MotionConfiguration {
+                adapter_id,
                 controller_id,
                 bytes,
-                ..
             } => {
-                match MotionConfig::parse_response(&bytes)
-                    .map_err(|e| e.to_string())
-                    .and_then(|config| {
-                        self.decoders
-                            .get_mut(&controller_id)
-                            .ok_or_else(|| "unknown controller".to_owned())?
-                            .set_config(config)
-                            .map_err(|e| e.to_string())
-                    }) {
-                    Ok(()) => {
-                        if let Some(view) = self.snapshot.controllers.get_mut(&controller_id) {
-                            view.config_origin = "ControllerResponseV1".into();
-                        }
-                    }
+                if !self
+                    .config
+                    .controllers
+                    .iter()
+                    .any(|c| c.id == controller_id && c.adapter_id == adapter_id)
+                {
+                    return Err("Motion configuration from an unexpected adapter".into());
+                }
+                match MotionConfig::parse_response(&bytes) {
+                    Ok(config) => self.configure(&controller_id, config)?,
                     Err(error) => self.snapshot.note(format!(
                         "{controller_id}: motion configuration rejected: {error}"
                     )),
@@ -379,25 +415,81 @@ impl Processor {
         Ok(())
     }
 
+    fn configure(&mut self, id: &ControllerId, config: MotionConfig) -> Result<(), String> {
+        let decoder = self
+            .decoders
+            .get_mut(id)
+            .ok_or("Unknown configuration target")?;
+        decoder.set_config(config).map_err(|e| e.to_string())?;
+        if let Some(writer) = &mut self.recording
+            && let Some(bytes) = decoder.config().raw_response.clone()
+        {
+            write_event(
+                writer,
+                &CaptureEvent::Configuration {
+                    id: id.clone(),
+                    bytes,
+                },
+            )?;
+        }
+        self.snapshot.controllers.get_mut(id).unwrap().config_origin =
+            format!("{:?}", decoder.config().origin);
+        Ok(())
+    }
+
+    fn boundary(&mut self, id: &ControllerId, now: u64, disconnected: bool) -> Result<(), String> {
+        let decoder = self.decoders.get_mut(id).ok_or("Unknown boundary target")?;
+        if disconnected {
+            decoder.reset();
+        } else {
+            decoder.reset_motion_history();
+        }
+        self.report_watermarks
+            .entry(id.clone())
+            .and_modify(|t| *t = (*t).max(now))
+            .or_insert(now);
+        self.calibration.remove(id);
+        let view = self.snapshot.controllers.get_mut(id).unwrap();
+        view.buttons.clear();
+        view.gyro_rad_s = None;
+        view.accel_m_s2 = None;
+        view.config_origin = format!("{:?}", decoder.config().origin);
+        if !disconnected {
+            view.state = "stale".into();
+        }
+        let events = self.mapping.release_controller(id);
+        self.output(events)?;
+        if let Some(writer) = &mut self.recording {
+            write_event(
+                writer,
+                &CaptureEvent::Boundary {
+                    id: id.clone(),
+                    disconnected,
+                    micros: now,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn tick(&mut self, now: u64) -> Result<(), String> {
         let events = self
             .mapping
             .expire(now, self.config.input_timeout_ms * 1000);
         self.output(events)?;
-        for (id, view) in &mut self.snapshot.controllers {
-            if view.state == "streaming"
-                && now.saturating_sub(view.last_received_micros)
-                    > self.config.input_timeout_ms * 1000
-            {
-                view.state = "stale".into();
-                view.buttons.clear();
-                view.gyro_rad_s = None;
-                self.report_watermarks.insert(id.clone(), now);
-                if let Some(decoder) = self.decoders.get_mut(id) {
-                    decoder.reset();
-                }
-                self.calibration.remove(id);
-            }
+        let stale: Vec<_> = self
+            .snapshot
+            .controllers
+            .iter()
+            .filter(|(_, view)| {
+                view.state == "streaming"
+                    && now.saturating_sub(view.last_received_micros)
+                        > self.config.input_timeout_ms * 1000
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in stale {
+            self.boundary(&id, now, false)?;
         }
         let ready: Vec<_> = self
             .calibration
@@ -500,9 +592,27 @@ impl Processor {
                         use std::os::unix::fs::OpenOptionsExt;
                         options.mode(0o600);
                     }
-                    self.recording = Some(BufWriter::new(Box::new(
-                        options.open(&path).map_err(|e| e.to_string())?,
-                    )));
+                    let mut writer: BufWriter<Box<dyn Write + Send>> =
+                        BufWriter::new(Box::new(options.open(&path).map_err(|e| e.to_string())?));
+                    write_event(
+                        &mut writer,
+                        &CaptureEvent::Start {
+                            version: 1,
+                            decoder: DECODER_REVISION.into(),
+                        },
+                    )?;
+                    for (id, decoder) in &self.decoders {
+                        if let Some(bytes) = decoder.config().raw_response.clone() {
+                            write_event(
+                                &mut writer,
+                                &CaptureEvent::Configuration {
+                                    id: id.clone(),
+                                    bytes,
+                                },
+                            )?;
+                        }
+                    }
+                    self.recording = Some(writer);
                     self.snapshot
                         .note(format!("Recording to {}", path.display()));
                 } else if !enabled {
@@ -602,7 +712,10 @@ fn binding(
             .into(),
         },
         TransportOptions {
-            firmware_directory: a.firmware_directory.clone(),
+            firmware_directory: a
+                .firmware_directory
+                .clone()
+                .or_else(storage::bundled_firmware_directory),
             ..Default::default()
         },
     ))
@@ -650,16 +763,7 @@ fn mock_scenario(side: Side, duration_ms: u64) -> jc2_transport::mock::MockScena
 }
 
 pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
-    storage::ensure_private_directory(&options.state_dir).map_err(|e| e.to_string())?;
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(options.state_dir.join("engine.lock"))
-        .map_err(|e| e.to_string())?;
-    lock.try_lock_exclusive()
-        .map_err(|_| "An engine is already running for this user state directory".to_owned())?;
+    let _lock = storage::lock_idle_engine(&options.state_dir)?;
     let config = storage::load_config(&options.config_path)?;
     let sink: Box<dyn Sink> = if options.mock {
         Box::new(RecordingSink::default())
@@ -835,10 +939,23 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
 pub fn replay(
     path: &Path,
     config: BridgeConfig,
+    analyze_p0: bool,
 ) -> Result<(EngineSnapshot, Vec<OutputEvent>), String> {
     let sink = RecordingSink::default();
     let recording = sink.clone();
     let mut processor = Processor::new(config, Box::new(sink), true)?;
+    if analyze_p0 {
+        for decoder in processor.decoders.values_mut() {
+            decoder.set_p0_analysis(true);
+        }
+        processor.snapshot.p0_analysis = Some(P0Summary {
+            comparisons: 0,
+            matches: 0,
+            incomplete_searches: 0,
+            last: BTreeMap::new(),
+        });
+    }
+    let mut versioned = None;
     for (index, line) in BufReader::new(File::open(path).map_err(|e| e.to_string())?)
         .lines()
         .enumerate()
@@ -847,9 +964,55 @@ pub fn replay(
         if line.trim().is_empty() {
             continue;
         }
-        let frame: RawReport =
+        let value: serde_json::Value =
             serde_json::from_str(&line).map_err(|e| format!("line {}: {e}", index + 1))?;
-        processor.report(frame)?;
+        let has_tag = value.get("event").is_some();
+        if versioned.is_some_and(|expected| expected != has_tag) {
+            return Err(format!("line {}: mixed capture formats", index + 1));
+        }
+        let first = versioned.is_none();
+        versioned = Some(has_tag);
+        if !has_tag {
+            if first {
+                processor
+                    .snapshot
+                    .note("Legacy capture: session and configuration history unavailable");
+            }
+            processor.report(
+                serde_json::from_value(value).map_err(|e| format!("line {}: {e}", index + 1))?,
+            )?;
+            continue;
+        }
+        let event: CaptureEvent =
+            serde_json::from_value(value).map_err(|e| format!("line {}: {e}", index + 1))?;
+        match event {
+            CaptureEvent::Start {
+                version: 1,
+                decoder,
+            } if first => {
+                processor.snapshot.note(format!("Captured with {decoder}"));
+            }
+            CaptureEvent::Start { .. } => {
+                return Err("Unsupported or repeated capture header".into());
+            }
+            _ if first => return Err("Missing capture header".into()),
+            CaptureEvent::Configuration { id, bytes } => processor.configure(
+                &id,
+                MotionConfig::parse_response(&bytes).map_err(|e| e.to_string())?,
+            )?,
+            CaptureEvent::Report { report } => processor.report(report)?,
+            CaptureEvent::Boundary {
+                id,
+                disconnected,
+                micros,
+            } => {
+                processor.boundary(&id, micros, disconnected)?;
+                if disconnected {
+                    processor.snapshot.controllers.get_mut(&id).unwrap().state =
+                        "disconnected".into();
+                }
+            }
+        }
     }
     processor.finish()?;
     Ok((processor.snapshot, recording.events()))
@@ -954,6 +1117,91 @@ mod tests {
             received_micros: time,
             bytes,
         }
+    }
+    #[test]
+    fn versioned_capture_replays_config_stale_disconnect_and_legacy() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = Processor::new(
+            BridgeConfig::default(),
+            Box::new(RecordingSink::default()),
+            true,
+        )
+        .unwrap();
+        let mut bytes = vec![0u8; 29];
+        bytes[0] = 1;
+        bytes[1..5].copy_from_slice(&960u32.to_le_bytes());
+        for i in [13, 17, 21, 25] {
+            bytes[i..i + 4].copy_from_slice(&20f32.to_le_bytes());
+        }
+        let id = ControllerId::from("joycon-right");
+        p.event(
+            TransportEvent::MotionConfiguration {
+                controller_id: id.clone(),
+                adapter_id: "adapter-right".into(),
+                bytes,
+            },
+            1,
+        )
+        .unwrap();
+        p.command(EngineCommand::SetRecording { enabled: true }, 2, dir.path())
+            .unwrap();
+        let sample = |time: u64, tick: u8| {
+            let mut f = frame(Side::Right, time, true);
+            f.bytes[15] = 30;
+            f.bytes[16..20].copy_from_slice(&[tick, 16, 0, 12]);
+            f.bytes[20..32].copy_from_slice(
+                &((1u128 << 33) | (1u128 << 64) | (1u128 << 95)).to_le_bytes()[..12],
+            );
+            f
+        };
+        p.report(sample(100, 1)).unwrap();
+        p.tick(600_000).unwrap();
+        assert_eq!(p.decoders[&id].config().codec_frequency_hz, 960.);
+        p.report(sample(600_010, 2)).unwrap();
+        p.report(sample(601_260, 3)).unwrap();
+        p.event(
+            TransportEvent::State {
+                controller_id: Some(id.clone()),
+                adapter_id: "adapter-right".into(),
+                state: AdapterState::Disconnected,
+                detail: None,
+                mock: true,
+            },
+            602_000,
+        )
+        .unwrap();
+        assert_eq!(p.decoders[&id].config(), &MotionConfig::default());
+        p.report(sample(603_000, 4)).unwrap();
+        p.report(sample(604_250, 5)).unwrap();
+        p.command(
+            EngineCommand::SetRecording { enabled: false },
+            605_000,
+            dir.path(),
+        )
+        .unwrap();
+        let path = dir
+            .path()
+            .join("captures")
+            .read_dir()
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let (snapshot, events) = replay(&path, BridgeConfig::default(), true).unwrap();
+        let summary = snapshot.p0_analysis.unwrap();
+        assert_eq!((summary.comparisons, summary.matches), (1, 1));
+        assert_eq!(summary.last[&id].0, 604_250);
+        assert_eq!(snapshot.controllers[&id].reports, 5);
+        let (plain, plain_events) = replay(&path, BridgeConfig::default(), false).unwrap();
+        assert_eq!(plain_events, events);
+        assert!(plain.p0_analysis.is_none());
+        std::fs::write(&path, serde_json::to_vec(&sample(42, 6)).unwrap()).unwrap();
+        let (legacy, _) = replay(&path, BridgeConfig::default(), true).unwrap();
+        assert_eq!(legacy.controllers[&id].reports, 1);
+        assert_eq!(legacy.p0_analysis.unwrap().comparisons, 0);
+        std::fs::write(&path, r#"{"event":"start","version":2,"decoder":"future"}"#).unwrap();
+        assert!(replay(&path, BridgeConfig::default(), true).is_err());
     }
     #[test]
     fn delayed_queue_cannot_replay_old_presses_or_relative_motion() {

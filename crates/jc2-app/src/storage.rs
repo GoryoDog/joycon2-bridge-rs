@@ -82,6 +82,26 @@ pub fn save_config(path: &Path, config: &BridgeConfig) -> Result<(), String> {
     write_json(path, config)
 }
 
+pub fn bundled_firmware_directory() -> Option<PathBuf> {
+    let path = std::env::current_exe().ok()?.parent()?.join("firmware");
+    path.join("rtl8761bu_fw.bin").is_file().then_some(path)
+}
+
+pub fn lock_idle_engine(state_dir: &Path) -> Result<fs::File, String> {
+    use fs2::FileExt;
+    ensure_private_directory(state_dir).map_err(|e| e.to_string())?;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(state_dir.join("engine.lock"))
+        .map_err(|e| e.to_string())?;
+    file.try_lock_exclusive()
+        .map_err(|_| "Stop the engine and wait for any setup to finish".to_owned())?;
+    Ok(file)
+}
+
 pub fn bundled_driver_directory() -> Result<PathBuf, String> {
     Ok(std::env::current_exe()
         .map_err(|e| e.to_string())?
@@ -147,9 +167,38 @@ fn quoted_windows_argument(value: &str) -> String {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct SetupReceipt {
-    pub report: Option<jc2_output::installer::ApplyReport>,
-    pub error: Option<String>,
+pub enum SetupReceipt {
+    Driver(jc2_output::installer::ApplyReport),
+    Adapter {
+        adapter_id: String,
+        restore: bool,
+        notice: String,
+        restart_required: bool,
+    },
+    Error(String),
+}
+
+#[cfg(feature = "gui")]
+pub fn launch_winusb_setup(
+    state_dir: &Path,
+    adapter_id: &str,
+    restore: bool,
+) -> Result<(String, bool), String> {
+    let args = vec![
+        "winusb".into(),
+        if restore { "restore" } else { "bind" }.into(),
+        "--adapter".into(),
+        adapter_id.into(),
+    ];
+    match elevated(state_dir, args)? {
+        SetupReceipt::Adapter {
+            adapter_id: id,
+            restore: direction,
+            notice,
+            restart_required,
+        } if id == adapter_id && direction == restore => Ok((notice, restart_required)),
+        _ => Err("Unexpected adapter setup receipt".into()),
+    }
 }
 
 #[cfg(feature = "gui")]
@@ -158,6 +207,22 @@ pub fn launch_driver_setup(
     state_dir: &Path,
     bundle: &Path,
 ) -> Result<jc2_output::installer::ApplyReport, String> {
+    let args = vec![
+        "--config".into(),
+        config.to_string_lossy().into_owned(),
+        "driver".into(),
+        "setup".into(),
+        "--bundle".into(),
+        bundle.to_string_lossy().into_owned(),
+    ];
+    match elevated(state_dir, args)? {
+        SetupReceipt::Driver(report) => Ok(report),
+        _ => Err("Unexpected driver setup receipt".into()),
+    }
+}
+
+#[cfg(feature = "gui")]
+fn elevated(state_dir: &Path, command: Vec<String>) -> Result<SetupReceipt, String> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -175,18 +240,13 @@ pub fn launch_driver_setup(
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let exe: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
         let args = [
-            "--config".to_owned(),
-            config.to_string_lossy().into_owned(),
             "--state-dir".to_owned(),
             state_dir.to_string_lossy().into_owned(),
-            "driver".into(),
-            "setup".into(),
-            "--bundle".into(),
-            bundle.to_string_lossy().into_owned(),
             "--setup-request".into(),
             request,
         ]
         .iter()
+        .chain(command.iter())
         .map(|s| quoted_windows_argument(s))
         .collect::<Vec<_>>()
         .join(" ");
@@ -225,26 +285,34 @@ pub fn launch_driver_setup(
         let _ = fs::remove_file(&receipt_path);
         let receipt = receipt
             .map_err(|_| format!("Setup exited with code {code} without a completion receipt"))?;
-        if let Some(error) = receipt.error {
+        if let SetupReceipt::Error(error) = receipt {
             return Err(error);
         }
         if code != 0 {
             return Err(format!("Setup exited with code {code}"));
         }
-        receipt
-            .report
-            .ok_or_else(|| "Setup did not return its final driver state".into())
+        Ok(receipt)
     }
     #[cfg(not(windows))]
     {
-        let _ = (config, state_dir, bundle);
-        Err("Virtual HID setup requires Windows".into())
+        let _ = (state_dir, command);
+        Err("Device setup requires Windows".into())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hardware_changes_require_an_idle_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let held = lock_idle_engine(&state).unwrap();
+        assert!(lock_idle_engine(&state).is_err());
+        drop(held);
+        assert!(lock_idle_engine(&state).is_ok());
+    }
+
     #[test]
     fn config_replacement_is_complete_and_rejects_unknown_schema() {
         let dir = tempfile::tempdir().unwrap();

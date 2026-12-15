@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ConfigError, MotionError};
 
-/// The reviewed ratio/density codec with the Phase3 zero-length reset boundary.
-pub const DECODER_REVISION: &str = "phase3-2026-12-15-zero-length-reset";
+/// Phase3 wire decoder with Integrated 03 provenance and optional P0 analysis.
+pub const DECODER_REVISION: &str = "unified03-2026-12-15-p0-cyclic-v1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -176,6 +176,10 @@ pub struct MotionSample {
     pub interval_aliased_possible: bool,
     /// Internal accumulated state in w/x/y/z order, not absolute magnetic heading.
     pub wire_orientation_wxyz: [f64; 4],
+    /// Candidate acceleration reference at the start of its encoded interval.
+    /// Absent on a seed or gap. No sensor fusion or rotation is applied.
+    #[serde(default)]
+    pub accel_start_orientation_wxyz: Option<[f64; 4]>,
     pub rotation_delta_rad: Option<[f64; 3]>,
     /// A decoded interval average before host bias correction.
     pub angular_velocity_rad_s: Option<[f64; 3]>,
@@ -187,6 +191,9 @@ pub struct MotionSample {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MotionFrame {
     pub header: MotionHeader,
+    /// Offline model evidence only, never substituted for decoded samples.
+    #[serde(default)]
+    pub p0_analysis: Option<crate::P0Analysis>,
     /// No selector is encoded for pattern 0 or a no-new-samples frame.
     pub density: Option<u8>,
     pub samples: Vec<MotionSample>,

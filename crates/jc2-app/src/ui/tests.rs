@@ -164,3 +164,106 @@ fn opening_native_gui_does_not_claim_connected_hardware() {
     assert!(!app.config.missing_setup().is_empty());
     assert!(app.adapters.is_empty() && app.peers.is_empty());
 }
+
+#[test]
+fn winusb_review_tracks_exact_identity_and_never_elevates_a_preview() {
+    let (mut app, context) = preview("setup", 1120.0, 780.0, 1.0);
+    app.adapters.reverse();
+    assert!(!app.radio_ready(0));
+    assert!(app.radio_ready(1));
+    let text = |output: &egui::FullOutput, label: &str| {
+        output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == label => {
+                Some(text.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+    };
+    let render = |app: &mut NativeApp, events| {
+        context.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1120.0, 780.0))),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        )
+    };
+    let click = |app: &mut NativeApp, position: Pos2| {
+        render(app, vec![egui::Event::PointerMoved(position)]);
+        for pressed in [true, false] {
+            render(
+                app,
+                vec![egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::default(),
+                }],
+            );
+        }
+    };
+    for (button, index, confirm) in [
+        ("Set up WinUSB", 0, "Use WinUSB"),
+        ("Restore Bluetooth", 1, "Restore driver"),
+    ] {
+        for _ in 0..3 {
+            render(&mut app, vec![]);
+        }
+        let output = render(&mut app, vec![]);
+        click(&mut app, text(&output, button).expect("operator action"));
+        assert!(app.review.is_some());
+        assert!(!app.action_pending);
+        for _ in 0..3 {
+            render(&mut app, vec![]);
+        }
+        let modal = render(&mut app, vec![]);
+        let id = app.config.adapters[index].device_id.as_deref().unwrap();
+        assert!(
+            text(&modal, id).is_some(),
+            "review must show this exact adapter"
+        );
+        click(
+            &mut app,
+            text(&modal, confirm).expect("separate confirmation"),
+        );
+        assert!(app.review.is_none());
+        assert!(!app.action_pending && !app.adapters_pending);
+        assert_eq!(app.background.receiver.try_iter().count(), 0);
+    }
+}
+
+#[test]
+fn adapter_review_expires_on_ambiguous_inventory_or_changed_service() {
+    let (mut app, context) = preview("winusb", 900.0, 660.0, 1.0);
+    assert!(app.review.is_some());
+    app.adapters[0].driver = Some("WinUSB".into());
+    let _ = frame(&mut app, &context, 0);
+    assert!(app.review.is_none());
+    assert!(app.radios_ready());
+    app.adapters.push(app.adapters[0].clone());
+    assert!(!app.radios_ready());
+    app.adapters.pop();
+    app.config.adapters[0].device_id = app.config.adapters[1].device_id.clone();
+    assert!(!app.radio_ready(0) && !app.radio_ready(1));
+    app.accept_inventory(Err("USB unavailable".into()));
+    assert!(app.adapters.is_empty());
+    assert_eq!(app.message, Some(("USB unavailable".into(), true)));
+}
+
+#[test]
+fn adapter_change_blocks_start_before_refresh_and_during_pending_restart() {
+    let (mut app, _) = preview("setup", 900.0, 660.0, 1.0);
+    let mut inventory = app.adapters.clone();
+    inventory[0].driver = Some("WinUSB".into());
+    app.finish_change(Err("Elevation cancelled".into()));
+    assert_eq!(app.message, Some(("Elevation cancelled".into(), true)));
+    assert!(app.adapters.is_empty() && !app.radios_ready());
+    app.finish_change(Ok(("Driver switched".into(), false)));
+    assert!(!app.radios_ready());
+    app.accept_inventory(Ok(inventory.clone()));
+    assert!(app.radios_ready());
+    app.finish_change(Ok(("Restart Windows".into(), true)));
+    app.accept_inventory(Ok(inventory));
+    assert!(!app.radios_ready() && app.restart_required);
+}

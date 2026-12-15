@@ -36,3 +36,12 @@ records these observed results and does not retag or rebuild the release.
 
 Physical acceptance, including G600 / G HUB coexistence, remains `NOT_RUN`; this
 release completes software implementation, automated acceptance and distribution.
+
+## RC3
+
+| ID | Scope | Owner | Hardware |
+| --- | --- | --- | --- |
+| JC2-010 | Integrated 03 P0 model and phase metadata | Codec | NOT_RUN |
+| JC2-011 | Exact-instance inbox WinUSB switch and restore | Windows | NOT_RUN |
+| JC2-012 | Native confirmation, assignment and verification | UI | NOT_RUN |
+| JC2-013 | Capture/replay, transport correlation, elevation, AEL and installer | Integrator | NOT_RUN |

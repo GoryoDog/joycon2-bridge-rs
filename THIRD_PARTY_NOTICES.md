@@ -33,8 +33,14 @@ Fragment indexing also references Linux `drivers/bluetooth/btrtl.c`.
 
 Source: https://github.com/google/bumble
 
-No vendor firmware binary is included. The runtime reads a user's supplied
-matching normal firmware and configuration files without rewriting them on disk.
+The distribution includes the unchanged RTL8761BU firmware and config from
+[linux-firmware 20251021](https://gitlab.com/kernel-firmware/linux-firmware/-/tree/20251021/rtl_bt).
+Copyright (c) 2010 Realtek Semiconductor Corporation. These separate binary
+files are governed by LICENCE.rtlwifi_firmware.txt, reproduced next to them
+in firmware/ (release/firmware/ in source). Its limited patent grant covers
+the software alone or combined with an OSI-licensed operating system.
+No additional patent grant for Windows combinations is implied. The files
+are hash pinned and never rewritten on disk.
 
 ## Runtime sidecar and Windows driver files
 

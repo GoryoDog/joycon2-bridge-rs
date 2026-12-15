@@ -7,6 +7,7 @@ mod storage;
 mod ui;
 #[cfg(windows)]
 mod windows_privacy;
+mod winusb;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use jc2_core::{AdapterId, BridgeConfig, OperatingMode};
@@ -59,6 +60,9 @@ enum Command {
     Replay {
         #[arg(long)]
         input: PathBuf,
+        /// Compare eligible right P0 pairs with the Integrated 03 candidate model.
+        #[arg(long)]
+        analyze_p0: bool,
         #[arg(long)]
         json: bool,
     },
@@ -86,6 +90,13 @@ enum Command {
     Mode {
         #[arg(value_enum)]
         mode: Mode,
+    },
+    /// Bind one exact UB500 to WinUSB or restore inbox Bluetooth (administrator).
+    Winusb {
+        #[arg(value_enum)]
+        action: UsbAction,
+        #[arg(long)]
+        adapter: String,
     },
     /// Inspect, plan, explicitly provision, or remove this bridge's virtual hub.
     Driver {
@@ -123,6 +134,12 @@ impl From<Mode> for OperatingMode {
     }
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum UsbAction {
+    Bind,
+    Restore,
+}
+
 #[derive(Subcommand)]
 enum DriverAction {
     Inspect,
@@ -154,7 +171,7 @@ fn native_adapters() -> Result<Vec<jc2_transport::AdapterInfo>, String> {
         .map_err(|e| e.to_string())
 }
 
-fn run(cli: Cli) -> Result<(), String> {
+fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), String> {
     let config_path = cli.config.unwrap_or_else(storage::default_config);
     let state_dir = cli.state_dir.unwrap_or_else(storage::state_directory);
     let command = cli.command.unwrap_or(Command::Gui);
@@ -239,13 +256,17 @@ fn run(cli: Cli) -> Result<(), String> {
                 Ok(())
             }
         }
-        Command::Replay { input, json } => {
+        Command::Replay {
+            input,
+            json,
+            analyze_p0,
+        } => {
             let config = if config_path.exists() {
                 storage::load_config(&config_path)?
             } else {
                 BridgeConfig::default()
             };
-            let (snapshot, events) = runtime::replay(&input, config)?;
+            let (snapshot, events) = runtime::replay(&input, config, analyze_p0)?;
             if json {
                 print_json(&serde_json::json!({"snapshot":snapshot,"events":events}))
             } else {
@@ -276,7 +297,8 @@ fn run(cli: Cli) -> Result<(), String> {
             let worker = jc2_transport::spawn_scan(
                 AdapterId(adapter),
                 jc2_transport::TransportOptions {
-                    firmware_directory,
+                    firmware_directory: firmware_directory
+                        .or_else(storage::bundled_firmware_directory),
                     ..Default::default()
                 },
                 duration_ms,
@@ -346,24 +368,27 @@ fn run(cli: Cli) -> Result<(), String> {
                     .unwrap_or_else(|| "Engine rejected request".into()))
             }
         }
+        Command::Winusb { action, adapter } => {
+            let _lock = storage::lock_idle_engine(&state_dir)?;
+            let restore = matches!(action, UsbAction::Restore);
+            let (notice, restart_required) = winusb::apply(&adapter, restore)?;
+            let receipt = storage::SetupReceipt::Adapter {
+                adapter_id: adapter,
+                restore,
+                notice,
+                restart_required,
+            };
+            print_json(&receipt)?;
+            *completion = Some(receipt);
+            Ok(())
+        }
         Command::Driver { action } => {
-            use fs2::FileExt;
             use jc2_output::installer::{self, InstallIntent, OwnershipLedger};
             let _operation_lock = if matches!(
                 &action,
                 DriverAction::Setup { .. } | DriverAction::Remove { .. }
             ) {
-                storage::ensure_private_directory(&state_dir).map_err(|e| e.to_string())?;
-                let file = std::fs::OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .create(true)
-                    .truncate(false)
-                    .open(state_dir.join("driver-operation.lock"))
-                    .map_err(|e| e.to_string())?;
-                file.try_lock_exclusive()
-                    .map_err(|_| "Another driver operation is still running".to_owned())?;
-                Some(file)
+                Some(storage::lock_idle_engine(&state_dir)?)
             } else {
                 None
             };
@@ -403,7 +428,9 @@ fn run(cli: Cli) -> Result<(), String> {
                     config.output.driver_bundle_directory = Some(bundle);
                     storage::save_config(&config_path, &config)?;
                     storage::write_json(&state_dir.join("last-setup.json"), &report)?;
-                    print_json(&report)
+                    print_json(&report)?;
+                    *completion = Some(storage::SetupReceipt::Driver(report));
+                    Ok(())
                 }
                 DriverAction::Inspect => unreachable!(),
             }
@@ -433,9 +460,11 @@ fn main() -> std::process::ExitCode {
             || !request.bytes().all(|b| b.is_ascii_hexdigit())
             || !matches!(
                 &cli.command,
-                Some(Command::Driver {
-                    action: DriverAction::Setup { .. }
-                })
+                Some(
+                    Command::Driver {
+                        action: DriverAction::Setup { .. }
+                    } | Command::Winusb { .. }
+                )
             )
         {
             eprintln!("Invalid setup receipt request");
@@ -445,32 +474,18 @@ fn main() -> std::process::ExitCode {
             .state_dir
             .clone()
             .unwrap_or_else(storage::state_directory);
-        Some((
-            state.join(format!("setup-{request}.json")),
-            state.join("last-setup.json"),
-        ))
+        Some(state.join(format!("setup-{request}.json")))
     } else {
         None
     };
-    let mut result = run(cli);
-    if let Some((path, report_path)) = receipt {
-        let report = match &result {
-            Ok(()) => storage::read_json(&report_path),
-            Err(error) => Err(error.clone()),
+    let mut completion = None;
+    let mut result = run(cli, &mut completion);
+    if let Some(path) = receipt {
+        let receipt = match &result {
+            Ok(()) => completion
+                .unwrap_or_else(|| storage::SetupReceipt::Error("Missing setup result".into())),
+            Err(error) => storage::SetupReceipt::Error(error.clone()),
         };
-        let receipt = match report {
-            Ok(report) => storage::SetupReceipt {
-                report: Some(report),
-                error: None,
-            },
-            Err(error) => storage::SetupReceipt {
-                report: None,
-                error: Some(error),
-            },
-        };
-        if let Some(error) = &receipt.error {
-            result = Err(error.clone());
-        }
         let saved =
             storage::ensure_private_directory(path.parent().expect("receipt has state parent"))
                 .map_err(|e| e.to_string())

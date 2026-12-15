@@ -2,10 +2,11 @@
 
 Joy-Con 2 をキーボード・マウス入力として使う、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
 
-**公開済みの初期プレリリースは `0.1.0-rc.2` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
+**このプレリリースは `0.1.0-rc.3` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
 
-- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.2/joycon2-bridge-v0.1.0-rc.2-windows-x64.zip)
-- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.2)
+- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.3/joycon2-bridge-v0.1.0-rc.3-windows-x64-setup.exe)
+- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.3/joycon2-bridge-v0.1.0-rc.3-windows-x64.zip)
+- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.3)
 - [CI の実行結果](https://github.com/GoryoDog/joycon2-bridge-rs/actions)
 - [セットアップと運用](docs/setup.md)
 - [アーキテクチャ](docs/architecture.md) / [AEL の正本](.ael/system.k)
@@ -33,7 +34,7 @@ Joy-Con 2 をキーボード・マウス入力として使う、Windows 向け�
 
 ## まず画面とモックを試す
 
-リリース ZIP を展開して `joycon2-bridge.exe` を開きます。フォルダー構成は保持してください。`Controllers` → `Connection setup` を開き、下へスクロールして `Virtual keyboard & mouse` の `Setup options` にある `Use simulated controllers` を有効にし、`Start preview` を押します。GUI のモック起動では OS に入力を送りません。実機へ切り替えるときは `Stop` を押し、`Use simulated controllers` を無効にしてから接続設定を進めます。
+インストール後にスタートメニューから開くか、ZIP を展開して `joycon2-bridge.exe` を開きます。フォルダー構成は保持してください。`Controllers` → `Connection setup` を開き、下へスクロールして `Virtual keyboard & mouse` の `Setup options` にある `Use simulated controllers` を有効にし、`Start preview` を押します。GUI のモック起動では OS に入力を送りません。実機へ切り替えるときは `Stop` を押し、`Use simulated controllers` を無効にしてから接続設定を進めます。
 
 コマンドで確認する場合は PowerShell から次を実行できます。
 
@@ -46,7 +47,11 @@ Joy-Con 2 をキーボード・マウス入力として使う、Windows 向け�
 
 ## 実機セットアップの前提
 
-入力側は、選択した UB500 をユーザー空間から専有する Raw HCI 経路です。Windows の通常 Bluetooth スタックで接続した HID を読み取る方式ではありません。対象アダプタに対する適切な WinUSB バインディングと、対応する通常の Realtek ファームウェアファイルが必要です。**この初期パッケージはアダプタのドライバを自動で置き換えません。** 現在の WinUSB 構成が利用できる環境を初期の対象とし、未設定の場合は前提を満たしてから進めます。
+専用の UB500（2357:0604）を左右別々に選び、`Set up WinUSB` で表示されたポートと ID を確認してください。`Use WinUSB` を押すと管理者権限で対象の 1 台だけを Windows 標準 Bluetooth から WinUSB に切り替えます。通常の Bluetooth 接続が切れるため、入力手段を別に確保してください。標準以外のドライバは変更しません。戻す場合は `Restore Bluetooth` を使います。
+
+RTL8761BU ファームウェアを同梱しています。`Find controller` で対象を選択し、`Save setup` と `Set up output devices` を実行します。インストーラーとアプリ本体は未署名です。
+
+統合研究 03 の P0 モデルは、[解析手順](docs/research/codec.md) に従って `replay --analyze-p0` で確認できます。
 
 出力側のセットアップは GUI の明示的な操作で実施します。アプリが所有権を記録した仮想コントローラー／ハブだけにフィルタを設定します。共有ドライバの不一致、既存の広域フィルタ、所有権が不明なデバイスがある場合は理由を表示して停止します。元の usbip インストーラーを実行する代替経路はありません。
 

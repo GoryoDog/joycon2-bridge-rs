@@ -715,3 +715,305 @@ fn long_recovered_interval_marks_alias_risk_and_keeps_short_accel_support() {
     assert_eq!(sample.accel_interval_ticks, 4);
     near(sample.angular_velocity_rad_s.unwrap()[2], 0.8, 1e-5);
 }
+
+fn p0_wire(tick: u16, code: [u32; 4]) -> Vec<u8> {
+    let mut bytes = vec![0; 30];
+    let mut position = 0;
+    put(&mut bytes, &mut position, u64::from(tick), 12);
+    put(&mut bytes, &mut position, 1, 12);
+    put(&mut bytes, &mut position, 12, 8);
+    for (value, width) in code.into_iter().zip([2, 32, 31, 31]) {
+        put(&mut bytes, &mut position, u64::from(value), width);
+    }
+    bytes
+}
+
+#[test]
+fn p0_cyclic_matches_documented_code_without_overwriting_wire_motion() {
+    // Integrated 03, synthetic regression. The competing normalization
+    // hypothesis produces a different low bit in the third ratio (−128).
+    let start = [0.8, -0.6, 0.0, 0.0];
+    let counts = [1370, -2541, 487];
+    let first = [0, 1 << 29, 1 << 30, 1 << 30];
+    let last = [0, 539_926_272, 1_072_188_992, 1_075_449_600];
+    let mut model = jc2_codec::P0State::new(start).unwrap();
+    assert_eq!(model.code(), Some(first));
+    model.step(counts);
+    assert_eq!(model.code(), Some(last));
+
+    let mut regular = Decoder::default();
+    let mut analyst = Decoder::default();
+    analyst.set_p0_analysis(true);
+    let seed = report(&p0_wire(4095, first), Side::Right, 4000);
+    for decoder in [&mut regular, &mut analyst] {
+        assert!(
+            decoder
+                .decode(&seed)
+                .unwrap()
+                .motion
+                .unwrap()
+                .p0_analysis
+                .is_none()
+        );
+    }
+    let end = report(&p0_wire(0, last), Side::Right, 5250);
+    let expected = regular.decode(&end).unwrap().motion.unwrap();
+    let mut observed = analyst.decode(&end).unwrap().motion.unwrap();
+    let result = observed.p0_analysis.take().unwrap();
+    assert!(result.matched);
+    assert_eq!(result.counts_candidate, Some(counts));
+    let mut witness = jc2_codec::P0State::new(result.starting_state_wxyz.unwrap()).unwrap();
+    assert_eq!(witness.code(), Some(first));
+    witness.step(counts);
+    assert_eq!(witness.code(), Some(last));
+    assert_eq!(observed, expected);
+}
+
+#[test]
+fn p0_analysis_respects_history_and_configuration_boundaries() {
+    let right = |tick, host| report(&compact(tick, 1, 0.0, 0), Side::Right, host);
+    let mut decoder = Decoder::default();
+    decoder.set_p0_analysis(true);
+    let check = |decoder: &mut Decoder, packet: &RawReport| {
+        decoder.decode(packet).unwrap().motion.unwrap().p0_analysis
+    };
+    assert!(check(&mut decoder, &right(7, 10)).is_none());
+    assert!(check(&mut decoder, &right(9, 20)).is_none()); // missing tick
+    assert!(check(&mut decoder, &right(10, 30)).unwrap().matched);
+    assert!(check(&mut decoder, &right(11, 2_100_000)).is_none()); // host gap
+    decoder
+        .decode(&report(&[], Side::Right, 2_100_010))
+        .unwrap();
+    assert!(check(&mut decoder, &right(12, 2_100_020)).is_none());
+    assert!(
+        check(
+            &mut decoder,
+            &report(&[12, 0, 0, 12], Side::Right, 2_100_021)
+        )
+        .is_none()
+    );
+    assert!(check(&mut decoder, &right(13, 2_100_030)).unwrap().matched);
+    decoder.set_config(MotionConfig::default()).unwrap();
+    assert!(check(&mut decoder, &right(14, 2_100_040)).is_none());
+
+    let mut data = [0; 29];
+    data[0] = 1;
+    data[1..5].copy_from_slice(&960u32.to_le_bytes());
+    for offset in [13, 17, 21, 25] {
+        data[offset..offset + 4].copy_from_slice(&10f32.to_le_bytes());
+    }
+    decoder
+        .set_config(MotionConfig::parse_response(&data).unwrap())
+        .unwrap();
+    assert!(check(&mut decoder, &right(15, 2_100_050)).is_none());
+    assert!(check(&mut decoder, &right(16, 2_100_060)).is_none());
+    decoder.reset_motion_history();
+    assert_eq!(decoder.config().codec_frequency_hz, 960.0);
+    decoder.reset();
+    assert_eq!(decoder.config(), &MotionConfig::default());
+    for tick in [17, 18] {
+        assert!(
+            check(
+                &mut decoder,
+                &report(&compact(tick, 1, 0.0, 0), Side::Left, 2_100_100)
+            )
+            .is_none()
+        );
+    }
+}
+
+#[test]
+fn acceleration_start_orientation_tracks_only_known_intervals() {
+    let mut decoder = Decoder::default();
+    let frame = decoder
+        .decode(&report(&mixed(1), Side::Left, 100_000))
+        .unwrap()
+        .motion
+        .unwrap();
+    assert_eq!(frame.samples[0].accel_start_orientation_wxyz, None);
+    assert_eq!(
+        frame.samples[1].accel_start_orientation_wxyz,
+        Some([1.0, 0.0, 0.0, 0.0])
+    );
+    let next = decoder
+        .decode(&report(&compact(10, 2, 0.01, 2), Side::Left, 102_500))
+        .unwrap()
+        .motion
+        .unwrap();
+    assert_eq!(
+        next.samples[0].accel_start_orientation_wxyz,
+        Some(frame.samples[1].wire_orientation_wxyz)
+    );
+    let gap = decoder
+        .decode(&report(&compact(15, 2, 0.02, 2), Side::Left, 108_750))
+        .unwrap()
+        .motion
+        .unwrap();
+    assert!(gap.samples[0].recovered_gap);
+    assert_eq!(gap.samples[0].accel_start_orientation_wxyz, None);
+}
+
+#[test]
+fn p0_search_distinguishes_exhaustion_from_a_budget_limit() {
+    // A binary32 ratio close to one cannot encode an odd integer near 2^31.
+    // The ordinary wire decoder must still preserve it. Identity has many
+    // possible starting states near zero, the odd starting code has none.
+    let identity = [0, 1 << 31, 1 << 30, 1 << 30];
+    let impossible = [0, (1 << 31) + 1, 1 << 30, 1 << 30];
+    let mut decoder = Decoder::default();
+    decoder.set_p0_analysis(true);
+    let mut decode = |tick, code| {
+        decoder
+            .decode(&report(
+                &p0_wire(tick, code),
+                Side::Right,
+                u64::from(tick) * 1250,
+            ))
+            .unwrap()
+            .motion
+            .unwrap()
+    };
+    decode(1, identity);
+    let capped = decode(2, impossible);
+    assert!(capped.samples[0].gyro_valid);
+    let capped = capped.p0_analysis.unwrap();
+    assert!(!capped.matched && !capped.search_complete);
+    assert_eq!(capped.states_tested, 4096);
+    assert!(capped.starting_state_wxyz.is_none());
+    let exhausted = decode(3, identity).p0_analysis.unwrap();
+    assert!(!exhausted.matched && exhausted.search_complete);
+    assert_eq!(exhausted.states_tested, 0);
+    assert!(exhausted.starting_state_wxyz.is_none());
+}
+
+#[test]
+fn p0_state_keeps_binary32_history_and_matches_selector_changes() {
+    // Independent synthetic calculations use libm fmaf and explicit binary32
+    // conversions after each operation in the Integrated 03 pseudocode.
+    let mut model = jc2_codec::P0State::new([0.8, -0.6, 0.0, 0.0]).unwrap();
+    for n in [
+        [1370, -2541, 487],
+        [0, 0, 0],
+        [32767, -32768, -17],
+        [-27, 384, 521],
+    ] {
+        model.step(n);
+    }
+    assert_eq!(
+        model.code(),
+        Some([0, 611_747_712, 1_049_746_496, 1_092_862_592])
+    );
+    assert!(jc2_codec::P0State::new([0.0; 4]).is_none());
+    assert!(jc2_codec::P0State::new([f32::NAN; 4]).is_none());
+    let cases = [
+        (
+            [0, 698076032, 26788544, 2076775936],
+            [2, 174580352, 10917632, 1811180160],
+            [-26111, -6111, -5132],
+        ),
+        (
+            [1, 424476288, 16242880, 57103616],
+            [3, 4204162560, 21504896, 1932026624],
+            [6321, -19871, 7130],
+        ),
+        (
+            [2, 82154240, 1930062976, 77102144],
+            [3, 418751232, 2075901312, 23184320],
+            [26972, 2551, -21135],
+        ),
+        (
+            [3, 3155745024, 1754856448, 37697216],
+            [2, 10750592, 554616896, 352501376],
+            [-17978, -25056, -17317],
+        ),
+    ];
+    let mut decoder = Decoder::default();
+    decoder.set_p0_analysis(true);
+    for (first, last, n) in cases {
+        decoder.reset();
+        decoder
+            .decode(&report(&p0_wire(0, first), Side::Right, 0))
+            .unwrap();
+        let result = decoder
+            .decode(&report(&p0_wire(1, last), Side::Right, 1250))
+            .unwrap()
+            .motion
+            .unwrap()
+            .p0_analysis
+            .unwrap();
+        assert!(result.matched);
+        assert_eq!(result.counts_candidate, Some(n));
+    }
+}
+
+#[test]
+fn integrated_examples_keep_optical_extremes_and_partition_threshold() {
+    for side in [Side::Left, Side::Right] {
+        for (x, y, scalar) in [(341i16, -197i16, 254), (-239, -116, 255)] {
+            let mut raw = report(&[], side, 0);
+            raw.bytes[9..11].copy_from_slice(&x.to_le_bytes());
+            raw.bytes[11..13].copy_from_slice(&y.to_le_bytes());
+            raw.bytes[13] = scalar;
+            let o = Decoder::default()
+                .decode(&raw)
+                .unwrap()
+                .controls
+                .optical
+                .unwrap();
+            assert_eq!((o.dx, o.dy, o.surface), (x, y, scalar));
+        }
+        for (duration, end, expected) in [(29u32, 2u32, [10, 10, 9]), (30, 3, [11, 10, 9])] {
+            let mut payload = sparse_pattern3();
+            payload[..4].copy_from_slice(&(end | duration << 12 | 15 << 24).to_le_bytes());
+            let frame = Decoder::default()
+                .decode(&report(&payload, side, 500_000))
+                .unwrap()
+                .motion
+                .unwrap();
+            assert_eq!(
+                frame
+                    .samples
+                    .iter()
+                    .map(|s| s.encoded_gyro_interval_ticks)
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
+}
+
+#[test]
+fn p0_witness_carries_its_own_configuration_origin() {
+    let mut data = [0; 29];
+    data[0] = 1;
+    data[1..5].copy_from_slice(&800u32.to_le_bytes());
+    for offset in [13, 17, 21, 25] {
+        data[offset..offset + 4].copy_from_slice(&10f32.to_le_bytes());
+    }
+    for config in [
+        MotionConfig::default(),
+        MotionConfig::parse_response(&data).unwrap(),
+    ] {
+        let expected = config.origin;
+        let mut decoder = Decoder::new(config).unwrap();
+        decoder.set_p0_analysis(true);
+        let input = |tick| {
+            report(
+                &compact(tick, 1, 0.0, 0),
+                Side::Right,
+                u64::from(tick) * 1250,
+            )
+        };
+        decoder.decode(&input(3)).unwrap();
+        let result = decoder
+            .decode(&input(4))
+            .unwrap()
+            .motion
+            .unwrap()
+            .p0_analysis
+            .unwrap();
+        decoder.reset();
+        assert_eq!(result.configuration_origin, expected);
+        assert!(result.matched);
+    }
+}

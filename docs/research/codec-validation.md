@@ -116,3 +116,48 @@ wrapper's numeric comparison.
 - Optical surface behavior and physical reference-angle accuracy: NOT_RUN.
 - Real radio loss, long-term clock error, or end-to-end input latency: NOT_RUN.
 - Signed driver loading, physical G600 coexistence, Secure Boot, HVCI: NOT_RUN.
+
+## Integrated 03 implementation and checks
+
+Revision `unified03-2026-12-15-p0-cyclic-v1` adds an offline reproduction
+of the candidate equation, a start-frame reference when available and
+configuration isolation across link resets. The earlier sections describe
+the previous release. The primary study's 71,317 pairs and 128 sequences
+were not run through the Rust implementation. Hardware remains `NOT_RUN`.
+
+On the Linux development host with Rust 1.100.1 the previous 17 tests passed
+before editing. The new tests initially failed to compile because the model,
+analysis fields and reset boundary were absent. After implementation all
+24 integration tests passed in both debug and release builds, including the
+seven new checks.
+
+| Check | Observed result |
+| --- | --- |
+| Documented 96-bit code, 4095→0 | Exact match with candidate [1370, −2541, 487]. All ordinary sample fields equal with analysis on and off. |
+| Session and configuration | Left, non-800 Hz, missing tick, long host gap and reseed skip the comparison. A 960 Hz response survives history-only reset and clears at a new session. |
+| Configuration provenance | The same pair at assumed and reported 800 Hz preserves its corresponding origin. |
+| Acceleration | The start orientation is absent for a seed or gap and available on a consecutive interval and within a frame. |
+| Negative cases | A nonrepresentable target stops at 4,096 candidates. A nonrepresentable initial code exhausts the search with zero candidates. Neither invalidates the ordinary decoded motion. |
+| State propagation | A four-step synthetic sequence and changes from all four selectors agree with independently calculated codes. |
+| Additional evidence | Optical deltas at scalars 254 and 255 survive. P3 lengths 29 and 30 at end phases 2 and 3 give [10,10,9] and [11,10,9]. |
+
+```text
+cargo fmt --check -p jc2-codec
+cargo test --locked --offline -p jc2-codec --target-dir target/codec03
+cargo test --release --locked --offline -p jc2-codec --target-dir target/codec03
+cargo clippy --locked --offline -p jc2-codec --all-targets --no-deps --target-dir target/codec03 -- -D warnings
+```
+
+The [offline example](codec.md#integrated-03-p0-reproduction) also returned
+the expected witness after four inspected tuples. An independent local
+generator used explicit binary32 rounding and libm `fmaf` for the candidate
+recurrence. On 1,000 development pairs, a sequential search hit the budget
+on six pairs. Distributing the same budget over the three axes matched all
+1,000. A fresh synthetic set then yielded 10,000/10,000 matching 96-bit
+endpoints and candidate counts with at most 1,211 tuples tested per pair.
+The latter used CPython `random.Random(0xC004)`, four uniform values in
+[−1,1] normalized by `math.hypot` and rounded to binary32, followed by three
+uniform integer draws in [−30000,30000]. Each pair started a fresh session
+at ticks 125 and 126. This local experiment checks synthetic arithmetic,
+independently of device behavior. The fixed selector-change and four-step
+examples are retained in the CI tests. The generator is outside the runtime.

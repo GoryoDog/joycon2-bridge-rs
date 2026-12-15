@@ -11,17 +11,19 @@ use serde_json::{Value, json};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut config = MotionConfig::default();
     let mut args = std::env::args().skip(1);
-    if let Some(flag) = args.next() {
-        if flag != "--sensor-hz" {
-            return Err("usage: decode_motion [--sensor-hz HZ]".into());
-        }
-        config.codec_frequency_hz = args.next().ok_or("missing HZ")?.parse()?;
-        if args.next().is_some() {
-            return Err("unexpected argument".into());
+    let mut analyze_p0 = false;
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--sensor-hz" => {
+                config.codec_frequency_hz = args.next().ok_or("missing HZ")?.parse()?
+            }
+            "--analyze-p0" => analyze_p0 = true,
+            _ => return Err("usage: decode_motion [--sensor-hz HZ] [--analyze-p0]".into()),
         }
     }
     let frequency = config.codec_frequency_hz;
     let mut decoder = Decoder::new(config)?;
+    decoder.set_p0_analysis(analyze_p0);
     for line in io::stdin().lock().lines() {
         let line = line?;
         if line.trim() == "RESET" {
@@ -104,6 +106,7 @@ fn decode_line(line: &str, decoder: &mut Decoder, frequency: f64) -> Result<Valu
             "duration_seconds":sample.codec_interval_seconds,
             "gyro_valid":sample.gyro_valid, "recovered_gap":sample.recovered_gap,
             "acceleration_m_s2":sample.acceleration_m_s2,
+            "accel_start_orientation_wxyz":sample.accel_start_orientation_wxyz,
             "angular_velocity_rad_s":sample.angular_velocity_rad_s,
             "orientation_wxyz":q, "orientation_norm":q.iter().map(|x|x*x).sum::<f64>().sqrt(),
         })
@@ -121,5 +124,7 @@ fn decode_line(line: &str, decoder: &mut Decoder, frequency: f64) -> Result<Valu
         "sequence":sequence, "host_us":time, "payload_bytes":payload.len(),
         "sensor_hz_assumed":frequency, "decode_status":status,
         "header":header, "samples":samples,
+        "decoder_revision":decoded.decoder_revision,
+        "p0_analysis":decoded.motion.as_ref().and_then(|m| m.p0_analysis.as_ref()),
     }))
 }

@@ -1,6 +1,6 @@
 # Release contents and verification
 
-The current candidate is **v0.1.0-rc.2**, a Windows x64 prerelease. Hardware
+The current candidate is **v0.1.0-rc.3**, a Windows x64 prerelease. Hardware
 acceptance is **NOT_RUN**. Automated
 tests and a successful native Windows build do not establish radio timing,
 controller interoperability, successful driver loading, or coexistence with a
@@ -119,3 +119,12 @@ Phase3 motion-history correction is included in rc.2, with fresh build and sourc
 artifacts. The rc.2 workflow does not publish, delete, replace or reuse the rc.1
 draft or its assets. Historical rc.1 evidence is not evidence of rc.2 CI success;
 consult each archive's exact source commit and workflow URL.
+
+## RC3 offline installer
+
+The runtime adds firmware/ with the two unmodified RTL8761BU files and Realtek
+licence. On Windows, run scripts/build-installer.ps1 after the binary packaging
+step with Inno Setup 6, PowerShell 7 and the CI source SHA and runner temp
+variables. Use a disposable CI runner. The script builds the installer from
+the same ZIP, checks payload hashes before and after installation, runs the
+installed mock and uninstalls. Device provisioning stays separate.

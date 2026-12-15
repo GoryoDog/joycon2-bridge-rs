@@ -7,7 +7,7 @@ import {
 } from './package-release-lib.mjs';
 
 const ROOT_SOURCES = new Set([
-  'AGENTS.md', 'Cargo.toml', 'Cargo.lock', 'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md',
+  'AGENTS.md', '.gitattributes', 'Cargo.toml', 'Cargo.lock', 'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md',
   'rust-toolchain.toml', 'package.json', 'package-lock.json', '.gitignore',
 ]);
 const SOURCE_PREFIXES = ['crates/', 'docs/', 'scripts/', 'release/', '.ael/', '.github/'];
@@ -172,6 +172,11 @@ async function packageBinary(options) {
   await add('joycon2-bridge.exe', path.resolve(options.app));
   if (entries[0].data.subarray(0, 2).toString('ascii') !== 'MZ') throw new Error('The application must be a Windows PE executable');
   await add('viiper.exe', sidecar);
+  for (const [name, hash] of Object.entries(manifest.firmware.files)) {
+    const data = await regularFile(path.join(repoRoot, 'release/firmware', name));
+    if (sha256(data) !== hash) throw new Error('Firmware checksum mismatch: ' + name);
+    entries.push({ name: 'firmware/' + name, data });
+  }
   for (const filename of Object.keys(manifest.usbip_win2.files)) await add(`drivers/usbip-win2/${filename}`, path.join(drivers, filename));
   for (const filename of ['README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) await add(filename, path.join(repoRoot, filename));
   for (const filename of [...RUNTIME_DOCUMENTS, ...RUNTIME_REVIEW_ASSETS]) await add(filename, path.join(repoRoot, filename));
@@ -183,6 +188,7 @@ async function packageBinary(options) {
     schema_version: 1, release: manifest.release, target: manifest.target, source_commit: options.commit,
     source_date_epoch: epoch, validation,
     components: {
+      firmware: manifest.firmware,
       viiper: { version: manifest.viiper.version, commit: manifest.viiper.commit, sha256: manifest.viiper.asset.sha256 },
       usbip_win2: { version: manifest.usbip_win2.version, commit: manifest.usbip_win2.commit, installer_sha256: manifest.usbip_win2.asset.sha256, files: manifest.usbip_win2.files },
     },
@@ -272,6 +278,7 @@ async function main(args) {
     const manifest = await readManifest();
     const filenames = [
       `joycon2-bridge-${manifest.release}-windows-x64.zip`,
+      `joycon2-bridge-${manifest.release}-windows-x64-setup.exe`,
       `joycon2-bridge-${manifest.release}-corresponding-source.tar.gz`,
     ];
     const entries = await readdir(output);
@@ -294,6 +301,7 @@ async function main(args) {
     const output = path.resolve(options.output ?? path.join(repoRoot, 'dist/publish'));
     const filenames = [
       `joycon2-bridge-${manifest.release}-windows-x64.zip`,
+      `joycon2-bridge-${manifest.release}-windows-x64-setup.exe`,
       `joycon2-bridge-${manifest.release}-corresponding-source.tar.gz`,
       'SHA256SUMS',
     ];

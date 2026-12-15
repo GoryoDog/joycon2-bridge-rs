@@ -29,12 +29,95 @@
         }
       }
     },
+    "constraint.explicit_adapter_setup": {
+      "verifier_symbols": {
+        "crates::jc2-app::src::storage::tests::hardware_changes_require_an_idle_engine": {
+          "file": "crates/jc2-app/src/storage.rs",
+          "signature_hash": "6f41b96a99a5e3778dcb2e4ccf03976895935a3ea0fa0cde526ba0e297b7b0f6",
+          "body_hash": "d4721d27960e594cee2d95d08da50d98f2509fb8093ed099793101a9ab949b19"
+        },
+        "crates::jc2-app::src::ui::tests::adapter_change_blocks_start_before_refresh_and_during_pending_restart": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "aef8a2df7a78fae5bf8e189ab589109b3388d088abbe17233b9035b9619741c6",
+          "body_hash": "9e5f8cebc01af42a047899fff49ed2805b84d7954da289c038a4677a554eb11c"
+        },
+        "crates::jc2-app::src::ui::tests::adapter_review_expires_on_ambiguous_inventory_or_changed_service": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "c8168f71ec90fa331e051e9cad94fa10f06103168f61e19f0161cc4b810a68db",
+          "body_hash": "df73044b2d00ed7b65ea72372a1ee5522bc5edba61ce71e99d0c614ebd5ab519"
+        },
+        "crates::jc2-app::src::ui::tests::winusb_review_tracks_exact_identity_and_never_elevates_a_preview": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "89abdcd9906ec319912a19f133411bb28d8c250d8cb25eb8fae08c83785ca61a",
+          "body_hash": "a4b06b5ae01cef7c45be37fd0d4b9b9ffe1b7a28f6b402a38ef99b7e14873d34"
+        },
+        "crates::jc2-app::src::winusb::tests::distinct_dongles_are_never_substituted": {
+          "file": "crates/jc2-app/src/winusb.rs",
+          "signature_hash": "426c7419ac562f959edd2c7610f1051ee9cbe84e3b7df4d303809c8f87487872",
+          "body_hash": "b7ef732b775569c6b3f931550891174ca19cd2e135e01479f5b7baffc1d04177"
+        },
+        "crates::jc2-app::src::winusb::tests::failed_or_pending_installs_never_claim_a_started_device": {
+          "file": "crates/jc2-app/src/winusb.rs",
+          "signature_hash": "dc8b9820bc5a39414c14deb612ae6ced8d9813713ba0d736d585719cac95ca63",
+          "body_hash": "d3275f17eb048d03d59cb0f026603c8f9760e136ea236e6a2f3ad79f5a3945f7"
+        },
+        "crates::jc2-app::src::winusb::tests::only_the_selected_inbox_ub500_can_change_driver": {
+          "file": "crates/jc2-app/src/winusb.rs",
+          "signature_hash": "a7759c868f060722603ea7d617ed11998430149ebfe7f6cdc8c28a12406debda",
+          "body_hash": "06f7a7afcb77f0fca761db221132e13ab39f3f06491a0bbb3fdf0496d0b7592c"
+        },
+        "crates::jc2-app::src::winusb::windows::reads_inbox_driver_models_without_installing": {
+          "file": "crates/jc2-app/src/winusb/windows.rs",
+          "signature_hash": "d16fe3641c07059a5f2a0d09f50faadd5d0844fc2c250b2f50f375d0326339fe",
+          "body_hash": "bb1ecbfce0dd10d8173b527255348d53b4f91f42061e77f908c9eda4ba5febbe"
+        }
+      }
+    },
     "constraint.local_control_endpoints": {
       "verifier_symbols": {
         "crates::jc2-output::src::viiper::tests::managed_sidecar_disables_automatic_attach_and_broad_listeners": {
           "file": "crates/jc2-output/src/viiper.rs",
           "signature_hash": "b4b2aa4d68e25d55e0c0e62498fd9f0e0cc1c17e5cda540a5a8d03baaece5907",
           "body_hash": "094efc0dfdc8324a1209c057d3809e35c1b5938212468776e754901d6ee8d1a0"
+        }
+      }
+    },
+    "constraint.motion_provenance": {
+      "verifier_symbols": {
+        "crates::jc2-app::src::runtime::tests::versioned_capture_replays_config_stale_disconnect_and_legacy": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "9819123f5697777dbbb553d484b2880cccd68b675123699882f89cae3c8814d2",
+          "body_hash": "114623029e35e08b21180b93a190308e20613015f8f705a7db056f397a4456a8"
+        },
+        "crates::jc2-codec::tests::codec_contract::acceleration_start_orientation_tracks_only_known_intervals": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "98b8d370953e5bc3d085d64109e468bd9b4288f9adcb0c48ce2e39103aa44695",
+          "body_hash": "b028dfc80d6de91d3e4e073229a1ab0b43ca1db1bd091768c1ffb20be206fdfc"
+        },
+        "crates::jc2-codec::tests::codec_contract::p0_analysis_respects_history_and_configuration_boundaries": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "8932503784177b1fa49d99242b04891421e55b4a43b3f9e2ed833d3fa263a3e5",
+          "body_hash": "e175a5d58188087ad1ebe2ba549b9854d61c2d05af4a930ab363fad2bd710f6b"
+        },
+        "crates::jc2-codec::tests::codec_contract::p0_cyclic_matches_documented_code_without_overwriting_wire_motion": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "3d35e64d881fe2a75b2a96adbc9f6072edadad064c8c5e3f70d883acaf5f3c56",
+          "body_hash": "d123a7d04708713bdef5695d4a0f103a6c70e3b6c4681890385abe366d1fb286"
+        },
+        "crates::jc2-codec::tests::codec_contract::p0_search_distinguishes_exhaustion_from_a_budget_limit": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "37d81c7afdb15cdc457fa86cc22305f833988fea6b66d6a8eff6e66abef76cb6",
+          "body_hash": "29668ac8c4f0aa8d5a32bb605f0d1e412eadf39bdc925cdbdef2ed818009c5fe"
+        },
+        "crates::jc2-codec::tests::codec_contract::p0_state_keeps_binary32_history_and_matches_selector_changes": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "5bce5d0176aec19857629547efc16a7d38c127081f984b8dc112388aaea75e38",
+          "body_hash": "c6752a67068c9b8d45ea31c7e2405c4a203d6fbecb639d54bfa4fdcc79019e6c"
+        },
+        "crates::jc2-transport::src::profile::tests::delayed_startup_ack_cannot_replace_motion_configuration": {
+          "file": "crates/jc2-transport/src/profile.rs",
+          "signature_hash": "e927ad46ddbdd3d3c87c375f4d782fa8c6e28d6084d0c4702e7d1a73d8afe017",
+          "body_hash": "bdcf5d5f33fc6e28eb1f08873725c3e9566d3146a37290891256e259072f7be4"
         }
       }
     },
@@ -237,7 +320,7 @@
       },
       "verifier_files": {
         "scripts/package-release.test.mjs": {
-          "content_hash": "a305ee3de27a7965999ddd7bff5aec0afcd17f65029136c6503d0cc0e8ffa367"
+          "content_hash": "492bcca00086569799c9212460568a08fdf116deaa134072a17c175ba8a1d9d3"
         },
         "scripts/prepare-driver-bundle.test.mjs": {
           "content_hash": "c2306a242da062804af54ed5e25536eb0ed96de6b843732b32353b18fafdd358"

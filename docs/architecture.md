@@ -74,8 +74,8 @@ explicit framing and a monotonic host timestamp. It keeps the raw bytes and
 unknown fields. Valid button releases survive a malformed motion section.
 Motion history commits only when the full motion section validates.
 
-The initial algorithm is
-`phase3-2026-12-15-zero-length-reset`. It retains the reviewed density mapping
+The current decoder is
+`unified03-2026-12-15-p0-cyclic-v1`. It retains the reviewed density mapping
 (acceleration bit 0, gyro bit 1). A zero-length motion envelope resets only motion
 history; a valid four-byte zero-duration block retains that history. The first
 quaternion after a zero-length boundary seeds a new motion epoch without deriving
@@ -157,3 +157,24 @@ glass, real controls, one principal motion per control, exact spring parameters,
 keyboard access, and motion/transparency preferences. Review images are rendered
 by the actual native app using explicitly simulated display state. They are not
 claims that devices were connected during capture.
+
+## RC3 adapter setup and motion evidence
+
+The Inno Setup installer stages the hash-checked Windows payload in Program Files.
+It creates a Start menu entry. No device changes occur during application install.
+The UI requires a unique selected radio, visible confirmation, and an idle engine.
+The helper runs the same executable with an explicit WinUSB subcommand via UAC,
+reopens the exact instance and selects a signed Windows inbox driver model.
+The helper returns a request-specific receipt. A required restart blocks further
+work in that GUI session. Subsequent discovery and ordinary-user scanning remain
+separate checks. A port-bound ID cannot distinguish identical replacements in
+the same physical port. Keep the selected device attached through confirmation.
+
+The active GATT transaction checks command and subcommand per the
+[pinned header and 0x11 examples](https://github.com/ndeadly/switch2_controller_research/blob/a3306b473acff0d6844fb1e288883a3940df0baf/commands.md).
+Recording v1 emits a header, effective raw configuration responses, accepted
+reports and source-specific timeout or disconnect boundaries. Replay also
+accepts legacy report-only JSONL. A stale stream clears history within the
+same connection. Disconnect also discards the previous reported settings.
+The optional P0 comparison runs only in offline analysis. The selected
+candidate never replaces the received quaternion or generates HID events.
