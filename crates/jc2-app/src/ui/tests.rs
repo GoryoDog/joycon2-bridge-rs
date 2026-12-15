@@ -466,3 +466,89 @@ fn calibration_preview_scrolls_without_starting_jobs_or_mutating_sensor_policy()
         assert_eq!(app.background.receiver.try_iter().count(), 0);
     }
 }
+
+#[test]
+fn controller_dropdown_opens_before_scan_and_selects_only_its_own_peer() {
+    use jc2_transport::{BluetoothAddress, BluetoothAddressKind};
+    let (mut app, context) = preview("oem", 1120.0, 780.0, 1.0);
+    let render = |app: &mut NativeApp, events| {
+        context.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1120.0, 780.0))),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        )
+    };
+    let find = |app: &mut NativeApp, label: &str, right: bool| {
+        for _ in 0..3 {
+            render(app, vec![]);
+        }
+        render(app, vec![])
+            .shapes
+            .iter()
+            .find_map(|shape| {
+                if let egui::Shape::Text(t) = &shape.shape
+                    && t.galley.text().contains(label)
+                    && (!right || t.visual_bounding_rect().center().x > 560.0)
+                {
+                    Some(t.visual_bounding_rect().center())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| panic!("missing {label}"))
+    };
+    let click = |app: &mut NativeApp, label: &str, right| {
+        let pos = find(app, label, right);
+        render(app, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            render(
+                app,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: Default::default(),
+                }],
+            );
+        }
+    };
+    click(&mut app, "Set up WinUSB", true);
+    assert!(app.review.is_none());
+    click(&mut app, "Set up WinUSB", false);
+    assert!(app.review.is_some());
+    find(&mut app, "oem46.inf", false);
+    app.adapters[0].windows.as_mut().unwrap().driver_inf = Some("oem99.inf".into());
+    find(&mut app, "Code 31", false);
+    assert!(app.review.is_none());
+    click(&mut app, "Select a controller", false);
+    find(&mut app, "Set up WinUSB to scan", false);
+    click(&mut app, "Select a controller", false);
+    app.adapters[1].windows = None;
+    app.adapters[1].driver = Some("WinUSB".into());
+    app.peers.insert(
+        app.config.controllers[1].id.clone(),
+        vec![DiscoveredPeer {
+            peer: BluetoothAddress {
+                address: "02:00:00:00:00:12".into(),
+                kind: BluetoothAddressKind::Random,
+            },
+            name: Some("Synthetic right".into()),
+            rssi: -41,
+        }],
+    );
+    click(&mut app, "Select a controller", true);
+    click(&mut app, "Synthetic right", true);
+    assert_eq!(
+        app.config.controllers[1].bluetooth_address.as_deref(),
+        Some("02:00:00:00:00:12")
+    );
+    assert!(app.config.controllers[1].address_is_random);
+    assert!(app.config.controllers[0].bluetooth_address.is_none());
+    assert!(app.setup_dirty && app.scanning.is_empty() && !app.action_pending);
+    click(&mut app, "Synthetic right", true);
+    click(&mut app, "No controller", true);
+    assert!(app.config.controllers[1].bluetooth_address.is_none());
+}

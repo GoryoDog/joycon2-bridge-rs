@@ -105,3 +105,13 @@ Actual device acceptance remains NOT_RUN.
 [RC6](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.6)
 is PUBLISHED_PRERELEASE. The [validation record](validation.md) links the four
 successful jobs, public asset audit and outstanding hardware checks.
+
+## RC7 setup corrections
+
+The integrator owns the shared Windows executor, radio receipts, GUI, AEL,
+verification and prerelease from main f844cca. Linux workspace tests passed
+(143) plus the separate VIIPER synthetic host test and both extractor tests.
+The signed usbip2_ude.inf from the RC6 runtime reports DriverVer 12.1.30.403.
+The release label 0.9.8.1 stays in the bundle and v1 ledger. See the
+[native selection check](design/verification.md#rc7-controller-selection).
+Physical binding, recovery, virtual device creation and interoperability remain NOT_RUN.

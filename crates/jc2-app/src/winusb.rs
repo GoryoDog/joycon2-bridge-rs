@@ -29,16 +29,20 @@ fn instance_id(adapter: &str) -> Result<&str, String> {
     Ok(id)
 }
 
-pub(crate) fn apply(adapter_id: &str, restore: bool) -> Result<(String, bool), String> {
+pub(crate) fn apply(
+    adapter_id: &str,
+    restore: bool,
+    expected_inf: Option<&str>,
+) -> Result<(String, bool), String> {
     let id = instance_id(adapter_id)?;
     #[cfg(windows)]
     {
         let _exclusive = registry::Exclusive::acquire()?;
-        change(&windows::SetupApi, id, restore)
+        change_checked(&windows::SetupApi, id, restore, expected_inf)
     }
     #[cfg(not(windows))]
     {
-        let _ = (id, restore);
+        let _ = (id, restore, expected_inf);
         Err("UB500 driver changes require Windows.".into())
     }
 }
@@ -57,22 +61,75 @@ mod policy {
     use super::{BT_RADIO, UB500};
 
     #[derive(Clone, Copy)]
-    pub(super) struct Driver {
+    pub(super) struct Driver<'a> {
         pub service: &'static str,
-        pub inf: &'static str,
-        pub model: &'static str,
+        pub inf: &'a str,
+        pub digest: Option<&'a [u8; 32]>,
+        pub model: &'a str,
     }
 
-    pub(super) const WINUSB: Driver = Driver {
+    pub(super) const WINUSB: Driver<'static> = Driver {
+        digest: None,
         service: "WinUSB",
         inf: "winusb.inf",
         model: r"USB\MS_COMP_WINUSB",
     };
-    pub(super) const BLUETOOTH: Driver = Driver {
+    pub(super) const BLUETOOTH: Driver<'static> = Driver {
+        digest: None,
         service: "BTHUSB",
         inf: "bth.inf",
         model: BT_RADIO,
     };
+
+    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct Oem {
+        pub inf: String,
+        pub model: String,
+        pub digest: [u8; 32],
+    }
+
+    impl Oem {
+        pub fn validate(&self) -> Result<(), String> {
+            let digits = self
+                .inf
+                .strip_prefix("oem")
+                .and_then(|s| s.strip_suffix(".inf"))
+                .unwrap_or("");
+            let model = self.model.to_ascii_uppercase();
+            if digits.is_empty()
+                || digits.len() > 10
+                || !digits.bytes().all(|b| b.is_ascii_digit())
+                || !(model == UB500
+                    || model
+                        .strip_prefix(UB500)
+                        .and_then(|s| s.strip_prefix("&REV_"))
+                        .is_some_and(|rev| {
+                            rev.len() == 4 && rev.bytes().all(|b| b.is_ascii_hexdigit())
+                        }))
+            {
+                return Err(
+                    "Expected a Windows OEM INF for this exact UB500 hardware model.".into(),
+                );
+            }
+            Ok(())
+        }
+    }
+
+    pub(super) fn bluetooth(origin: Option<&Oem>) -> Result<Driver<'_>, String> {
+        match origin {
+            None => Ok(BLUETOOTH),
+            Some(oem) => {
+                oem.validate()?;
+                Ok(Driver {
+                    inf: &oem.inf,
+                    model: &oem.model,
+                    digest: Some(&oem.digest),
+                    ..BLUETOOTH
+                })
+            }
+        }
+    }
 
     #[derive(Clone)]
     pub(super) struct State {
@@ -82,6 +139,7 @@ mod policy {
         pub service: String,
         pub inf: String,
         pub started: bool,
+        pub oem: Option<Oem>,
     }
 
     impl State {
@@ -93,11 +151,21 @@ mod policy {
             {
                 return Err("The selected UB500 radio changed or is not present.".into());
             }
+            if let Some(hash) = driver.digest
+                && (!has(&self.hardware_ids, driver.model)
+                    || !self.oem.as_ref().is_some_and(|o| {
+                        &o.digest == hash
+                            && o.model.eq_ignore_ascii_case(driver.model)
+                            && o.inf.eq_ignore_ascii_case(driver.inf)
+                    }))
+            {
+                return Err("The recorded UB500 Bluetooth package or model changed.".into());
+            }
             if !driver.service.eq_ignore_ascii_case(&self.service)
                 || !driver.inf.eq_ignore_ascii_case(&self.inf)
             {
                 return Err(format!(
-                    "Expected Windows {} ({}), found {} ({}). Refresh the inventory. OEM drivers are not replaced.",
+                    "Expected {} ({}), found {} ({}). Refresh adapters and check the driver.",
                     driver.service, driver.inf, self.service, self.inf
                 ));
             }
@@ -113,16 +181,23 @@ mod policy {
 
     // Persist intent before changing a driver. Intent alone is never proof
     // of ownership. OS acceptance authorizes recovery even if PnP is slow.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub(super) enum Receipt {
         Binding = 1,
         Owned = 2,
         Restoring = 3,
     }
 
+    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct Record {
+        pub phase: Receipt,
+        pub oem: Option<Oem>,
+    }
+
     pub(super) trait Journal {
-        fn list(&self) -> Result<Vec<(String, Receipt)>, String>;
-        fn record(&self, id: &str, receipt: Receipt) -> Result<(), String>;
+        fn list(&self) -> Result<Vec<(String, Record)>, String>;
+        fn record(&self, id: &str, receipt: Record) -> Result<(), String>;
         fn forget(&self, id: &str) -> Result<(), String>;
     }
 
@@ -154,17 +229,17 @@ mod policy {
     fn restore_one(
         api: &(impl Backend + Journal),
         id: &str,
-        receipt: Receipt,
+        receipt: Record,
     ) -> Result<bool, String> {
         let state = api.read(id)?;
-        if state.verify(id, BLUETOOTH).is_ok() {
+        if state.verify(id, bluetooth(receipt.oem.as_ref())?).is_ok() {
             // Windows may park a second Bluetooth adapter. The binding
             // itself is already restored even if the radio has not started.
             api.forget(id)?;
             return Ok(false);
         }
         state.verify(id, WINUSB)?;
-        match receipt {
+        match receipt.phase {
             Receipt::Binding => Err(
                 "The bind was interrupted. Review this UB500 and use Restore Bluetooth manually."
                     .into(),
@@ -179,26 +254,54 @@ mod policy {
         id: &str,
         restore: bool,
     ) -> Result<(String, bool), String> {
-        let (from, to) = if restore {
-            (WINUSB, BLUETOOTH)
+        change_checked(api, id, restore, None)
+    }
+
+    pub(super) fn change_checked(
+        api: &(impl Backend + Journal),
+        id: &str,
+        restore: bool,
+        expected_inf: Option<&str>,
+    ) -> Result<(String, bool), String> {
+        let state = api.read(id)?;
+        // The GUI passes the basename displayed at review only as a comparison.
+        // Neither it nor a user profile supplies a package to install.
+        if expected_inf.is_some_and(|inf| !state.inf.eq_ignore_ascii_case(inf))
+            || (!restore && state.oem.is_some() && expected_inf.is_none())
+        {
+            return Err("Confirm the current Bluetooth INF on this UB500 before switching.".into());
+        }
+        let history = api
+            .list()?
+            .into_iter()
+            .find(|(entry, _)| entry.eq_ignore_ascii_case(id))
+            .map(|(_, r)| r);
+        let origin = if restore {
+            history.as_ref().and_then(|record| record.oem.as_ref())
         } else {
-            (BLUETOOTH, WINUSB)
+            state.oem.as_ref()
         };
-        api.read(id)?.verify(id, from)?;
-        // Manual restore also works for a legacy, explicitly selected
-        // adapter. Never acquire ownership merely by restoring it.
-        let tracked = if restore {
-            api.list()?
-                .iter()
-                .any(|(entry, _)| entry.eq_ignore_ascii_case(id))
-        } else {
-            api.record(id, Receipt::Binding)?;
-            true
+        let bt = bluetooth(origin)?;
+        let (from, to) = if restore { (WINUSB, bt) } else { (bt, WINUSB) };
+        state.verify(id, from)?;
+        let record = |phase| Record {
+            phase,
+            oem: origin.cloned(),
         };
+        let tracked = history.is_some() || !restore;
+        if !restore {
+            if history
+                .as_ref()
+                .is_some_and(|old| old.oem.as_ref() != origin)
+            {
+                return Err("The saved Bluetooth package differs. Check the previous binding before retrying.".into());
+            }
+            api.record(id, record(Receipt::Binding))?;
+        }
         let restart = match api.install(id, from, to) {
             Ok(restart) => restart,
             Err(error) => {
-                if !restore && api.read(id).and_then(|s| s.verify(id, BLUETOOTH)).is_ok() {
+                if !restore && api.read(id).and_then(|s| s.verify(id, from)).is_ok() {
                     api.forget(id)?;
                 }
                 return Err(error);
@@ -207,11 +310,11 @@ mod policy {
         if tracked {
             api.record(
                 id,
-                if restore {
+                record(if restore {
                     Receipt::Restoring
                 } else {
                     Receipt::Owned
-                },
+                }),
             )?;
         }
         if restart {
@@ -261,12 +364,16 @@ mod tests {
     const FIRST: &str = r"usb\vid_2357&pid_0604\6&0123abc&0&1";
     const SECOND: &str = r"usb\vid_2357&pid_0604\6&0123abc&0&2";
 
+    fn inbox(phase: Receipt) -> Record {
+        Record { phase, oem: None }
+    }
+
     struct Mock {
         state: RefCell<State>,
-        entries: RefCell<Vec<(String, Receipt)>>,
+        entries: RefCell<Vec<(String, Record)>>,
         fail_record: Option<Receipt>,
         install_result: Result<bool, String>,
-        calls: RefCell<Vec<(String, &'static str)>>,
+        calls: RefCell<Vec<(String, String)>>,
         started: bool,
     }
 
@@ -282,6 +389,7 @@ mod tests {
                     compatible_ids: "USB\\Class_E0&SubClass_01&Prot_01\0USB\\Class_E0\0\0".into(),
                     service: "BTHUSB".into(),
                     inf: "bth.inf".into(),
+                    oem: None,
                     started: false, // Windows may have parked the second radio.
                 }),
                 install_result: Ok(false),
@@ -292,11 +400,11 @@ mod tests {
     }
 
     impl Journal for Mock {
-        fn list(&self) -> Result<Vec<(String, Receipt)>, String> {
+        fn list(&self) -> Result<Vec<(String, Record)>, String> {
             Ok(self.entries.borrow().clone())
         }
-        fn record(&self, id: &str, receipt: Receipt) -> Result<(), String> {
-            if self.fail_record == Some(receipt) {
+        fn record(&self, id: &str, receipt: Record) -> Result<(), String> {
+            if self.fail_record == Some(receipt.phase) {
                 return Err("journal unavailable".into());
             }
             self.forget(id)?;
@@ -316,11 +424,16 @@ mod tests {
             Ok(self.state.borrow().clone())
         }
         fn install(&self, id: &str, _: Driver, to: Driver) -> Result<bool, String> {
-            self.calls.borrow_mut().push((id.into(), to.model));
+            self.calls.borrow_mut().push((id.into(), to.model.into()));
             if self.install_result == Ok(false) {
                 let mut s = self.state.borrow_mut();
                 s.service = to.service.into();
                 s.inf = to.inf.into();
+                s.oem = to.digest.map(|digest| Oem {
+                    inf: to.inf.into(),
+                    model: to.model.into(),
+                    digest: *digest,
+                });
                 s.started = self.started;
             }
             self.install_result.clone()
@@ -350,8 +463,8 @@ mod tests {
         assert_eq!(
             *mock.calls.borrow(),
             [
-                (FIRST.into(), r"USB\MS_COMP_WINUSB"),
-                (FIRST.into(), BT_RADIO)
+                (FIRST.into(), r"USB\MS_COMP_WINUSB".into()),
+                (FIRST.into(), BT_RADIO.into())
             ]
         );
         mock.state.borrow_mut().inf = "oem42.inf".into();
@@ -359,6 +472,57 @@ mod tests {
         mock.state.borrow_mut().service = "WinUSB".into();
         assert!(change(&mock, id, true).is_err());
         assert_eq!(mock.calls.borrow().len(), 2);
+    }
+
+    #[test]
+    fn confirmed_oem_radio_restores_its_original_package_only() {
+        let mock = Mock::default();
+        let original = Oem {
+            inf: "oem46.inf".into(),
+            model: format!("{UB500}&REV_0200"),
+            digest: [46; 32],
+        };
+        {
+            let mut state = mock.state.borrow_mut();
+            state.inf.clone_from(&original.inf);
+            state.oem = Some(original.clone());
+        }
+        for invalid in [
+            "oem.inf",
+            r"..\oem46.inf",
+            "oem-1.inf",
+            "oem46.inf.exe",
+            "oem46.inf\0",
+        ] {
+            assert!(
+                Oem {
+                    inf: invalid.into(),
+                    ..original.clone()
+                }
+                .validate()
+                .is_err()
+            );
+        }
+        assert!(change(&mock, FIRST, false).is_err());
+        assert!(change_checked(&mock, FIRST, false, Some("oem45.inf")).is_err());
+        assert!(change_checked(&mock, SECOND, false, Some("oem46.inf")).is_err());
+        mock.state.borrow_mut().oem.as_mut().unwrap().model = format!("{UB500}&REV_9999");
+        assert!(change_checked(&mock, FIRST, false, Some("oem46.inf")).is_err());
+        mock.state.borrow_mut().oem = Some(original.clone());
+        assert!(mock.calls.borrow().is_empty());
+        change_checked(&mock, FIRST, false, Some("oem46.inf")).unwrap();
+        assert_eq!(mock.list().unwrap()[0].1.oem.as_ref(), Some(&original));
+        assert_eq!(mock.state.borrow().inf, "winusb.inf");
+        assert!(!restore_all(&mock).unwrap());
+        assert_eq!(mock.state.borrow().oem.as_ref(), Some(&original));
+        assert_eq!(
+            mock.calls.borrow()[1],
+            (FIRST.into(), original.model.clone())
+        );
+        assert!(mock.list().unwrap().is_empty());
+        change_checked(&mock, FIRST, false, Some("oem46.inf")).unwrap();
+        change(&mock, FIRST, true).unwrap();
+        assert_eq!(mock.state.borrow().inf, "oem46.inf");
     }
 
     #[test]
@@ -392,7 +556,10 @@ mod tests {
     fn uninstall_restores_only_tracked_windows_bindings_and_retries_safely() {
         let mut mock = Mock::default();
         change(&mock, FIRST, false).unwrap();
-        assert_eq!(mock.list().unwrap(), [(FIRST.into(), Receipt::Owned)]);
+        assert_eq!(
+            mock.list().unwrap(),
+            [(FIRST.into(), inbox(Receipt::Owned))]
+        );
         mock.state.borrow_mut().instance = SECOND.into();
         assert!(restore_all(&mock).is_err());
         mock.state.borrow_mut().instance = FIRST.into();
@@ -407,8 +574,8 @@ mod tests {
         assert_eq!(
             *mock.calls.borrow(),
             [
-                (FIRST.into(), WINUSB.model),
-                (FIRST.into(), BLUETOOTH.model)
+                (FIRST.into(), WINUSB.model.into()),
+                (FIRST.into(), BLUETOOTH.model.into())
             ]
         );
         // A matching legacy radio that lacks a receipt is not adopted.
@@ -423,10 +590,13 @@ mod tests {
     #[test]
     fn successful_adapter_is_retired_while_missing_adapter_remains_retryable() {
         let mock = Mock::default();
-        mock.record(SECOND, Receipt::Owned).unwrap();
+        mock.record(SECOND, inbox(Receipt::Owned)).unwrap();
         change(&mock, FIRST, false).unwrap();
         assert!(restore_all(&mock).unwrap_err().contains(SECOND));
-        assert_eq!(mock.list().unwrap(), [(SECOND.into(), Receipt::Owned)]);
+        assert_eq!(
+            mock.list().unwrap(),
+            [(SECOND.into(), inbox(Receipt::Owned))]
+        );
         {
             let mut state = mock.state.borrow_mut();
             state.instance = SECOND.into();
@@ -438,9 +608,9 @@ mod tests {
         assert_eq!(
             *mock.calls.borrow(),
             [
-                (FIRST.into(), WINUSB.model),
-                (FIRST.into(), BLUETOOTH.model),
-                (SECOND.into(), BLUETOOTH.model),
+                (FIRST.into(), WINUSB.model.into()),
+                (FIRST.into(), BLUETOOTH.model.into()),
+                (SECOND.into(), BLUETOOTH.model.into()),
             ]
         );
     }
@@ -461,10 +631,16 @@ mod tests {
             } else {
                 assert!(result.is_err());
             }
-            assert_eq!(mock.list().unwrap(), [(FIRST.into(), Receipt::Owned)]);
+            assert_eq!(
+                mock.list().unwrap(),
+                [(FIRST.into(), inbox(Receipt::Owned))]
+            );
             mock.install_result = Ok(true);
             assert!(restore_all(&mock).unwrap());
-            assert_eq!(mock.list().unwrap(), [(FIRST.into(), Receipt::Restoring)]);
+            assert_eq!(
+                mock.list().unwrap(),
+                [(FIRST.into(), inbox(Receipt::Restoring))]
+            );
             assert!(restore_all(&mock).unwrap());
             mock.state.borrow_mut().service = "BTHUSB".into();
             mock.state.borrow_mut().inf = "bth.inf".into();
@@ -484,11 +660,14 @@ mod tests {
         assert!(mock.calls.borrow().is_empty());
         mock.fail_record = Some(Receipt::Owned);
         assert!(change(&mock, FIRST, false).is_err());
-        assert_eq!(mock.list().unwrap(), [(FIRST.into(), Receipt::Binding)]);
+        assert_eq!(
+            mock.list().unwrap(),
+            [(FIRST.into(), inbox(Receipt::Binding))]
+        );
         assert!(restore_all(&mock).is_err());
         mock.fail_record = None;
-        mock.record(FIRST, Receipt::Owned).unwrap();
-        mock.record("foreign", Receipt::Owned).unwrap();
+        mock.record(FIRST, inbox(Receipt::Owned)).unwrap();
+        mock.record("foreign", inbox(Receipt::Owned)).unwrap();
         assert!(restore_all(&mock).is_err());
         assert_eq!(mock.calls.borrow().len(), 1);
     }

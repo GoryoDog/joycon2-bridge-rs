@@ -183,13 +183,17 @@ pub fn launch_winusb_setup(
     state_dir: &Path,
     adapter_id: &str,
     restore: bool,
+    expected_inf: Option<String>,
 ) -> Result<(String, bool), String> {
-    let args = vec![
+    let mut args = vec![
         "winusb".into(),
         if restore { "restore" } else { "bind" }.into(),
         "--adapter".into(),
         adapter_id.into(),
     ];
+    if let Some(inf) = expected_inf {
+        args.extend(["--expected-inf".into(), inf]);
+    }
     match elevated(state_dir, args)? {
         SetupReceipt::Adapter {
             adapter_id: id,

@@ -14,6 +14,7 @@ pub(super) struct Change {
     logical: AdapterId,
     device: String,
     location: String,
+    inf: Option<String>,
     restore: bool,
 }
 
@@ -160,6 +161,7 @@ impl NativeApp {
             logical: self.config.adapters[index].id.clone(),
             device: adapter.id.0.clone(),
             location: adapter.location.clone(),
+            inf: adapter.windows.as_ref().and_then(|w| w.driver_inf.clone()),
             restore,
         })
     }
@@ -224,6 +226,14 @@ impl NativeApp {
             Err(reason) => *reason,
             Ok(_) if self.radio_ready(index) => "Ready to scan",
             Ok(_) if restore => "Not ready to scan. Refresh adapters.",
+            Ok(change)
+                if change
+                    .inf
+                    .as_deref()
+                    .is_some_and(|inf| !inf.eq_ignore_ascii_case("bth.inf")) =>
+            {
+                "Verify Bluetooth driver"
+            }
             Ok(_) => "Switch to scan",
         };
         let (rect, clicked) = ui
@@ -282,12 +292,18 @@ impl NativeApp {
                 ui.label(RichText::new(side).strong());
                 caption(ui, &change.location);
                 caption(ui, &change.device);
+                if let Some(inf) = &change.inf {
+                    caption(ui, format!("Current driver · {inf}"));
+                    if !change.restore && !inf.eq_ignore_ascii_case("bth.inf") {
+                        ui.label("Windows will check the signed Bluetooth driver before switching. Keep this package installed to restore Bluetooth.");
+                    }
+                }
                 if let Some(code) = self.selected(index).and_then(|a| a.windows.as_ref()?.problem_code) {
                     caption(ui, format!("Device Manager warning · Code {code}"));
                 }
                 ui.add_space(8.0);
                 ui.label(if change.restore {
-                    "Switch only this adapter to the Windows Bluetooth driver. Any other apps using it through WinUSB will lose access. This side will need WinUSB again to use the bridge."
+                    "Restore the original Bluetooth driver for this adapter. Any other apps using it through WinUSB will lose access. This side will need WinUSB again to use the bridge."
                 } else {
                     "Windows Bluetooth devices using this adapter will disconnect. Make sure you have another way to use your mouse and keyboard."
                 });
@@ -336,7 +352,7 @@ impl NativeApp {
                     let _lock = storage::lock_idle_engine(&state)?;
                     storage::save_config(&path, &config)?;
                 }
-                storage::launch_winusb_setup(&state, &change.device, change.restore)
+                storage::launch_winusb_setup(&state, &change.device, change.restore, change.inf)
             })())
         });
     }
@@ -381,6 +397,7 @@ impl NativeApp {
                 logical: self.config.adapters[0].id.clone(),
                 device: self.adapters[0].id.0.clone(),
                 location: self.adapters[0].location.clone(),
+                inf: None,
                 restore: false,
             });
         }

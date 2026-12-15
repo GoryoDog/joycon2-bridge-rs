@@ -108,6 +108,7 @@ pub fn launch(
             "setup",
             "winusb",
             "warning",
+            "oem",
             "connected",
             "mode",
             "pressed",
@@ -120,7 +121,7 @@ pub fn launch(
         .contains(&options.state.as_str())
         {
             return Err(
-                "preview state must be setup, winusb, warning, connected, mode, pressed, slider, presets, optical, sensors or output".into(),
+                "preview state must be setup, winusb, warning, oem, connected, mode, pressed, slider, presets, optical, sensors or output".into(),
             );
         }
         if !options.width.is_finite()
@@ -430,6 +431,7 @@ impl NativeApp {
         if self.preview() {
             return;
         }
+        self.peers.remove(&controller);
         self.scanning.insert(controller.clone());
         self.spawn(context, move || Completion::Scan {
             controller,
@@ -641,9 +643,23 @@ impl NativeApp {
         self.loaded = true;
         self.status_known = true;
         self.mock_mode = true;
-        self.setup_open = matches!(state, "setup" | "winusb" | "warning");
+        self.setup_open = matches!(state, "setup" | "winusb" | "warning" | "oem");
         if self.setup_open {
             self.prepare_adapter_preview(state == "winusb");
+            if state == "oem" {
+                for (index, adapter) in self.adapters.iter_mut().enumerate() {
+                    adapter.driver = Some("BTHUSB".into());
+                    adapter.location = format!("Port_#{:04}.Hub_#0012", index + 1);
+                    adapter.windows = Some(jc2_transport::WindowsAdapterStatus {
+                        problem_code: Some(if index == 0 { 31 } else { 14 }),
+                        started: false,
+                        transport_visible: false,
+                        driver_inf: Some("oem46.inf".into()),
+                        setup_blocked: (index == 1)
+                            .then(|| "Restart Windows before changing this UB500.".into()),
+                    });
+                }
+            }
             if state == "warning" {
                 self.adapters[0].windows = Some(jc2_transport::WindowsAdapterStatus {
                     problem_code: Some(10),

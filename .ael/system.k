@@ -468,7 +468,7 @@ ael.Flow("output_failure_cleanup") {
 
 ael.Invariant("owned_install_plans") {
     title = "Owned install plans"
-    statement = "Install plans require matching application ownership and controller ancestry before proposing changes to an existing virtual hub or controller."
+    statement = "Install plans require matching application ownership and controller ancestry before proposing changes to an existing virtual hub or controller. Inventory never creates missing markers. Only a newly registered controller receives a new marker. Windows DriverVer and upstream package release are checked separately."
     category = "safety"
     scope = [ref.component("output")]
 }
@@ -491,7 +491,7 @@ impl.Bind(ref.component("output").operation("close")) {
 impl.Bind(ref.component("output").operation("plan_install")) { code = [impl.symbol("plan", "crates/jc2-output/src/installer.rs")] }
 impl.Bind(ref.component("output").operation("apply_install")) { code = [impl.symbol("apply", "crates/jc2-output/src/windows.rs")] }
 impl.Bind(ref.invariant("owned_install_plans")) {
-    verified_by = [impl.symbol("physical_or_foreign_matching_devices_are_not_adopted", "crates/jc2-output/src/installer.rs"), impl.symbol("busy_or_global_installations_fail_without_broader_fallback", "crates/jc2-output/src/installer.rs"), impl.symbol("creating_a_scoped_controller_cannot_upgrade_a_foreign_shared_driver", "crates/jc2-output/src/installer.rs"), impl.symbol("absent_owned_device_allows_only_ledger_finalization_and_never_adoption", "crates/jc2-output/src/installer.rs")]
+    verified_by = [impl.symbol("missing_controller_key_is_unowned_and_marker_is_write_once", "crates/jc2-output/src/windows.rs"), impl.symbol("windows_driver_version_is_distinct_from_release_version", "crates/jc2-output/src/installer.rs"), impl.symbol("physical_or_foreign_matching_devices_are_not_adopted", "crates/jc2-output/src/installer.rs"), impl.symbol("busy_or_global_installations_fail_without_broader_fallback", "crates/jc2-output/src/installer.rs"), impl.symbol("creating_a_scoped_controller_cannot_upgrade_a_foreign_shared_driver", "crates/jc2-output/src/installer.rs"), impl.symbol("absent_owned_device_allows_only_ledger_finalization_and_never_adoption", "crates/jc2-output/src/installer.rs")]
 }
 
 impl.Bind(ref.constraint("local_control_endpoints")) {
@@ -558,7 +558,7 @@ impl.Bind(ref.component("transport")) {
 
 ael.Constraint("explicit_adapter_setup") {
     title = "Explicit one-adapter setup"
-    statement = "The installer provisions verified VIIPER output on the owned virtual hub by default. Setup lists present UB500 devices by exact instance even without a working USB interface. Binding requires separate confirmation for one selected UB500. Restoration requires explicit selection or an uninstall request with a matching machine receipt. Ambiguous or foreign bindings fail closed."
+    statement = "The installer provisions verified VIIPER output on the owned virtual hub by default. Setup lists present UB500 devices by exact instance even without a working USB interface. The controller picker opens before scanning. Binding requires separate confirmation for one selected UB500. OEM BTHUSB requires a unique signed matching model and a machine record of the original package for exact restoration. Restoration requires explicit selection or an uninstall request with a matching machine receipt. Ambiguous or foreign bindings fail closed."
     category = "security"
     scope = [ref.component("app"), ref.component("release_tools")]
 }
@@ -572,6 +572,9 @@ ael.Constraint("motion_provenance") {
 
 impl.Bind(ref.constraint("explicit_adapter_setup")) {
     verified_by = [
+        impl.symbol("confirmed_oem_radio_restores_its_original_package_only", "crates/jc2-app/src/winusb.rs")
+        impl.symbol("binding_history_preserves_legacy_dwords_and_oem_identity", "crates/jc2-app/src/winusb/registry.rs")
+        impl.symbol("controller_dropdown_opens_before_scan_and_selects_only_its_own_peer", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("hardware_changes_require_an_idle_engine", "crates/jc2-app/src/storage.rs")
         impl.symbol("present_parked_radio_survives_missing_interface_and_reordered_inventory", "crates/jc2-app/src/winusb/inventory.rs")
         impl.symbol("warning_radio_is_selectable_but_only_verified_setup_can_open_review", "crates/jc2-app/src/ui/tests.rs")

@@ -13,7 +13,8 @@ use windows_sys::Win32::{
     System::SystemInformation::GetSystemWindowsDirectoryW,
 };
 
-use super::{Backend, Driver, State};
+use super::{Backend, Driver, Oem, State, bluetooth};
+use sha2::{Digest, Sha256};
 
 pub(super) struct SetupApi;
 
@@ -33,14 +34,32 @@ fn string(data: &[u16]) -> Result<String, String> {
     String::from_utf16(&data[..len]).map_err(|_| "Invalid SetupAPI string".into())
 }
 
-fn system_inf(driver: Driver) -> Result<String, String> {
+fn inf_path(name: &str) -> Result<String, String> {
     // Do not trust %SystemRoot% or any path from the command line.
     let mut path = [0; 260];
     let count = unsafe { GetSystemWindowsDirectoryW(path.as_mut_ptr(), path.len() as u32) };
     if count == 0 || count as usize >= path.len() {
         return Err("Cannot locate the Windows INF directory.".into());
     }
-    Ok(format!(r"{}\INF\{}", string(&path)?, driver.inf))
+    Ok(format!(r"{}\INF\{}", string(&path)?, name))
+}
+
+fn digest(name: &str) -> Result<[u8; 32], String> {
+    let data =
+        std::fs::read(inf_path(name)?).map_err(|err| format!("Read installed {name}: {err}"))?;
+    Ok(Sha256::digest(data).into())
+}
+
+fn system_inf(driver: Driver) -> Result<String, String> {
+    if let Some(expected) = driver.digest
+        && digest(driver.inf)? != *expected
+    {
+        return Err(format!(
+            "The original Bluetooth package {} has changed. Check Device Manager.",
+            driver.inf
+        ));
+    }
+    inf_path(driver.inf)
 }
 
 struct Set(HDEVINFO);
@@ -167,6 +186,27 @@ impl Set {
                 _ => {} // A second inbox Bluetooth radio may not have started.
             }
         }
+        let service = self.property(device, &DEVPKEY_Device_Service, DEVPROP_TYPE_STRING)?;
+        let inf = self.property(device, &DEVPKEY_Device_DriverInfPath, DEVPROP_TYPE_STRING)?;
+        let oem = if service.eq_ignore_ascii_case("BTHUSB") && !inf.eq_ignore_ascii_case("bth.inf")
+        {
+            let mut oem = Oem {
+                inf: inf.to_ascii_lowercase(),
+                model: self
+                    .property(
+                        device,
+                        &DEVPKEY_Device_MatchingDeviceId,
+                        DEVPROP_TYPE_STRING,
+                    )?
+                    .to_ascii_uppercase(),
+                digest: [0; 32],
+            };
+            oem.validate()?;
+            oem.digest = digest(&oem.inf)?;
+            Some(oem)
+        } else {
+            None
+        };
         Ok(State {
             instance,
             hardware_ids: self.property(
@@ -179,8 +219,9 @@ impl Set {
                 &DEVPKEY_Device_CompatibleIds,
                 DEVPROP_TYPE_STRING_LIST,
             )?,
-            service: self.property(device, &DEVPKEY_Device_Service, DEVPROP_TYPE_STRING)?,
-            inf: self.property(device, &DEVPKEY_Device_DriverInfPath, DEVPROP_TYPE_STRING)?,
+            service,
+            inf,
+            oem,
             started,
         })
     }
@@ -188,7 +229,7 @@ impl Set {
     fn build(&self, target: Driver) -> Result<(), String> {
         // A device-specific class list would be restricted to the current
         // class (Bluetooth or USBDevice). Build one classless in-memory list
-        // containing only this inbox INF, then inherit it into one devnode.
+        // containing only this verified INF, then inherit it into one devnode.
         let mut p = SP_DEVINSTALL_PARAMS_W {
             cbSize: size_of::<SP_DEVINSTALL_PARAMS_W>() as u32,
             ..Default::default()
@@ -206,7 +247,7 @@ impl Set {
         p.FlagsEx |= DI_FLAGSEX_ALLOWEXCLUDEDDRVS | DI_FLAGSEX_NO_CLASSLIST_NODE_MERGE;
         check(
             unsafe { SetupDiSetDeviceInstallParamsW(self.0, null(), &p) },
-            "Limit driver search to the inbox INF",
+            "Limit driver search to one INF",
         )?;
         let action = format!("Read Windows {}", target.inf);
         check(
@@ -259,7 +300,7 @@ impl Set {
                         null_mut(),
                     )
                 },
-                "Read inbox driver details",
+                "Read driver details",
             )?;
             let offset = std::mem::offset_of!(SP_DRVINFO_DETAIL_DATA_W, HardwareID);
             // SAFETY: the start is u16-aligned and the slice ends at the buffer's end.
@@ -281,13 +322,18 @@ impl Set {
                 unsafe { SetupDiGetDriverInstallParamsW(self.0, device, &driver, &mut params) },
                 "Read driver trust flags",
             )?;
-            let required = DNF_INBOX_DRIVER | DNF_INF_IS_SIGNED;
+            let required = DNF_INF_IS_SIGNED
+                | if target.digest.is_none() {
+                    DNF_INBOX_DRIVER
+                } else {
+                    0
+                };
             if !inf.eq_ignore_ascii_case(&expected)
                 || params.Flags & (required | DNF_BAD_DRIVER) != required
                 || selected.is_some()
             {
                 return Err(format!(
-                    "Ambiguous or untrusted inbox driver {inf} (flags {:#x}).",
+                    "Ambiguous or untrusted driver {inf} (flags {:#x}).",
                     params.Flags
                 ));
             }
@@ -358,7 +404,7 @@ pub(super) fn present_radios() -> Result<Vec<super::inventory::Radio>, String> {
             let driver = if state.service.eq_ignore_ascii_case(super::WINUSB.service) {
                 super::WINUSB
             } else {
-                super::BLUETOOTH
+                bluetooth(state.oem.as_ref())?
             };
             state.verify(&instance, driver)?;
             if Some(&state.service) != service.as_ref() || Some(&state.inf) != inf.as_ref() {
@@ -403,11 +449,22 @@ impl Backend for SetupApi {
         set.build(to)?;
         let device = set.open(id, DIOD_INHERIT_CLASSDRVS)?;
         let model = set.model(Some(&device), to)?;
-        set.state(&device)?.verify(id, from)?;
+        let live = set.state(&device)?;
+        live.verify(id, from)?;
+        if to.digest.is_some()
+            && !live
+                .hardware_ids
+                .split('\0')
+                .any(|s| s.eq_ignore_ascii_case(to.model))
+        {
+            return Err(
+                "The original Bluetooth driver does not match the current radio revision.".into(),
+            );
+        }
         let mut reboot = 0;
         check(
             unsafe { DiInstallDevice(null_mut(), set.0, &device, &model, 0, &mut reboot) },
-            "Install the selected inbox driver on this UB500. Check Device Manager before retrying",
+            "Install the selected signed driver on this UB500. Check Device Manager before retrying",
         )?;
         Ok(reboot != 0)
     }

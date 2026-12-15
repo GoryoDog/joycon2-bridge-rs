@@ -395,57 +395,96 @@ impl NativeApp {
             self.adapter_picker(ui, adapter_index);
         });
         self.adapter_action(ui, adapter_index);
-        ui.add_enabled_ui(editable, |ui| {
-            ui.add_space(8.0);
-            caption(ui, "Bluetooth controller");
-            let mut address = self.config.controllers[index]
-                .bluetooth_address
-                .clone()
-                .unwrap_or_default();
-            let response = ui.add_sized(
-                [ui.available_width(), 40.0],
-                egui::TextEdit::singleline(&mut address)
-                    .vertical_align(Align::Center)
-                    .margin(Margin::symmetric(16, 8))
-                    .hint_text("Select below, or enter an address"),
-            );
-            self.layout.controls.push(response.rect);
-            if response.changed() {
-                self.set_controller_peer(index, &address, controller.address_is_random);
-            }
-            if let Some(peers) = self.peers.get(&controller.id)
-                && !peers.is_empty()
-            {
-                let mut chosen = None;
-                egui::ComboBox::from_id_salt("nearby-controller")
-                    .width(ui.available_width())
-                    .selected_text("Choose a discovered controller")
-                    .show_ui(ui, |ui| {
-                        for peer in peers {
-                            let label = format!(
-                                "{} · {}",
-                                peer.name.as_deref().unwrap_or("Unnamed device"),
-                                peer.peer.address
-                            );
-                            if ui.selectable_label(false, label).clicked() {
-                                chosen = Some(peer.peer.clone());
-                            }
-                        }
-                    });
-                if let Some(peer) = chosen {
-                    self.set_controller_peer(
-                        index,
-                        &peer.address,
-                        peer.kind == BluetoothAddressKind::Random,
-                    );
-                }
-            }
-        });
-        ui.add_space(8.0);
         let searching = self.scanning.contains(&controller.id);
         let device = self.config.adapters[adapter_index].device_id.clone();
         let enabled = editable && !self.mock_mode && self.radio_ready(adapter_index);
-        if widgets::button(
+        let mut scan_requested = false;
+        ui.add_enabled_ui(editable, |ui| {
+            ui.add_space(8.0);
+            caption(ui, "Bluetooth controller");
+            let peers = self
+                .peers
+                .get(&controller.id)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let address = controller.bluetooth_address.as_deref();
+            let is_selected = |p: &super::DiscoveredPeer| {
+                address.is_some_and(|a| a.eq_ignore_ascii_case(&p.peer.address))
+                    && controller.address_is_random == (p.peer.kind == BluetoothAddressKind::Random)
+            };
+            let label = |p: &super::DiscoveredPeer| {
+                format!(
+                    "{} · {}",
+                    p.name.as_deref().unwrap_or("Unnamed device"),
+                    p.peer.address
+                )
+            };
+            let selected = peers
+                .iter()
+                .find(|p| is_selected(p))
+                .map(label)
+                .or_else(|| address.map(str::to_owned))
+                .unwrap_or_else(|| {
+                    if searching {
+                        "Searching…"
+                    } else {
+                        "Select a controller"
+                    }
+                    .into()
+                });
+            let mut chosen = None;
+            let mut clear = false;
+            let picker = egui::ComboBox::from_id_salt("nearby-controller")
+                .width(ui.available_width())
+                .truncate()
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    if peers.is_empty() {
+                        caption(
+                            ui,
+                            if self.mock_mode {
+                                "Turn off simulation to scan."
+                            } else if !enabled {
+                                "Set up WinUSB to scan this side."
+                            } else if self.peers.contains_key(&controller.id) {
+                                "No controllers found. Wake the controller and retry."
+                            } else {
+                                "Put the Joy-Con 2 in pairing mode."
+                            },
+                        );
+                    }
+                    if ui
+                        .selectable_label(address.is_none(), "No controller")
+                        .clicked()
+                    {
+                        clear = true;
+                    }
+                    for peer in peers {
+                        if ui
+                            .selectable_label(is_selected(peer), label(peer))
+                            .clicked()
+                        {
+                            chosen = Some(peer.peer.clone());
+                        }
+                    }
+                    if enabled && ui.selectable_label(false, "Scan for controllers").clicked() {
+                        scan_requested = true;
+                    }
+                    caption(ui, "Manual address in Connection details");
+                });
+            self.layout.controls.push(picker.response.rect);
+            if let Some(peer) = chosen {
+                self.set_controller_peer(
+                    index,
+                    &peer.address,
+                    peer.kind == BluetoothAddressKind::Random,
+                );
+            } else if clear {
+                self.set_controller_peer(index, "", false);
+            }
+        });
+        ui.add_space(8.0);
+        let clicked = widgets::button(
             ui,
             ("scan", &controller.id.0),
             ButtonSpec::secondary(
@@ -460,7 +499,10 @@ impl NativeApp {
             .enabled(enabled),
             effects,
         )
-        .1 && let Some(device) = device
+        .1;
+        if (clicked || scan_requested)
+            && enabled
+            && let Some(device) = device
         {
             self.scan_controller(
                 ui.ctx(),
@@ -475,7 +517,22 @@ impl NativeApp {
             .id_salt("details")
             .show(ui, |ui| {
                 ui.add_enabled_ui(editable, |ui| {
+                    caption(ui, "Bluetooth address");
+                    let mut address = self.config.controllers[index]
+                        .bluetooth_address
+                        .clone()
+                        .unwrap_or_default();
                     let mut random = self.config.controllers[index].address_is_random;
+                    let manual = ui.add_sized(
+                        [ui.available_width(), 40.0],
+                        egui::TextEdit::singleline(&mut address)
+                            .vertical_align(Align::Center)
+                            .margin(Margin::symmetric(16, 8))
+                            .hint_text("AA:BB:CC:DD:EE:FF"),
+                    );
+                    if manual.changed() {
+                        self.set_controller_peer(index, &address, random);
+                    }
                     if ui
                         .checkbox(&mut random, "Random Bluetooth address")
                         .changed()

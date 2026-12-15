@@ -138,8 +138,11 @@ the direction. Cancel, Escape or backdrop dismissal leaves the device untouched.
 
 The bridge saves the selected configuration before requesting a bind. The GUI
 invokes the same executable's elevated CLI on a background thread. The helper
-checks the exact USB instance and inbox driver package. An unknown or OEM driver
-is outside the installation contract. After completion, including failures, the
+checks the exact USB instance, current INF and signed target. An OEM BTHUSB
+source requires explicit confirmation and a unique signed reverse model matching
+the UB500. OEM WinUSB remains unsupported. The Bluetooth controller combo opens
+even before discovery, with separate results per side and manual entry under
+Connection details. After completion, including failures, the
 UI discards cached inventory and scan results and requests fresh enumeration.
 A reported restart blocks physical setup, scanning and native start in that
 window. The reminder lasts only for the current GUI session.

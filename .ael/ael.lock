@@ -86,7 +86,7 @@
     "constraint.explicit_adapter_setup": {
       "verifier_files": {
         "scripts/package-release.test.mjs": {
-          "content_hash": "881fc3260f844d41a1a67aa1bd343a4fc3e321c9c4689409e347d6ce8eae255f"
+          "content_hash": "25098742fbc52ab87f856115dc83f1f02f6406bb800b7ded26b0ae64cde918c7"
         }
       },
       "verifier_symbols": {
@@ -105,6 +105,11 @@
           "signature_hash": "c8168f71ec90fa331e051e9cad94fa10f06103168f61e19f0161cc4b810a68db",
           "body_hash": "df73044b2d00ed7b65ea72372a1ee5522bc5edba61ce71e99d0c614ebd5ab519"
         },
+        "crates::jc2-app::src::ui::tests::controller_dropdown_opens_before_scan_and_selects_only_its_own_peer": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "7a90c78ad5c17d122722b5b38a922317806991cca1071f95dc8179b10c96fc8d",
+          "body_hash": "9c8d85c8edca7cf41c043975b4d36b32785b1c2263c87ce5303b35333a56f0bb"
+        },
         "crates::jc2-app::src::ui::tests::warning_radio_is_selectable_but_only_verified_setup_can_open_review": {
           "file": "crates/jc2-app/src/ui/tests.rs",
           "signature_hash": "f8bbbd328adbfaceeddc1eeb537006304068265d0e34336583d73251f59d1dc6",
@@ -120,6 +125,16 @@
           "signature_hash": "a088d85edc7d2931169de9ac881ba919b6b351420b9d48bea9fe6a8a801ecc9d",
           "body_hash": "0a87faf8fdbc447a2e1ddf4ddb35d3c793a224d7f3494562fec8961d59f1d069"
         },
+        "crates::jc2-app::src::winusb::registry::binding_history_preserves_legacy_dwords_and_oem_identity": {
+          "file": "crates/jc2-app/src/winusb/registry.rs",
+          "signature_hash": "e15d3c7c795c520be91c2acbb5307724284e6ba1dcd5aecb203a8a2f479422ac",
+          "body_hash": "908a14b743d91c621460841d9def8843d61fc66c96e035748066ffdb0eaa5609"
+        },
+        "crates::jc2-app::src::winusb::tests::confirmed_oem_radio_restores_its_original_package_only": {
+          "file": "crates/jc2-app/src/winusb.rs",
+          "signature_hash": "98be5b1e18c202726b1a021b688128ad4e2fa243707f064bedf155e85b9e4a89",
+          "body_hash": "84d49f4f5d779703a297ea537d731ab66bc2f606248d319918ae46ef393249ae"
+        },
         "crates::jc2-app::src::winusb::tests::distinct_dongles_are_never_substituted": {
           "file": "crates/jc2-app/src/winusb.rs",
           "signature_hash": "426c7419ac562f959edd2c7610f1051ee9cbe84e3b7df4d303809c8f87487872",
@@ -133,7 +148,7 @@
         "crates::jc2-app::src::winusb::tests::only_the_selected_inbox_ub500_can_change_driver": {
           "file": "crates/jc2-app/src/winusb.rs",
           "signature_hash": "a7759c868f060722603ea7d617ed11998430149ebfe7f6cdc8c28a12406debda",
-          "body_hash": "06f7a7afcb77f0fca761db221132e13ab39f3f06491a0bbb3fdf0496d0b7592c"
+          "body_hash": "6aef3c5a6572a3265ff33a72519b36816671e585c885d9ae5d89ee85e1232ed1"
         },
         "crates::jc2-app::src::winusb::windows::read_only_inventory_excludes_children_and_non_ub500_devices": {
           "file": "crates/jc2-app/src/winusb/windows.rs",
@@ -338,22 +353,22 @@
         "crates::jc2-app::src::winusb::tests::reboot_and_timeout_preserve_recovery_without_repeating_mutations": {
           "file": "crates/jc2-app/src/winusb.rs",
           "signature_hash": "83fb69198a053cee8cb725c03e19f511c1fcb82a441bbc32d8088f9b8bd0e7d6",
-          "body_hash": "fcf49e56cfa904bd615238800f9d4376f040d898323b5a06325a3ec9cf202ff7"
+          "body_hash": "09647ac3f8e4592304cebb706b03c4c3916781fd506775251d2cd8408dd569f7"
         },
         "crates::jc2-app::src::winusb::tests::successful_adapter_is_retired_while_missing_adapter_remains_retryable": {
           "file": "crates/jc2-app/src/winusb.rs",
           "signature_hash": "05e13adaba47a86e287cefd7f41909be6c4164903eef0f7cb5c63c574d8b9b9c",
-          "body_hash": "37b0cb2a91eb3e6826f78a109cd4e349f99b15989a93f9507896d47c671d3e9a"
+          "body_hash": "6e8de16125c525a91bc50ec38627ca46f3344953a676654ac76d30eca06ebe50"
         },
         "crates::jc2-app::src::winusb::tests::unconfirmed_bind_or_invalid_history_never_authorizes_uninstall": {
           "file": "crates/jc2-app/src/winusb.rs",
           "signature_hash": "51f55b4f78f67ae41d4e813b06b1e00e81ea63ea50490eb3f178cff02e9bafc1",
-          "body_hash": "86ad254ad8913178885edca94209d602c8d8ee166a68674aaec4ab95180d61b0"
+          "body_hash": "c759fe1e7e5a6ee6cd6be14d085975164c92e510c3ce6862bac14a8153778f2a"
         },
         "crates::jc2-app::src::winusb::tests::uninstall_restores_only_tracked_windows_bindings_and_retries_safely": {
           "file": "crates/jc2-app/src/winusb.rs",
           "signature_hash": "7ebc0a46a64fc63905e4c5ae8090c8784284ccf257018a114869961a72dd86ac",
-          "body_hash": "df48e7e9367b5d95511d602c9f7f73ca9c92e8fa014ffe72ab6aeaeec7174696"
+          "body_hash": "0bb2dd8ac75a388d741b30ab8fe9b6eb84ba5224e6a3aa265670f99b770debd4"
         },
         "crates::jc2-output::src::installer::tests::removal_rejects_changed_or_ambiguous_subtrees_and_moved_markers": {
           "file": "crates/jc2-output/src/installer.rs",
@@ -396,12 +411,22 @@
         "crates::jc2-output::src::installer::tests::creating_a_scoped_controller_cannot_upgrade_a_foreign_shared_driver": {
           "file": "crates/jc2-output/src/installer.rs",
           "signature_hash": "dc2b8570002e792bb331cc4892f28dcaed27854516cfe1f35271e517ee625356",
-          "body_hash": "8ed3234f8bba3e3e99a35a2e942f7f7ea0242e8e6d1cc144ea932818ec0f150c"
+          "body_hash": "53fae2d611ac568c1d474d8d402a3293f1020e02db3c6e54e16760a921017b05"
         },
         "crates::jc2-output::src::installer::tests::physical_or_foreign_matching_devices_are_not_adopted": {
           "file": "crates/jc2-output/src/installer.rs",
           "signature_hash": "27ce990fffaa5875132405f158ad415d159690e7768ea9ed60372edc013e35ba",
           "body_hash": "894307c19670f575a97180a4820379bb25bd4b3cecccc3311e43a3cd5d362885"
+        },
+        "crates::jc2-output::src::installer::tests::windows_driver_version_is_distinct_from_release_version": {
+          "file": "crates/jc2-output/src/installer.rs",
+          "signature_hash": "cf227c076b0091c80f9829c59d54c32497ba014201645585a9cc72e3bedd758a",
+          "body_hash": "7dd901d1c02932c18c64d549a10b2918363f4154bc83aa728024b4111c3ce3a8"
+        },
+        "crates::jc2-output::src::windows::tests::missing_controller_key_is_unowned_and_marker_is_write_once": {
+          "file": "crates/jc2-output/src/windows.rs",
+          "signature_hash": "92ef75972cce4f2982c709e02c2d8cf5cfbe5045137a740937662e3197da4dbb",
+          "body_hash": "c43007eb8ebc6f7ecb673032d8c4e3798a9a0ec88b64d10d4ba8437912905f3f"
         }
       }
     },
@@ -522,7 +547,7 @@
       },
       "verifier_files": {
         "scripts/package-release.test.mjs": {
-          "content_hash": "881fc3260f844d41a1a67aa1bd343a4fc3e321c9c4689409e347d6ce8eae255f"
+          "content_hash": "25098742fbc52ab87f856115dc83f1f02f6406bb800b7ded26b0ae64cde918c7"
         },
         "scripts/prepare-driver-bundle.test.mjs": {
           "content_hash": "c2306a242da062804af54ed5e25536eb0ed96de6b843732b32353b18fafdd358"

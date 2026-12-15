@@ -170,10 +170,10 @@ claims that devices were connected during capture.
 ## RC3 adapter setup and motion evidence
 
 The Inno Setup installer stages the hash-checked Windows payload in Program Files.
-It creates a Start menu entry. No device changes occur during application install.
+It creates a Start menu entry. By default the installer requests owned virtual output setup. Physical radios require individual confirmation.
 The UI requires a unique selected radio, visible confirmation, and an idle engine.
 The helper runs the same executable with an explicit WinUSB subcommand via UAC,
-reopens the exact instance and selects a signed Windows inbox driver model.
+reopens the exact instance and selects the signed inbox WinUSB model or the recorded signed Bluetooth model.
 The helper returns a request-specific receipt. A required restart blocks further
 work in that GUI session. Subsequent discovery and ordinary-user scanning remain
 separate checks. A port-bound ID cannot distinguish identical replacements in
@@ -200,9 +200,9 @@ adapters, 13 for reboot and 14 for data cleanup. All failures abort uninstall.
 Interactive program-only removal skips the helper and preserves all state.
 
 The native HKLM\SOFTWARE\GoryoDog\JoyCon2Bridge\Bindings key records
-one DWORD per exact adapter ID. Binding intent (1) precedes a switch, OS
+one value per exact adapter ID. Inbox bindings retain the legacy DWORD. OEM BTHUSB uses a bounded REG_BINARY record containing the phase, published name, hardware model and SHA-256. The CLI can assert a current name but cannot supply a driver path. Binding intent (1) precedes a switch, OS
 acceptance (2) permits restoration, and accepted restore (3) awaits Bluetooth
-verification. A machine mutex serializes updates. A verified inbox Bluetooth
+verification. A machine mutex serializes updates. A verified original Bluetooth
 binding retires the receipt even for a parked radio. Missing devices, changed
 drivers and uncertain mutations preserve recovery evidence. Unrecorded RC3
 adapters require manual selection. The same instance ID may be reused if an

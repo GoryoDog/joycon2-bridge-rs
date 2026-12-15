@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+// DEVPKEY_Device_DriverVersion comes from the pinned UDE INF's DriverVer.
+// The bundle and the v1 ledger continue to identify the upstream release.
+pub(crate) const PNP_DRIVER_VERSION: &str = "12.1.30.403";
 pub const APP_ID: &str = "org.goryodog.joycon2-bridge-rs";
 pub const LEDGER_VERSION: u32 = 1;
 pub const FILTER_SHA256: &str = "b93a5fc3c23d56f9b49634742374e32f269e53f764caa2d5fcb43e3259f7eced";
@@ -197,7 +200,7 @@ pub fn owned_nodes<'a>(
             .hardware_ids
             .iter()
             .any(|h| h.eq_ignore_ascii_case(HARDWARE_ID))
-        || controller.driver_version != DRIVER_VERSION
+        || controller.driver_version != PNP_DRIVER_VERSION
         || controller.driver_inf_sha256.as_deref() != Some(DRIVER_FILES[0].1)
     {
         return Err(OutputError::Blocked(
@@ -231,7 +234,7 @@ pub fn plan(
         return Err(OutputError::Blocked("a broad upstream USBIP filter exists; migration is explicit and this installer will not remove or duplicate it".into()));
     }
     if inventory.controllers.iter().any(|controller| {
-        controller.driver_version != DRIVER_VERSION
+        controller.driver_version != PNP_DRIVER_VERSION
             || controller.driver_inf_sha256.as_deref() != Some(DRIVER_FILES[0].1)
     }) {
         return Err(OutputError::Blocked("another controller uses a different or unknown shared USBIP package; coordinated migration is required".into()));
@@ -330,6 +333,17 @@ pub fn plan(
     })
 }
 
+fn matches_pnp_version(inf: &[u8]) -> bool {
+    String::from_utf8_lossy(inf).lines().any(|line| {
+        line.split_once('=').is_some_and(|(key, value)| {
+            key.trim().eq_ignore_ascii_case("DriverVer")
+                && value
+                    .split_once(',')
+                    .is_some_and(|(_, v)| v.trim() == PNP_DRIVER_VERSION)
+        })
+    })
+}
+
 /// Verify immutable package bytes before the Windows executor checks their trust.
 pub fn verify_bundle(directory: &Path) -> Result<Vec<PathBuf>> {
     let root = directory.canonicalize()?;
@@ -343,11 +357,17 @@ pub fn verify_bundle(directory: &Path) -> Result<Vec<PathBuf>> {
                 "driver asset leaves its package directory: {name}"
             )));
         }
-        let digest = format!("{:x}", Sha256::digest(std::fs::read(&path)?));
+        let data = std::fs::read(&path)?;
+        let digest = format!("{:x}", Sha256::digest(&data));
         if digest != expected {
             return Err(OutputError::Blocked(format!(
                 "pinned SHA-256 mismatch for {name}"
             )));
+        }
+        if name == "usbip2_ude.inf" && !matches_pnp_version(&data) {
+            return Err(OutputError::Blocked(
+                "UDE DriverVer differs from the expected Windows driver version".into(),
+            ));
         }
         paths.push(path);
     }
@@ -390,6 +410,32 @@ pub fn apply(
 mod tests {
     use super::*;
 
+    #[test]
+    #[ignore = "requires the extracted signed driver bundle"]
+    fn released_bundle_matches_runtime_and_windows_driver_version() {
+        let path = std::env::var_os("JC2_TEST_DRIVER_BUNDLE").expect("JC2_TEST_DRIVER_BUNDLE");
+        let paths = verify_bundle(Path::new(&path)).unwrap();
+        assert_eq!(paths.len(), 4);
+        let inf = std::fs::read_to_string(&paths[0]).unwrap();
+        assert!(inf.contains("12.1.30.403"));
+        assert!(inf.contains(HARDWARE_ID));
+        assert!(inf.contains(UDE_SERVICE));
+    }
+
+    #[test]
+    fn windows_driver_version_is_distinct_from_release_version() {
+        let (mut inventory, ledger) = fixture();
+        assert_eq!(bundle_manifest().version, "0.9.8.1");
+        assert!(matches_pnp_version(
+            b"[Version]\r\nDriverVer = 09/22/2026,12.1.30.403\r\n"
+        ));
+        assert!(!matches_pnp_version(b"DriverVer = 09/22/2026,0.9.8.1"));
+        inventory.controllers[0].driver_version = "12.1.30.403".into();
+        plan(&inventory, Some(&ledger), InstallIntent::Provision).unwrap();
+        inventory.controllers[0].driver_version = "0.9.8.1".into();
+        assert!(plan(&inventory, Some(&ledger), InstallIntent::Provision).is_err());
+    }
+
     fn fixture() -> (DriverInventory, OwnershipLedger) {
         let ledger = OwnershipLedger {
             schema_version: 1,
@@ -408,7 +454,7 @@ mod tests {
                 hardware_ids: vec![HARDWARE_ID.into()],
                 service: UDE_SERVICE.into(),
                 owner_id: Some(ledger.installation_id.clone()),
-                driver_version: DRIVER_VERSION.into(),
+                driver_version: PNP_DRIVER_VERSION.into(),
                 driver_inf_sha256: Some(DRIVER_FILES[0].1.into()),
                 hubs: vec![HubNode {
                     instance_id: ledger.hub_instance_id.clone(),
@@ -527,7 +573,7 @@ mod tests {
         inventory.controllers[0].owner_id = None;
         inventory.controllers[0].driver_version = "0.9.7.5".into();
         assert!(plan(&inventory, None, InstallIntent::Provision).is_err());
-        inventory.controllers[0].driver_version = DRIVER_VERSION.into();
+        inventory.controllers[0].driver_version = PNP_DRIVER_VERSION.into();
         inventory.controllers[0].driver_inf_sha256 = None;
         assert!(plan(&inventory, None, InstallIntent::Provision).is_err());
         inventory.controllers[0].driver_inf_sha256 = Some(DRIVER_FILES[0].1.into());

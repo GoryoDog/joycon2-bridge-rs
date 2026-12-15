@@ -16,7 +16,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  RELEASE_TAG: v0.1.0-rc.6
+  RELEASE_TAG: v0.1.0-rc.7
 
 jobs:
   linux:
@@ -58,6 +58,10 @@ jobs:
           node scripts/package-release-smoke.mjs --app target/debug/joycon2-bridge
       - name: Extract and verify unchanged upstream driver bytes
         run: node scripts/prepare-driver-bundle.mjs --cache dist/cache --output dist/driver-bundle
+      - name: Verify actual UDE INF version and driver files with the runtime installer
+        env:
+          JC2_TEST_DRIVER_BUNDLE: ${{ github.workspace }}/dist/driver-bundle
+        run: cargo test -p jc2-output --locked --lib installer::tests::released_bundle_matches_runtime_and_windows_driver_version -- --ignored --exact
 
   windows:
     name: Windows native GUI and signed bundle
@@ -124,6 +128,10 @@ jobs:
         run: node scripts/package-release-smoke.mjs --app target/x86_64-pc-windows-msvc/release/joycon2-bridge.exe
       - name: Extract four unchanged signed driver files without installation
         run: node scripts/prepare-driver-bundle.mjs --cache dist/cache --output dist/driver-bundle
+      - name: Verify actual UDE INF version and driver files with the runtime installer
+        env:
+          JC2_TEST_DRIVER_BUNDLE: ${{ github.workspace }}/dist/driver-bundle
+        run: cargo test -p jc2-output --locked --lib installer::tests::released_bundle_matches_runtime_and_windows_driver_version -- --ignored --exact
       - name: Verify upstream catalog and filter signatures without loading drivers
         shell: pwsh
         run: |
@@ -144,8 +152,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/windows-release/joycon2-bridge-v0.1.0-rc.6-windows-x64.zip
-            dist/windows-release/joycon2-bridge-v0.1.0-rc.6-windows-x64-setup.exe
+            dist/windows-release/joycon2-bridge-v0.1.0-rc.7-windows-x64.zip
+            dist/windows-release/joycon2-bridge-v0.1.0-rc.7-windows-x64-setup.exe
             dist/windows-release/SHA256SUMS
 
   sources:
@@ -175,7 +183,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/source-release/joycon2-bridge-v0.1.0-rc.6-corresponding-source.tar.gz
+            dist/source-release/joycon2-bridge-v0.1.0-rc.7-corresponding-source.tar.gz
             dist/source-release/SHA256SUMS
 
   release:

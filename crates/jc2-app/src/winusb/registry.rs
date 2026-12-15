@@ -1,7 +1,8 @@
 //! Machine-scoped ownership, independent of editable per-user profiles. Use
 //! the native HKLM view and its inherited administrator write permissions.
-//! One REG_DWORD per exact device instance, no caller-supplied key paths.
-use super::{Journal, Receipt, windows::SetupApi};
+//! One value per instance. Inbox DWORDs remain compatible with RC4–6.
+//! OEM bindings atomically persist phase, model, published name and hash.
+use super::{Journal, Receipt, Record, windows::SetupApi};
 use std::{
     io,
     ptr::{null, null_mut},
@@ -95,7 +96,7 @@ impl Key {
 }
 
 impl Journal for SetupApi {
-    fn list(&self) -> Result<Vec<(String, Receipt)>, String> {
+    fn list(&self) -> Result<Vec<(String, Record)>, String> {
         let Some(key) = Key::open()? else {
             return Ok(vec![]);
         };
@@ -103,7 +104,7 @@ impl Journal for SetupApi {
         for index in 0.. {
             let mut name = [0u16; 200];
             let mut len = name.len() as u32;
-            let (mut kind, mut data, mut size) = (0, [0u8; 4], 4);
+            let (mut kind, mut data, mut size) = (0, [0u8; 1024], 1024);
             let status = unsafe {
                 RegEnumValueW(
                     key.0,
@@ -121,26 +122,30 @@ impl Journal for SetupApi {
             }
             check(status)?;
             let invalid = "Invalid UB500 binding history.";
-            if kind != REG_DWORD || size != 4 || len as usize >= name.len() {
+            if size as usize > data.len() || len as usize >= name.len() {
                 return Err(invalid.into());
             }
             let id = String::from_utf16(&name[..len as usize]).map_err(|_| invalid)?;
-            let receipt = match u32::from_le_bytes(data) {
-                1 => Receipt::Binding,
-                2 => Receipt::Owned,
-                3 => Receipt::Restoring,
-                _ => return Err(invalid.into()),
-            };
+            let receipt = decode(kind, &data[..size as usize])?;
             entries.push((id, receipt));
         }
         Ok(entries)
     }
 
-    fn record(&self, id: &str, receipt: Receipt) -> Result<(), String> {
+    fn record(&self, id: &str, receipt: Record) -> Result<(), String> {
         let key = Key::create()?;
         let name: Vec<_> = id.encode_utf16().chain([0]).collect();
-        let bytes = (receipt as u32).to_le_bytes();
-        check(unsafe { RegSetValueExW(key.0, name.as_ptr(), 0, REG_DWORD, bytes.as_ptr(), 4) })?;
+        let (kind, bytes) = encode(&receipt)?;
+        check(unsafe {
+            RegSetValueExW(
+                key.0,
+                name.as_ptr(),
+                0,
+                kind,
+                bytes.as_ptr(),
+                bytes.len() as u32,
+            )
+        })?;
         check(unsafe { RegFlushKey(key.0) })
     }
 
@@ -157,4 +162,54 @@ impl Journal for SetupApi {
         }
         Ok(())
     }
+}
+
+fn encode(record: &Record) -> Result<(u32, Vec<u8>), String> {
+    if let Some(oem) = &record.oem {
+        oem.validate()?;
+        Ok((
+            REG_BINARY,
+            serde_json::to_vec(record).map_err(|e| e.to_string())?,
+        ))
+    } else {
+        Ok((REG_DWORD, (record.phase as u32).to_le_bytes().to_vec()))
+    }
+}
+
+fn decode(kind: u32, data: &[u8]) -> Result<Record, String> {
+    let invalid = "Invalid UB500 binding history.";
+    match kind {
+        REG_DWORD => {
+            let phase = match u32::from_le_bytes(data.try_into().map_err(|_| invalid)?) {
+                1 => Receipt::Binding,
+                2 => Receipt::Owned,
+                3 => Receipt::Restoring,
+                _ => return Err(invalid.into()),
+            };
+            Ok(Record { phase, oem: None })
+        }
+        REG_BINARY => {
+            let record: Record = serde_json::from_slice(data).map_err(|_| invalid)?;
+            record.oem.as_ref().ok_or(invalid)?.validate()?;
+            Ok(record)
+        }
+        _ => Err(invalid.into()),
+    }
+}
+
+#[test]
+fn binding_history_preserves_legacy_dwords_and_oem_identity() {
+    let mut record = decode(REG_DWORD, &[2, 0, 0, 0]).unwrap();
+    assert_eq!(record.phase, Receipt::Owned);
+    assert_eq!(encode(&record).unwrap(), (REG_DWORD, vec![2, 0, 0, 0]));
+    record.oem = Some(super::Oem {
+        inf: "oem46.inf".into(),
+        model: super::UB500.into(),
+        digest: [255; 32],
+    });
+    let (kind, bytes) = encode(&record).unwrap();
+    assert_eq!(kind, REG_BINARY);
+    assert_eq!(decode(kind, &bytes).unwrap(), record);
+    assert!(decode(kind, &bytes[1..]).is_err());
+    assert!(decode(REG_DWORD, &[4, 0, 0, 0]).is_err());
 }

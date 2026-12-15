@@ -207,21 +207,40 @@ fn device_property(set: &DeviceSet, info: &SP_DEVINFO_DATA, key: &DEVPROPKEY) ->
     Ok(data)
 }
 
+struct OwnerKey(HKEY);
+
+impl Drop for OwnerKey {
+    fn drop(&mut self) {
+        unsafe { RegCloseKey(self.0) };
+    }
+}
+
+fn missing_owner_key(error: u32) -> Result<Option<String>> {
+    match error {
+        ERROR_FILE_NOT_FOUND | ERROR_KEY_DOES_NOT_EXIST => Ok(None),
+        other => Err(OutputError::Blocked(format!(
+            "Read USBIP controller ownership key (0x{other:08X}): {}",
+            std::io::Error::from_raw_os_error(other as i32)
+        ))),
+    }
+}
+
 fn owner_value(set: &DeviceSet, info: &SP_DEVINFO_DATA) -> Result<Option<String>> {
     let key = unsafe {
         SetupDiOpenDevRegKey(set.0, info, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_QUERY_VALUE)
     };
     if key == INVALID_HANDLE_VALUE {
-        if unsafe { GetLastError() } == ERROR_FILE_NOT_FOUND {
-            return Ok(None);
-        }
-        return Err(last_error());
+        return missing_owner_key(unsafe { GetLastError() });
     }
+    read_owner(&OwnerKey(key))
+}
+
+fn read_owner(key: &OwnerKey) -> Result<Option<String>> {
     let mut buffer = [0u16; 128];
     let mut size = size_of_val(&buffer) as u32;
     let status = unsafe {
         RegGetValueW(
-            key,
+            key.0,
             null(),
             wide(OWNER_VALUE).as_ptr(),
             RRF_RT_REG_SZ,
@@ -230,9 +249,6 @@ fn owner_value(set: &DeviceSet, info: &SP_DEVINFO_DATA) -> Result<Option<String>
             &mut size,
         )
     };
-    unsafe {
-        RegCloseKey(key);
-    }
     match status {
         ERROR_SUCCESS => Ok(Some(string_from_wide(&buffer))),
         ERROR_FILE_NOT_FOUND => Ok(None),
@@ -242,16 +258,34 @@ fn owner_value(set: &DeviceSet, info: &SP_DEVINFO_DATA) -> Result<Option<String>
     }
 }
 
-fn set_owner(set: &DeviceSet, info: &SP_DEVINFO_DATA, value: &str) -> Result<()> {
-    let key =
-        unsafe { SetupDiOpenDevRegKey(set.0, info, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_SET_VALUE) };
-    if key == INVALID_HANDLE_VALUE {
-        return Err(last_error());
+// Only for this call's newly generated and registered devnode. Read-only
+// inventory must never create hardware keys, even on an unowned controller.
+fn mark_new_controller(info: &SP_DEVINFO_DATA, value: &str) -> Result<()> {
+    let mut raw = null_mut();
+    cm_result(unsafe {
+        CM_Open_DevNode_Key(
+            info.DevInst,
+            KEY_QUERY_VALUE | KEY_SET_VALUE,
+            0,
+            RegDisposition_OpenAlways,
+            &mut raw,
+            CM_REGISTRY_HARDWARE,
+        )
+    })
+    .map_err(|e| OutputError::Blocked(format!("Create USBIP controller hardware key: {e}")))?;
+    write_new_owner(&OwnerKey(raw), value)
+}
+
+fn write_new_owner(key: &OwnerKey, value: &str) -> Result<()> {
+    if read_owner(key)?.is_some() {
+        return Err(OutputError::Blocked(
+            "New controller already has an ownership marker".into(),
+        ));
     }
     let data = wide(value);
     let status = unsafe {
         RegSetValueExW(
-            key,
+            key.0,
             wide(OWNER_VALUE).as_ptr(),
             0,
             REG_SZ,
@@ -259,10 +293,12 @@ fn set_owner(set: &DeviceSet, info: &SP_DEVINFO_DATA, value: &str) -> Result<()>
             (data.len() * 2) as u32,
         )
     };
-    unsafe {
-        RegCloseKey(key);
-    }
     if status == ERROR_SUCCESS {
+        if read_owner(key)?.as_deref() != Some(value) {
+            return Err(OutputError::Blocked(
+                "Could not verify new controller ownership".into(),
+            ));
+        }
         Ok(())
     } else {
         Err(OutputError::Io(std::io::Error::from_raw_os_error(
@@ -813,11 +849,14 @@ fn create_controller(bundle: &Path, ledger_path: &Path) -> Result<OwnershipLedge
         )
     })?;
     bool_result(unsafe { SetupDiCallClassInstaller(DIF_REGISTERDEVICE, set.0, &info) })?;
+    let mut journal_created = false;
+    let journal = ledger_path.with_extension("creation.json");
     let id = device_id(info.DevInst)?;
     let work = (|| -> Result<OwnershipLedger> {
-        set_owner(&set, &info, &token)?;
+        mark_new_controller(&info, &token)
+            .map_err(|e| OutputError::Blocked(format!("Mark new USBIP controller: {e}")))?;
         // Persist recovery identity before a driver can start. It is not a success ledger.
-        let journal = ledger_path.with_extension("creation.json");
+
         if let Some(parent) = journal.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -825,8 +864,10 @@ fn create_controller(bundle: &Path, ledger_path: &Path) -> Result<OwnershipLedge
             .write(true)
             .create_new(true)
             .open(&journal)?;
+        journal_created = true;
         file.write_all(&serde_json::to_vec_pretty(&serde_json::json!({"application_id":APP_ID,"installation_id":token,"controller_instance_id":id,"status":"pending_creation"}))?)?;
         file.sync_all()?;
+        drop(file);
         let mut params = SP_DEVINSTALL_PARAMS_W {
             cbSize: size_of::<SP_DEVINSTALL_PARAMS_W>() as u32,
             ..Default::default()
@@ -871,7 +912,7 @@ fn create_controller(bundle: &Path, ledger_path: &Path) -> Result<OwnershipLedge
             if let Some(node) = inventory.controllers.iter().find(|c| {
                 c.instance_id.eq_ignore_ascii_case(&id)
                     && c.hubs.len() == 1
-                    && c.driver_version == DRIVER_VERSION
+                    && c.driver_version == PNP_DRIVER_VERSION
             }) {
                 let ledger = OwnershipLedger {
                     schema_version: LEDGER_VERSION,
@@ -885,7 +926,7 @@ fn create_controller(bundle: &Path, ledger_path: &Path) -> Result<OwnershipLedge
                 };
                 owned_nodes(&inventory, &ledger)?;
                 write_ledger(ledger_path, &ledger)?;
-                let _ = std::fs::remove_file(journal);
+                let _ = std::fs::remove_file(&journal);
                 return Ok(ledger);
             }
             if started.elapsed() > Duration::from_secs(10) {
@@ -900,10 +941,12 @@ fn create_controller(bundle: &Path, ledger_path: &Path) -> Result<OwnershipLedge
             nodes
                 .iter()
                 .all(|&n| children(n).is_ok_and(|c| c.is_empty()))
-        }) {
-            unsafe {
-                SetupDiCallClassInstaller(DIF_REMOVE, set.0, &info);
-            }
+        }) && unsafe { SetupDiCallClassInstaller(DIF_REMOVE, set.0, &info) } != 0
+            && journal_created
+            && matches!(exact_node_exists(&id), Ok(false))
+        {
+            // A confirmed rollback must not prevent the next create_new retry.
+            let _ = std::fs::remove_file(journal);
         }
     }
     work
@@ -1264,8 +1307,16 @@ pub(crate) fn apply(
                 "ownership ledger appeared after planning".into(),
             ));
         }
-        stage_signed_ude(&bundle)?;
-        create_controller(&bundle, ledger_path)?
+        if ledger_path.with_extension("creation.json").try_exists()? {
+            return Err(OutputError::Blocked(
+                "Incomplete USBIP setup. Inspect driver-ledger.creation.json before retrying."
+                    .into(),
+            ));
+        }
+        stage_signed_ude(&bundle)
+            .map_err(|e| OutputError::Blocked(format!("Stage signed UDE package: {e}")))?;
+        create_controller(&bundle, ledger_path)
+            .map_err(|e| OutputError::Blocked(format!("Create virtual USBIP controller: {e}")))?
     };
     let new_gate = if candidate.ownership.is_none() {
         Some(MutationGate::acquire(&ledger.installation_id)?)
@@ -1313,6 +1364,45 @@ pub(crate) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_controller_key_is_unowned_and_marker_is_write_once() {
+        assert_eq!(missing_owner_key(-536870396_i32 as u32).unwrap(), None);
+        assert_eq!(missing_owner_key(ERROR_FILE_NOT_FOUND).unwrap(), None);
+        assert!(missing_owner_key(ERROR_ACCESS_DENIED).is_err());
+        // A disposable HKCU key exercises real registry I/O without touching PnP.
+        let path = wide(format!(
+            r"Software\JC2-owner-test-{}",
+            fresh_token().unwrap()
+        ));
+        let mut raw = null_mut();
+        assert_eq!(
+            unsafe {
+                RegCreateKeyExW(
+                    HKEY_CURRENT_USER,
+                    path.as_ptr(),
+                    0,
+                    null(),
+                    REG_OPTION_VOLATILE,
+                    KEY_QUERY_VALUE | KEY_SET_VALUE,
+                    null(),
+                    &mut raw,
+                    null_mut(),
+                )
+            },
+            ERROR_SUCCESS
+        );
+        let key = OwnerKey(raw);
+        assert_eq!(read_owner(&key).unwrap(), None);
+        write_new_owner(&key, "first").unwrap();
+        assert!(write_new_owner(&key, "second").is_err());
+        assert_eq!(read_owner(&key).unwrap().as_deref(), Some("first"));
+        drop(key);
+        assert_eq!(
+            unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, path.as_ptr()) },
+            ERROR_SUCCESS
+        );
+    }
 
     #[test]
     fn ledger_cleanup_holds_and_deletes_only_the_verified_file() {

@@ -147,3 +147,14 @@ radio and an unassigned side. Reproduce with
 `joycon2-bridge preview --state warning --width 900 --height 660 --output warning-compact.png`.
 A pointer test selects the warning row, opens the exact device review and
 checks that a blocked device cannot proceed. No hardware was accessed.
+
+## RC7 controller selection
+
+[Native OEM setup preview](ub500/oem-normal.png) · [capture metadata](ub500/oem-normal.json)
+
+The simulated left UB500 has Code 31 and the right one has Code 14. Both
+controller menus exist before discovery. The pointer regression in
+`controller_dropdown_opens_before_scan_and_selects_only_its_own_peer` checks
+restart blocking, OEM review expiry, the scan prerequisite, selection of a
+random-address peer on the right, and clearing that selection. It never contacts
+a physical radio. Capture with `joycon2-bridge preview --state oem --output oem-normal.png`.

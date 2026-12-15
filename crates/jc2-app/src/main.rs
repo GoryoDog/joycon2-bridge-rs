@@ -112,12 +112,15 @@ enum Command {
         #[arg(value_enum)]
         mode: Mode,
     },
-    /// Bind one exact UB500 to WinUSB or restore inbox Bluetooth (administrator).
+    /// Bind one exact UB500 to WinUSB or restore its Bluetooth driver (administrator).
     Winusb {
         #[arg(value_enum)]
         action: UsbAction,
         #[arg(long)]
         adapter: String,
+        /// Confirm the currently installed INF basename (required for OEM Bluetooth).
+        #[arg(long)]
+        expected_inf: Option<String>,
     },
     /// Inspect, plan, explicitly provision, or remove this bridge's virtual hub.
     Driver {
@@ -415,10 +418,15 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
                     .unwrap_or_else(|| "Engine rejected request".into()))
             }
         }
-        Command::Winusb { action, adapter } => {
+        Command::Winusb {
+            action,
+            adapter,
+            expected_inf,
+        } => {
             let _lock = storage::lock_idle_engine(&state_dir)?;
             let restore = matches!(action, UsbAction::Restore);
-            let (notice, restart_required) = winusb::apply(&adapter, restore)?;
+            let (notice, restart_required) =
+                winusb::apply(&adapter, restore, expected_inf.as_deref())?;
             let receipt = storage::SetupReceipt::Adapter {
                 adapter_id: adapter,
                 restore,
