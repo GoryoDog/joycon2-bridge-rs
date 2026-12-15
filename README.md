@@ -1,12 +1,12 @@
 # Joy-Con 2 Bridge
 
-Joy-Con 2 の左右を Steam Input 向けの仮想 Switch 2 Pro コントローラーにまとめ、光学マウスやキーボードにも切り替えられる、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
+Joy-Con 2 の左右を Steam Input 向けの初代 Joy-Con 互換の仮想デバイス 2 台として出力し、光学マウスやキーボードにも切り替えられる、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
 
-**このプレリリースは `0.1.0-rc.9` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
+**このプレリリースは `0.1.0-rc.10` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
 
-- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.9/joycon2-bridge-v0.1.0-rc.9-windows-x64-setup.exe)
-- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.9/joycon2-bridge-v0.1.0-rc.9-windows-x64.zip)
-- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.9)
+- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.10/joycon2-bridge-v0.1.0-rc.10-windows-x64-setup.exe)
+- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.10/joycon2-bridge-v0.1.0-rc.10-windows-x64.zip)
+- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.10)
 - [CI の実行結果](https://github.com/GoryoDog/joycon2-bridge-rs/actions)
 - [セットアップと運用](docs/setup.md)
 - [アーキテクチャ](docs/architecture.md) / [AEL の正本](.ael/system.k)
@@ -14,7 +14,7 @@ Joy-Con 2 の左右を Steam Input 向けの仮想 Switch 2 Pro コントロー�
 
 ![Native GUI with explicitly simulated controller state](docs/design/ub500/scanning-normal.png)
 
-スキャン待機画面（シミュレーション）です。接続後に片方が切れると、その側だけ自動で再スキャンします。RC9 では左右の入力形式を修正しました。接続の確認には `Diagnostics` の `Reports` が左右とも増えているかを見ます。
+スキャン待機画面（シミュレーション）です。接続後に片方が切れると、その側だけ自動で再スキャンします。RC10 では入力が止まった側の通知再開を先に試します。接続の確認には `Diagnostics` の `Reports` が左右とも増えているかを見ます。
 
 RC4 以降は Windows から削除するときに、管理対象の UB500 を元の Bluetooth ドライバーに戻し、仮想デバイスを削除できます。設定と記録は既定で保持します。**RC3 以前に切り替えたアダプタは先に手動で復元してください。** [削除手順と対象範囲](docs/setup.md#8-アンインストール)
 
@@ -23,7 +23,7 @@ RC4 以降は Windows から削除するときに、管理対象の UB500 を元
 | 項目 | 内容 |
 | --- | --- |
 | 接続 | アダプタを個別に選択し、各アダプタへ 1 台の Joy-Con 2 を割り当てる。再接続も各系統で独立。 |
-| 出力 | 新規設定は Switch 2 Pro。既存の割り当ては維持。Output で右だけ光学マウス、または名前付きキー・マウス設定へ切り替えられる。 |
+| 出力 | 既定は Joy-Con pair。結合時のジャイロは右優先・左優先・左右独立から選択。Output で右だけ光学マウス、または名前付きキー・マウス設定へ切り替えられる。 |
 | 操作モード | 両手、左手のみ、一時停止。左手のみのモードで通常の右手マウスと併用できる。 |
 | キー入力 | 左スティックの WASD、ボタンから HID キーへの割り当て編集。 |
 | マウス入力 | 右スティック、ボタン、任意で光学相対移動・ジャイロ移動。感度を変更できる。 |
@@ -35,7 +35,7 @@ RC4 以降は Windows から削除するときに、管理対象の UB500 を元
 
 [出力仕様](docs/research/pad.md) · [校正手順](docs/research/calibration.md) · [従来方式との比較](docs/research/accuracy.md) · [GUI 画面](docs/design/verification.md)
 
-初代 Switch Pro の USB プロトコルには未対応です。Steam での実機認識・軸・倍率は未検証です。光学・ジャイロのマウス入力は初期値では無効です。解析が確定していないフィールドを磁気方位や温度として扱わず、未確認の値は出所とともに保持します。
+Steam のコントローラ設定で左右の Joy-Con を結合します。Steam での実機認識・軸・倍率は未検証です。光学・ジャイロのマウス入力は初期値では無効です。解析が確定していないフィールドを磁気方位や温度として扱わず、未確認の値は出所とともに保持します。
 
 ## まず画面とモックを試す
 

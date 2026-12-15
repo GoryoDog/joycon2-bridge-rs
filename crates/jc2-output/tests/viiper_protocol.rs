@@ -244,6 +244,8 @@ fn tcp_lifecycle_preserves_reports_and_detaches_only_owned_devices() {
             Observed::Attach("7-1".into()),
             Observed::Attach("7-2".into()),
             Observed::Attach("7-3".into()),
+            Observed::Attach("7-4".into()),
+            Observed::Detach("7-4".into()),
             Observed::Detach("7-3".into()),
             Observed::Detach("7-2".into()),
             Observed::Detach("7-1".into())
@@ -259,6 +261,7 @@ fn partial_connect_failure_releases_first_attachment_and_owned_bus() {
 #[test]
 fn gamepad_attach_failure_releases_keyboard_and_mouse_in_reverse_order() {
     assert_attach_rollback("7-3", &["7-2", "7-1"]);
+    assert_attach_rollback("7-4", &["7-3", "7-2", "7-1"]);
 }
 fn assert_attach_rollback(failed: &'static str, detached: &[&str]) {
     let server = Server::start();
@@ -394,6 +397,7 @@ fn mixed_gamepad() -> OutputEvent {
             right: [0x123, 2048],
             accel: [-1, 4096, 0],
             gyro: [i16::MIN, 0x1234, i16::MAX],
+            ..Default::default()
         },
     }
 }
@@ -406,6 +410,7 @@ fn switch2_pro_stream_preserves_controls_imu_and_neutral_on_close() {
         fail_device: None,
     };
     let config = ViiperConfig {
+        legacy_pro: true,
         api_addr: server.addr,
         ..Default::default()
     };
@@ -439,6 +444,7 @@ fn native_viiper_three_stream_smoke() {
     let api = TcpListener::bind("127.0.0.1:0").unwrap();
     let usb = TcpListener::bind("127.0.0.1:0").unwrap();
     let config = ViiperConfig {
+        legacy_pro: true,
         api_addr: api.local_addr().unwrap(),
         usb_addr: usb.local_addr().unwrap(),
         sidecar_executable: Some(binary.into()),
@@ -468,7 +474,7 @@ fn native_viiper_three_stream_smoke() {
     let Observed::Attach(id) = events.lock().unwrap()[2].clone() else {
         panic!("missing gamepad attachment");
     };
-    let mut pad = LoopbackPad::open(usb_endpoint, &id);
+    let mut pad = LoopbackPad::open(usb_endpoint, &id, 0x69);
     // A simulated host enables buttons, sticks and IMU on the vendor endpoint.
     pad.submit(2, None, &[0x0c, 0x91, 0, 4, 0, 4, 0, 0, 7, 0, 0, 0]);
     // Observe the actual HID bytes that the pinned server produces.
@@ -497,6 +503,106 @@ fn native_viiper_three_stream_smoke() {
         };
         assert_eq!(observed[5 - index], Observed::Detach(id.clone()));
     }
+    drop(observed);
+    let api = TcpListener::bind("127.0.0.1:0").unwrap();
+    let usb = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = ViiperConfig {
+        api_addr: api.local_addr().unwrap(),
+        usb_addr: usb.local_addr().unwrap(),
+        sidecar_executable: Some(std::env::var_os("JC2_TEST_VIIPER").unwrap().into()),
+        ..Default::default()
+    };
+    drop((api, usb));
+    check_pair(config);
+}
+
+type Ports = Arc<Mutex<Vec<(SocketAddr, String)>>>;
+struct CapturePorts(MockAttacher, Ports);
+impl UsbIpAttacher for CapturePorts {
+    fn attach(&mut self, endpoint: SocketAddr, bus_id: &str) -> Result<Attachment> {
+        let record = self.0.attach(endpoint, bus_id)?;
+        self.1.lock().unwrap().push((endpoint, bus_id.into()));
+        Ok(record)
+    }
+    fn detach(&mut self, attachment: &Attachment) -> Result<()> {
+        self.0.detach(attachment)
+    }
+}
+
+#[test]
+fn joycon_pair_imports_distinct_devices_and_routes_input_and_neutral() {
+    let server = Server::start();
+    check_pair(ViiperConfig {
+        api_addr: server.addr,
+        ..Default::default()
+    });
+    server.finish();
+}
+
+fn check_pair(config: ViiperConfig) {
+    let ports = Ports::default();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let attacher = CapturePorts(
+        MockAttacher {
+            events: events.clone(),
+            fail_device: None,
+        },
+        ports.clone(),
+    );
+    let mut sink = ViiperSink::connect_with_attacher(config, Box::new(attacher)).unwrap();
+    let imports = ports.lock().unwrap().clone();
+    assert_eq!(imports.len(), 4);
+    let mut pads = [1u8, 2].map(|kind| {
+        let (addr, bus) = &imports[kind as usize + 1];
+        let mut pad = LoopbackPad::open(*addr, bus, 5 + kind);
+        pad.submit(1, None, &[0x80, 1]);
+        let status = pad.submit(1, Some(0x81), &[]);
+        assert_eq!(&status[1..4], &[1, 0, kind]);
+        let mut cmd = [0; 16];
+        cmd[0] = 1;
+        cmd[10] = 2;
+        pad.submit(1, None, &cmd);
+        let info = pad.submit(1, Some(0x21), &[]);
+        assert_eq!(info[17], kind);
+        assert!(info[19..25].iter().rev().eq(&status[4..10]));
+        cmd[10..].copy_from_slice(&[0x10, 0x20, 0x60, 0, 0, 24]);
+        pad.submit(1, None, &cmd);
+        let spi = pad.submit(1, Some(0x21), &[]);
+        assert_eq!(&spi[13..20], &[0x90, 0x10, 0x20, 0x60, 0, 0, 24]);
+        assert_eq!(&spi[26..28], &16384i16.to_le_bytes());
+        assert_eq!(&spi[38..40], &15335i16.to_le_bytes());
+        cmd[10..12].copy_from_slice(&[0x40, 1]);
+        pad.submit(1, None, &cmd);
+        assert_eq!(pad.submit(1, Some(0x21), &[])[13], 0x80);
+        pad
+    });
+    sink.send(&mixed_gamepad()).unwrap();
+    pads[0].wait_for(0x30, |r| r[5] == 0x82);
+    let l = pads[0].submit(1, Some(0x30), &[]);
+    let r = pads[1].submit(1, Some(0x30), &[]);
+    assert_eq!(&l[3..12], &[0, 0, 0x82, 0, 240, 255, 0, 8, 128]);
+    assert_eq!(&r[3..12], &[8, 16, 0, 0, 8, 128, 35, 1, 128]);
+    assert_eq!(&l[13..49], &[0; 36]);
+    for frame in r[13..49].as_chunks::<12>().0 {
+        assert_eq!(
+            frame.as_slice(),
+            [4096i16, -1, 0, 4660, -32768, -32767]
+                .map(i16::to_le_bytes)
+                .concat()
+        );
+    }
+    sink.neutralize().unwrap();
+    for pad in &mut pads {
+        let n = pad.wait_for(0x30, |r| r[3..6] == [0; 3]);
+        assert_eq!(&n[6..12], &[0, 8, 128, 0, 8, 128]);
+        assert_eq!(&n[13..49], &[0; 36]);
+    }
+    sink.close().unwrap();
+    let log = events.lock().unwrap();
+    assert_eq!(log.len(), 8);
+    for (i, (_, bus)) in imports.iter().enumerate() {
+        assert_eq!(log[7 - i], Observed::Detach(bus.clone()));
+    }
 }
 
 // Minimal userspace USB/IP host. This test opens only our synthetic server's
@@ -508,7 +614,7 @@ struct LoopbackPad {
 }
 
 impl LoopbackPad {
-    fn open(endpoint: SocketAddr, bus: &str) -> Self {
+    fn open(endpoint: SocketAddr, bus: &str, pid: u8) -> Self {
         assert!(endpoint.ip().is_loopback() && bus.len() < 32);
         let deadline = Duration::from_secs(2);
         let mut stream = TcpStream::connect_timeout(&endpoint, deadline).unwrap();
@@ -521,7 +627,7 @@ impl LoopbackPad {
         let mut response = [0; 320];
         stream.read_exact(&mut response).unwrap();
         assert_eq!(&response[..8], &[1, 0x11, 0, 3, 0, 0, 0, 0]);
-        assert_eq!(&response[308..312], &[5, 0x7e, 0x20, 0x69]); // USB identity
+        assert_eq!(&response[308..312], &[5, 0x7e, 0x20, pid]); // USB identity
         let bus_num = u32::from_be_bytes(response[296..300].try_into().unwrap());
         let dev_num = u32::from_be_bytes(response[300..304].try_into().unwrap());
         Self {

@@ -207,8 +207,8 @@ impl NativeApp {
                     _ if self.mapping_dirty => {
                         "Output changes are pending. Apply them to update your controls."
                     }
-                    OutputProfile::ProController => {
-                        "Combine both controllers into one Switch 2 Pro gamepad for Steam Input."
+                    OutputProfile::JoyConPair => {
+                        "Send left and right Joy-Con controls to Steam Input."
                     }
                     OutputProfile::OpticalMouse => {
                         "Use the left controller as a gamepad and the right as an optical mouse."
@@ -1045,6 +1045,12 @@ impl NativeApp {
                 });
             ui.add_space(24.0);
             for (id, view) in &snapshot.controllers {
+                if let Some(reason) = &view.last_disconnect {
+                    caption(
+                        ui,
+                        format!("{id} · {} disconnects · last at {reason}", view.disconnects),
+                    );
+                }
                 if let Some([x, y, z]) = view.magnetic_raw {
                     ui.label(format!(
                         "{id} · magnetic candidate (counts)    {x}    {y}    {z}"

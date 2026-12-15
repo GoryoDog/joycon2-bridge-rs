@@ -46,7 +46,8 @@ test('offline GUI review links include matching simulated-preview images and met
   const current = ['output-normal', 'optical-compact', 'presets-normal', 'sensors-normal', 'slider-scaled'];
   links.push(...current.map(name => 'rc5/' + name + '.png'));
   links.push('ub500/warning-compact.png', 'ub500/oem-normal.png', 'ub500/scanning-normal.png');
-  assert.equal(RUNTIME_REVIEW_ASSETS.length, 30);
+  links.push('rc10/output-normal.png');
+  assert.equal(RUNTIME_REVIEW_ASSETS.length, 32);
   for (const link of links) {
     const image = path.posix.join(path.posix.dirname(document), link);
     const metadata = image.replace(/\.png$/, '.json');
@@ -78,7 +79,7 @@ test('packaged driver hashes agree with the runtime verification contract', asyn
 function neutralDemo() {
   return {
     snapshot: { running: false, mock: true, hardware_verified: false, neutralized: true, held_keys: 0, phase: 'stopped', controllers: { 'joycon-left': { reports: 30 }, 'joycon-right': { reports: 30 } } },
-    events: [{type: 'gamepad', state: {buttons: ['L','R']}}, {type: 'gamepad', state: {buttons: [], left: [2048,2048], right: [2048,2048], accel: [0,0,0], gyro: [0,0,0]}}, { type: 'keyboard', pressed: [225] }, { type: 'mouse', buttons: 1, dx: 4, dy: -2 }, { type: 'keyboard', pressed: [] }, { type: 'mouse', buttons: 0, dx: 0, dy: 0 }],
+    events: [{type: 'gamepad', state: {buttons: ['L','R']}}, {type: 'gamepad', state: {buttons: [], left: [2048,2048], right: [2048,2048], accel: [0,0,0], gyro: [0,0,0], left_accel: [0,0,0], left_gyro: [0,0,0], rails: [0,0]}}, { type: 'keyboard', pressed: [225] }, { type: 'mouse', buttons: 1, dx: 4, dy: -2 }, { type: 'keyboard', pressed: [] }, { type: 'mouse', buttons: 0, dx: 0, dy: 0 }],
   };
 }
 

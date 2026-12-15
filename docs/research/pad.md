@@ -1,44 +1,34 @@
-# Steam Input と仮想 Switch 2 Pro Controller
+# Steam Input 向けの仮想 Joy-Con (L) と (R)
 
-## 対象とする機器
+RC10 は Joy-Con 2 から受け取った入力を初代 Joy-Con 互換の独立した USB HID 機器 2 台に変換する。Steam 側での検出、結合と軸の検証は未実施。Bridge から Steam の設定を書き換える処理はない。
 
-同梱の [VIIPER v0.10.0](https://github.com/Alia5/VIIPER/tree/84adecba3a7e109a02a76a8c4ba63192adb9080a/device/ns2pro) の `ns2pro` を使用する。USB の識別子は `057e:2069`。左右の Joy-Con 2 を一台の有線 Nintendo Switch 2 Pro Controller にまとめる。初代 Switch Pro Controller の USB プロトコルには対応しない。初代用の製品 ID への変更も行わない。
+## 出力経路
 
-[Steamworks の ISteamInput](https://partner.steamgames.com/doc/api/ISteamInput) は `Switch2_ProGyro_Move` に Pro コントローラーまたは右 Joy-Con のジャイロを割り当てる。Bridge の既定プロファイルでも右の角速度と加速度を扱う。Steam クライアントでの機器検出、ゲーム内での軸方向・倍率・遅延は実機試験が必要。
+[VIIPER v0.10.0](https://github.com/Alia5/VIIPER/tree/84adecba3a7e109a02a76a8c4ba63192adb9080a/device) はキーボードとマウスを担当する。Rust 側は左右別のループバック専用 USB/IP エンドポイントを提供する。4 台を同じ管理対象の仮想コントローラーに接続し、開始失敗時と終了時は所有する接続だけを逆順に解除する。プロファイルの変更で再列挙しない。旧 ns2pro は互換性の回帰試験に残した。
 
-## 変換と出力
+| 仮想機器 | USB VID/PID | 種類 | 標準入力 0x30 のスティック | IMU の並び |
+| --- | --- | --- | --- | --- |
+| Joy-Con (L) | 057e:2006 | 1 | 6–8 | Y, −X, Z |
+| Joy-Con (R) | 057e:2007 | 2 | 9–11 | Y, X, −Z |
 
-- キーボード、マウス、ゲームパッドの三つのストリームを同じ所有ハブに接続する。プロファイルの変更でデバイスは再列挙しない。使用しない出力はニュートラルにする。
-- [VIIPER の実装](https://github.com/Alia5/VIIPER/blob/84adecba3a7e109a02a76a8c4ba63192adb9080a/device/ns2pro/inputstate.go) と固定した Rust クライアントの入力は **24 バイト**。同版の説明文にある 27 バイトとは異なる。電池情報は作成時のメタデータに含まれる。
-- ボタンは名称で対応付ける。Chat は C へ、SL と SR はそれぞれ GL と GR へ割り当てる。左右にある同名のレールボタンはまとめて扱う。両スティックは 12 bit のまま、中心 2048、Y 正方向が上。ニュートラルでは全ボタンを解放し、IMU の全軸をゼロにする。
-- 返送される振動と LED 情報は受信して読み捨てる。実機への振動・LED 転送は対象外。
-- 起動時に一つでもストリームの接続に失敗した場合は、このセッションで接続済みのものだけを逆順に解除する。
+オフセットにはレポート ID を含む。左右で異なる固定の合成シリアルとローカル管理アドレスを返す。実機の識別情報やペアリングデータを返さない。USB の 0x80 要求、0x01 の機器情報・入力形式・読み取り専用の合成校正・IMU 有効化などに応答する。ホストの要求を実機に転送しない。振動、実機への LED 転送、初代にない C ボタンは対象外。
 
-| 入力ストリーム上のバイト位置 | 内容 | USB HID 共通レポート上の位置 |
-| --- | --- | --- |
-| 0–3 | ボタン、u32 | 0x05–0x08、ビットを再配置 |
-| 4–11 | LX、LY、RX、RY、各 u16 | 0x0B–0x10、2 軸ずつ 3 バイト |
-| 12–17 | 加速度 XYZ、各 i16 | 0x31–0x36 |
-| 18–23 | 角速度 XYZ、各 i16 | 0x37–0x3C |
+ボタンは 3–5 バイトに分け、SL/SR も左右別に維持する。スティックは各軸 12 bit、中心 2048。IMU 有効時は 13 バイト目から加速度と角速度を符号付き 16 bit リトルエンディアンで格納する。±8 g、±2000 度/秒相当を想定し、3 枠には最新の同じ値を入れる。各枠に別時刻の標本を復元する機能はない。ホストの割り込み読み取りには約 8 ms 周期で応答する。短い押下の変化は最大 64 件保持し、100 ms を過ぎた変化は廃棄する。ニュートラル化で保留中の変化を消す。
 
-位置はゼロ起算、複数バイト値はリトルエンディアン。USB HID では先頭のレポート ID を含む。ホストが IMU を有効にした共通レポート `0x05` にモーション値が入る。VIIPER v0.10.0 の `0x09` はボタンとスティックのみ。ホストのポーリング時点の最新状態を返すため、入力側の全標本がゲームに届く保証はない。
+Both controllers では右優先が既定。選んだ側の角速度と加速度を両機器に渡し、片方の入力が失効したら残った側を使う。静止中のゼロ角速度は有効な値として扱う。Independent では各側が自分の IMU を使う。上表の軸配置は SDL が左右で行う符号補正の後に同じ方向を得るためのもので、Steam 内部の変換係数は未確認。
 
-### 物理量とホストでの換算
+## 検証
 
-Bridge の出力はデバイス座標で、角速度のフルスケールは ±2000 度/秒、加速度は ±8 g とする。前者は Steamworks の `InputMotionData_t.rotVel` の尺度に基づく実装上の選択。Steam の内部での USB 生データ変換係数は未確認。
-
-[SDL の Switch 2 受信実装](https://github.com/libsdl-org/SDL/blob/b3280307b6e1feaf0a0759c9c9e963dc795fb2eb/src/joystick/hidapi/SDL_hidapi_switch2.c) では共通レポートのデバイス XYZ を X、Z、−Y に並べ替え、加速度には 8 g、角速度にはタイムスタンプの観測結果に応じて 34.8 または 40 rad/s を使用する。したがって Bridge 側で SDL の並べ替えを追加すると二重変換になる。SDL の係数は Steam の係数を確定する根拠には使えない。
-
-## 再現試験
-
-`cargo test --locked -p jc2-output` でモックの入出力、全ボタン、スティック範囲、失敗時の解除、終了時のニュートラルを検査する。
-
-実際のサーバーを使う試験では、`JC2_TEST_VIIPER` をハッシュ確認済みの VIIPER v0.10.0 実行ファイルの絶対パスに設定する。
+`cargo test --locked -p jc2-output` で記述子、識別、コマンド応答、左右別の入力と解除を確認する。ハッシュ確認済みの VIIPER 実行ファイルを環境変数 `JC2_TEST_VIIPER` に指定し、次の試験で実際のサーバーも起動できる。
 
 ```powershell
 cargo test --locked -p jc2-output --test viiper_protocol native_viiper_three_stream_smoke -- --ignored --exact
 ```
 
-Windows ドライバー接続をモックで置き換え、ループバックで起動したサーバーにテスト用の USB/IP ホストから接続する。USB の識別子、IMU 有効化後の `0x05`、`0x09`、ニュートラルへの遷移を HID GET_REPORT で検査する。入力例は A、ZL、十字上、Home、C、左右で異なるスティック、符号付きの 6 軸を含む。Linux x64 の配布バイナリ（SHA-256 `cdc0bfa2a4e045e693f80d476f697d24e5b6dbadf27fe4c8b1b47d42a98dd4fd`）でこの試験に合格した。
+Windows の接続先を模擬し、旧 Pro 経路の回帰試験後に既定の新規セッションを開始する。試験用ホストで左右を別々にインポートし、初期応答、校正、IMU、短い入力、停止時の解放を検査する。実機確認では Windows に左右の機器が現れること、Steam の結合前後の表示、各軸の符号・倍率、優先側の切断と再接続、G600 との共存を確認する。
 
-未実施の実機試験では Steam のコントローラー設定で一台の機器を確認し、静止時の偏りと既知の角度を各軸で回転したときの符号・積分量を記録する。さらに入力を保持したままプリセットを切り替えて、二重入力、押しっぱなし、解除漏れがないことを確認する。
+## 参照
+
+- [USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html)
+- [Nintendo Switch HID レポート](https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/bluetooth_hid_notes.md) と [SPI 校正領域](https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/spi_flash_notes.md)
+- SDL の [Switch](https://github.com/libsdl-org/SDL/blob/b3280307b6e1feaf0a0759c9c9e963dc795fb2eb/src/joystick/hidapi/SDL_hidapi_switch.c) と [Switch 2](https://github.com/libsdl-org/SDL/blob/b3280307b6e1feaf0a0759c9c9e963dc795fb2eb/src/joystick/hidapi/SDL_hidapi_switch2.c) の軸変換

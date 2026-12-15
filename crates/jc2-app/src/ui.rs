@@ -50,6 +50,7 @@ struct LayoutProbe {
     primary: Option<Rect>,
     modes: Option<[Rect; 3]>,
     profiles: Option<[Rect; 3]>,
+    gyro: Option<[Rect; 3]>,
     bindings: Option<Rect>,
     slider: Option<Rect>,
     controls: Vec<Rect>,
@@ -688,6 +689,8 @@ impl NativeApp {
                     magnetic_status: "Preview only".into(),
                     magnetic_raw: None,
                     magnetic_corrected: None,
+                    disconnects: 0,
+                    last_disconnect: None,
                     last_error: None,
                 },
             );

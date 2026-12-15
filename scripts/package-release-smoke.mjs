@@ -18,7 +18,7 @@ export function assertDemo(demo) {
   assert(firstDesktop > 0, 'Starts with gamepad');
   const pad = demo.events.slice(0, firstDesktop);
   assert(pad.some(({state}) => state.buttons.includes('L') && state.buttons.includes('R')), 'Both sides merged');
-  assert.deepEqual(pad.at(-1).state, {buttons: [], left: [2048,2048], right: [2048,2048], accel: [0,0,0], gyro: [0,0,0]});
+  assert.deepEqual(pad.at(-1).state, {buttons: [], left: [2048,2048], right: [2048,2048], accel: [0,0,0], gyro: [0,0,0], left_accel: [0,0,0], left_gyro: [0,0,0], rails: [0,0]});
   for (const event of demo.events.slice(firstDesktop)) {
     if (event.type === 'gamepad') assert.deepEqual(event.state, pad.at(-1).state, 'Shutdown repeats only neutral state');
   }
@@ -42,6 +42,8 @@ export async function smoke(app) {
     captured(app, [...common, 'init-config']);
     const saved = JSON.parse(await readFile(config, 'utf8'));
     assert(saved && typeof saved === 'object');
+    assert.equal(saved.mapping.profile, 'joy_con_pair');
+    assert.equal(saved.mapping.gyro_source, 'right');
     const demo = JSON.parse(captured(app, [...common, 'demo', '--duration-ms', '300', '--json']));
     assertDemo(demo);
     const doctor = JSON.parse(captured(app, [...common, 'doctor', '--json']));

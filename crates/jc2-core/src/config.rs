@@ -73,6 +73,7 @@ fn legacy_profile() -> OutputProfile {
 pub struct MappingSettings {
     #[serde(default = "legacy_profile")]
     pub profile: OutputProfile,
+    pub gyro_source: crate::GyroSource,
     pub auto_gyro: bool,
     pub magnetic_input: bool,
     pub auto_magnetic: bool,
@@ -131,7 +132,8 @@ impl Default for OutputSettings {
 impl Default for MappingSettings {
     fn default() -> Self {
         Self {
-            profile: OutputProfile::ProController,
+            profile: OutputProfile::JoyConPair,
+            gyro_source: crate::GyroSource::default(),
             auto_gyro: false,
             magnetic_input: false,
             auto_magnetic: false,

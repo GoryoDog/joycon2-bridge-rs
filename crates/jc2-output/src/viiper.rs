@@ -24,6 +24,8 @@ pub struct ViiperConfig {
     pub sidecar_executable: Option<PathBuf>,
     pub ownership_ledger: PathBuf,
     pub operation_timeout_ms: u64,
+    /// Explicit compatibility path for the previous VIIPER pad protocol.
+    pub legacy_pro: bool,
 }
 
 impl Default for ViiperConfig {
@@ -34,6 +36,7 @@ impl Default for ViiperConfig {
             sidecar_executable: None,
             ownership_ledger: PathBuf::from("driver-ownership.json"),
             operation_timeout_ms: 2_000,
+            legacy_pro: false,
         }
     }
 }
@@ -307,6 +310,7 @@ struct Session {
     keyboard: Option<AsyncDeviceStream>,
     mouse: Option<AsyncDeviceStream>,
     gamepad: Option<AsyncDeviceStream>,
+    pair: Option<crate::joycon::Pair>,
     attachments: Vec<Attachment>,
     attacher: Box<dyn UsbIpAttacher>,
     sidecar: Option<Sidecar>,
@@ -321,6 +325,7 @@ impl Session {
             keyboard: None,
             mouse: None,
             gamepad: None,
+            pair: None,
             attachments: vec![],
             attacher,
             sidecar: None,
@@ -367,7 +372,8 @@ impl Session {
         .await?
         .bus_id;
         self.bus_id = Some(bus);
-        for kind in ["keyboard", "mouse", "ns2pro"] {
+        let legacy = self.config.legacy_pro.then_some("ns2pro");
+        for kind in ["keyboard", "mouse"].into_iter().chain(legacy) {
             let request = DeviceCreateRequest {
                 r#type: Some(kind.into()),
                 id_vendor: None,
@@ -422,12 +428,25 @@ impl Session {
             let attachment = self.attacher.attach(self.config.usb_addr, &bus_device)?;
             self.attachments.push(attachment);
         }
+        if !self.config.legacy_pro {
+            let pair = self.pair.insert(crate::joycon::Pair::start(bus)?);
+            for (endpoint, id) in &pair.endpoints {
+                if self.attachments.iter().any(|a| a.bus_id == *id) {
+                    return Err(OutputError::Protocol("duplicate virtual device ID".into()));
+                }
+                let attached = self.attacher.attach(*endpoint, id)?;
+                self.attachments.push(attached);
+            }
+        }
         self.neutralize().await
     }
 
     async fn send(&self, event: &OutputEvent) -> Result<()> {
         match event {
             OutputEvent::Gamepad { state } => {
+                if let Some(pair) = &self.pair {
+                    return pair.publish(state, false);
+                }
                 let input = gamepad_input(state)?;
                 let stream = self.gamepad.as_ref().ok_or(OutputError::Closed)?;
                 timed(self.timeout(), "Switch 2 Pro report", stream.send(&input)).await
@@ -491,6 +510,11 @@ impl Session {
         {
             failure.get_or_insert(error);
         }
+        if let Some(pair) = &self.pair
+            && let Err(e) = pair.publish(&GamepadState::default(), true)
+        {
+            failure.get_or_insert(e);
+        }
         failure.map_or(Ok(()), Err)
     }
 
@@ -505,6 +529,7 @@ impl Session {
                 failure.get_or_insert(error);
             }
         }
+        self.pair.take();
         if let Some(bus) = self.bus_id.take()
             && let Err(error) = timed(
                 self.timeout(),

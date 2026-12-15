@@ -41,6 +41,8 @@ CLI だけでも確認できます。
 
 接続後に片側が切れると、その側の押下を解除し、`Scanning to reconnect…` の表示で待機します。Joy-Con 2 がスリープしている場合は起こしてください。元の個体が接続可能な状態で再び見つかると、自動で接続を試みます。もう片側は引き続き使えます。エンジン起動後は GUI を閉じても待機を続け、`Stop` で終了します。
 
+RC10 では通常の入力が 3 秒途絶えると、接続を維持したままその側の通知を一度だけ再開します。再開操作に失敗するか、さらに 3 秒待っても受信できなければ再接続に移ります。押し続けていた入力は既定で 500 ms 後に解放します。**Diagnostics** には切断回数と直近の切断時刻（エンジン起動からの経過秒）・理由が残ります。接続の再試行に失敗した場合も回数に含まれます。
+
 RC8 で接続直後にランプが消えて `controller rejected command 0x03 (status 0x02)` が出た場合は、RC9 以降に上書きします。WinUSB や VIIPER の再設定は不要です。設定が保存済みなら `Start` を押し、Joy-Con 2 を起こします。入力を受信すると各 Joy-Con 2 にプレイヤー1のランプを点灯するよう要求します。`Diagnostics` で左右の `State` が `streaming` になり、`Reports` が増えることを確認してください。通信間隔と MTU の表示だけでは入力開始を確認できません。入力が始まらない場合は `Stop` 後の `last-run.json` で各側の `last_error` と `messages` を確認します。
 
 RC7 の `this HCI revision is outside the established RTL8761BU profile` には RC8 以降で上書きしてください。初期化で止まる場合は表示された manufacturer・HCI・revision・LMP の各値と、対象の USB ポートを確認します。
@@ -91,9 +93,11 @@ RC5 以前、ZIP 版、または再試行時は GUI で `Virtual gamepad, keyboa
 
 | 方式 | 操作 |
 | --- | --- |
-| Switch 2 Pro | 新規設定の既定。左右で仮想パッド 1 台、右で IMU。Steam Input 向け。初代 Switch Pro のプロトコルは未対応。 |
+| Joy-Con pair | 既定。初代 Joy-Con (L) と (R) 互換の仮想機器を 2 台作ります。保存済みの Pro 設定もこの方式に移行します。 |
 | Optical mouse | 左はゲームパッド、右は机の上で滑らせる光学マウス。感度とクリックの割り当てを編集可能。接地による自動判定は行いません。 |
 | Keys & mouse | キーやクリックを上書きし、スティック・光学・ジャイロの感度を調整できます。 |
+
+**Both controllers** と **Joy-Con pair** を選び、Steam の設定でコントローラを開いて左右の Joy-Con を結合します。Bridge は Steam 側の設定を変更しません。**Output → Paired gyro** の **Prefer right**（既定）または **Prefer left** で優先する側を選び、**Apply changes** を押します。選択した側の角速度と加速度を両方の仮想機器に送ります。片側の入力が失効すると残った側を使い、復帰すると元の設定に戻ります。個別に使う場合は **Independent** を選びます。ボタンとスティックの担当は変わりません。
 
 **Keys & mouse** で名前を入力し、**Save preset** で保存します。同名は **Update preset** で更新します。**Load preset** で読み込み、**Apply changes** を押してください。プリセットの読み込みで接続先や校正の許可は変化しません。右側のクリック割り当ては光学マウスと共用です。
 

@@ -380,7 +380,7 @@ fn output_selector_changes_only_the_draft_and_never_posts_preview_work() {
     use jc2_core::OutputProfile;
     for (width, height, scale) in [(1120., 780., 1.), (900., 660., 1.), (1120., 780., 1.5)] {
         for (state, profile) in [
-            ("output", OutputProfile::ProController),
+            ("output", OutputProfile::JoyConPair),
             ("optical", OutputProfile::OpticalMouse),
             ("presets", OutputProfile::KeyboardMouse),
         ] {
@@ -551,4 +551,41 @@ fn controller_dropdown_opens_before_scan_and_selects_only_its_own_peer() {
     click(&mut app, "Synthetic right", true);
     click(&mut app, "No controller", true);
     assert!(app.config.controllers[1].bluetooth_address.is_none());
+}
+
+#[test]
+fn paired_gyro_selector_stages_each_choice_without_changing_profile() {
+    use jc2_core::{GyroSource, OutputProfile};
+    let (mut app, context) = preview("output", 1120., 780., 1.);
+    for i in 0..5 {
+        let _ = frame(&mut app, &context, i);
+    }
+    for (index, expected) in [
+        (0, GyroSource::Left),
+        (2, GyroSource::Independent),
+        (1, GyroSource::Right),
+    ] {
+        let pos = app.layout.gyro.unwrap()[index].center();
+        for pressed in [true, false] {
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1120., 780.))),
+                    events: vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                |ctx| app.render(ctx),
+            );
+        }
+        assert_eq!(app.config.mapping.gyro_source, expected);
+        assert_eq!(app.config.mapping.profile, OutputProfile::JoyConPair);
+        assert!(app.mapping_dirty && !app.action_pending);
+    }
 }

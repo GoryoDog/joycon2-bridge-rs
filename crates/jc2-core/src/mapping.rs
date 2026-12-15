@@ -191,22 +191,24 @@ impl MappingEngine {
         let mut pad = GamepadState::default();
         let mut keys = BTreeSet::new();
         let mut mouse = 0u8;
+        let mut motion = [None; 2];
         for source in self.sources.values() {
             let input = &source.input;
             if !self.mode.includes(input.side) {
                 continue;
             }
             let profile = self.settings.profile;
-            if profile == OutputProfile::ProController
+            if profile == OutputProfile::JoyConPair
                 || (profile == OutputProfile::OpticalMouse && input.side == Side::Left)
             {
                 pad.buttons.extend(input.buttons.iter().copied());
+                let side = usize::from(input.side == Side::Right);
+                pad.rails[side] |= (u8::from(input.buttons.contains(&crate::Button::Sr)) << 4)
+                    | (u8::from(input.buttons.contains(&crate::Button::Sl)) << 5);
+                motion[side] = Some(source.imu);
                 match input.side {
                     Side::Left => pad.left = input.stick_raw,
-                    Side::Right => {
-                        pad.right = input.stick_raw;
-                        (pad.gyro, pad.accel) = source.imu;
-                    }
+                    Side::Right => pad.right = input.stick_raw,
                 }
                 continue;
             }
@@ -239,6 +241,23 @@ impl MappingEngine {
                 }
             }
         }
+        use crate::GyroSource;
+        let [left, right] = motion;
+        // Keep physical controls independent. Only the motion pair may be
+        // mirrored, and only in paired operation. A zero rate is valid rest.
+        let shared = if self.mode == OperatingMode::BothControllers
+            && self.settings.profile == OutputProfile::JoyConPair
+        {
+            match self.settings.gyro_source {
+                GyroSource::Left => left.or(right),
+                GyroSource::Right => right.or(left),
+                GyroSource::Independent => None,
+            }
+        } else {
+            None
+        };
+        (pad.left_gyro, pad.left_accel) = shared.or(left).unwrap_or_default();
+        (pad.gyro, pad.accel) = shared.or(right).unwrap_or_default();
         (keys, mouse, pad)
     }
 
@@ -593,7 +612,58 @@ mod routing {
         assert_eq!(old.profile, OutputProfile::KeyboardMouse);
         assert_eq!(
             MappingSettings::default().profile,
-            OutputProfile::ProController
+            OutputProfile::JoyConPair
         );
+    }
+}
+
+#[cfg(test)]
+mod paired {
+    use super::*;
+    use crate::{Button, GyroSource};
+    #[test]
+    fn saved_pro_migrates_and_motion_priority_never_swaps_controls() {
+        let old: MappingSettings = serde_json::from_str(r#"{"profile":"pro_controller"}"#).unwrap();
+        assert_eq!(old.profile, OutputProfile::JoyConPair);
+        assert_eq!(old.gyro_source, GyroSource::Right);
+        for priority in [GyroSource::Left, GyroSource::Right, GyroSource::Independent] {
+            let settings = MappingSettings {
+                gyro_source: priority,
+                ..old.clone()
+            };
+            let saved = serde_json::to_string(&settings).unwrap();
+            assert_eq!(
+                serde_json::from_str::<MappingSettings>(&saved).unwrap(),
+                settings
+            );
+            let mut e = MappingEngine::new(settings, OperatingMode::BothControllers);
+            let sample = |side, name: &str, b, n| ControlInput {
+                side,
+                controller_id: name.into(),
+                buttons: [b].into_iter().collect(),
+                stick_raw: [n; 2],
+                received_micros: 100,
+                optical: None,
+            };
+            e.apply_sample(sample(Side::Left, "l", Button::Sl, 123), [1; 3], [10; 3]);
+            e.apply_sample(sample(Side::Right, "r", Button::Sr, 345), [2; 3], [20; 3]);
+            let p = &e.last_pad;
+            assert_eq!((p.left, p.right, p.rails), ([123; 2], [345; 2], [32, 16]));
+            let (l, r) = match priority {
+                GyroSource::Left => (1, 1),
+                GyroSource::Right => (2, 2),
+                GyroSource::Independent => (1, 2),
+            };
+            assert_eq!(
+                (p.left_gyro, p.gyro, p.left_accel, p.accel),
+                ([l; 3], [r; 3], [l * 10; 3], [r * 10; 3])
+            );
+            e.release_controller(&"l".into());
+            assert_eq!(e.last_pad.gyro, [2; 3]);
+            assert_eq!(e.last_pad.left, [2048; 2]);
+            assert_eq!(e.last_pad.rails, [0, 16]);
+            e.expire(600_000, 500_000);
+            assert_eq!(e.last_pad, GamepadState::default());
+        }
     }
 }

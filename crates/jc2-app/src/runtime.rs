@@ -47,6 +47,10 @@ pub struct ControllerView {
     pub magnetic_raw: Option<[i16; 3]>,
     #[serde(default)]
     pub magnetic_corrected: Option<[f64; 3]>,
+    #[serde(default)]
+    pub disconnects: u64,
+    #[serde(default)]
+    pub last_disconnect: Option<String>,
     pub last_error: Option<String>,
 }
 
@@ -70,6 +74,8 @@ impl ControllerView {
             magnetic_status: "disabled".into(),
             magnetic_raw: None,
             magnetic_corrected: None,
+            disconnects: 0,
+            last_disconnect: None,
             last_error: None,
         }
     }
@@ -486,6 +492,14 @@ impl Processor {
             } => {
                 if let Some(view) = self.snapshot.controllers.get_mut(&id) {
                     view.state = format!("{state:?}").to_lowercase();
+                    if state == AdapterState::Disconnected {
+                        view.disconnects += 1;
+                        view.last_disconnect = Some(format!(
+                            "{:.1}s · {}",
+                            now as f64 / 1e6,
+                            detail.as_deref().unwrap_or("link lost")
+                        ));
+                    }
                     if let Some(detail) = detail {
                         view.last_error = Some(detail);
                     } else if state == AdapterState::Streaming {
@@ -950,6 +964,7 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
                 sidecar_executable: config.output.launch_viiper.then_some(path),
                 ownership_ledger: ledger,
                 operation_timeout_ms: 1500,
+                legacy_pro: false,
             })
             .map_err(|e| e.to_string())?,
         )
@@ -1410,6 +1425,13 @@ mod tests {
             let view = &p.snapshot.controllers[&id];
             assert_eq!((view.reports, view.state.as_str()), (1, "streaming"));
             assert!(view.last_error.is_none());
+            assert_eq!(view.disconnects, 1);
+            assert!(
+                view.last_disconnect
+                    .as_deref()
+                    .unwrap()
+                    .contains("startup failed")
+            );
         }
     }
 

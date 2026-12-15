@@ -17,7 +17,7 @@ ael.Requirement("independent_controller_input") {
 
 ael.Requirement("keyboard_mouse_output") {
     title = "Steam Input gamepad and configurable desktop output"
-    statement = "Fresh settings combine both sides as a Switch 2 Pro Controller. The user can select optical mouse or custom keyboard and mouse presets. All three devices receive reports through VIIPER and an explicitly selected USBIP controller."
+    statement = "Fresh settings expose two complementary first-generation Joy-Con HID devices. The user can select optical mouse or custom keyboard and mouse presets. The two Joy-Con endpoints and both VIIPER desktop devices use the same explicitly selected USBIP controller."
 }
 
 ael.Requirement("bounded_failure_recovery") {
@@ -151,7 +151,7 @@ ael.Component("codec") {
 
 ael.Component("transport") {
     title = "Controller transport adapters"
-    statement = "The transport crate owns USB and Bluetooth communication, cancellable discovery, independent saved-peer recovery scans with bounded connection attempts, and deterministic mock observations. Physical Joy-Con 2 input selects report 0x07 on the left and 0x08 on the right. Streaming and player light requests require a 63-byte notification on the matching side characteristic."
+    statement = "The transport crate owns USB and Bluetooth communication, cancellable discovery, independent saved-peer recovery scans with bounded connection attempts, and deterministic mock observations. After established input stalls, rearm notifications once per gap before reopening the affected link. Physical Joy-Con 2 input selects report 0x07 on the left and 0x08 on the right. Streaming and player light requests require a 63-byte notification on the matching side characteristic."
     runtime = "in_process_rust_crate"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Uses canonical device identities and connection events." }
@@ -163,11 +163,11 @@ ael.Component("transport") {
 
 ael.Component("output") {
     title = "Virtual HID output"
-    statement = "The output crate manages VIIPER reports, owned USBIP attachment, and scoped provisioning while keeping ordinary input processing unprivileged."
+    statement = "The output crate manages independent loopback Joy-Con HID endpoints, VIIPER reports, owned USBIP attachment, and scoped provisioning while keeping ordinary input processing unprivileged."
     runtime = "in_process_rust_crate"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Consumes mapped actions and reports output status." }
-        ael.Use(ref.component("viiper")) { purpose = "Creates and updates virtual HID gamepad, keyboard and mouse devices." via = [ref.interface("viiper_local_api")] }
+        ael.Use(ref.component("viiper")) { purpose = "Creates and updates virtual HID keyboard and mouse devices." via = [ref.interface("viiper_local_api")] }
         ael.Use(ref.component("usbip_win2")) { purpose = "Attaches virtual USB devices to the explicitly owned Windows controller." via = [ref.interface("usbip_owned_controller")] }
     ]
     forbids = [ref.component("codec"), ref.component("transport"), ref.component("app")]
@@ -379,7 +379,7 @@ impl.Bind(ref.constraint("native_accessible_visuals")) {
 
 ael.State(ref.component("output"), "session") {
     title = "Owned output session"
-    statement = "The output worker owns its VIIPER bus, gamepad, keyboard and mouse streams, attachment records, and native sidecar for one session."
+    statement = "The output worker owns its VIIPER bus, Joy-Con endpoints, keyboard and mouse streams, attachment records, and native sidecar for one session."
     form = "model"
     persistence = "memory"
     access = "owner_only"
@@ -405,7 +405,7 @@ ael.State(ref.component("output"), "ownership_ledger") {
 
 ael.Operation(ref.component("output"), "connect") {
     title = "Connect owned HID session"
-    statement = "The output worker starts the controlled sidecar, creates its own bus and streams, and attaches all three devices to the recorded controller."
+    statement = "The output worker starts the controlled sidecar, creates its own bus and streams, and attaches both Joy-Con devices, keyboard and mouse to the recorded controller."
     effects = ["io", "blocking", "allocates"]
     writes = [ref.component("output").state("session")]
     reads = [ref.component("output").state("ownership_ledger")]
@@ -416,7 +416,7 @@ ael.Operation(ref.component("output"), "connect") {
 
 ael.Operation(ref.component("output"), "send") {
     title = "Send mapped HID state"
-    statement = "The output worker converts canonical actions into VIIPER gamepad, keyboard and mouse wire records with bounded socket operations and explicit error propagation."
+    statement = "The output worker converts canonical actions into independent Joy-Con HID reports and VIIPER keyboard and mouse wire records with bounded socket operations and explicit error propagation."
     interface = ref.interface("mapped_hid_actions")
     effects = ["io", "blocking", "allocates"]
     reads = [ref.component("output").state("session")]
@@ -550,6 +550,7 @@ impl.Bind(ref.component("codec")) {
 impl.Bind(ref.component("transport")) {
     code = [impl.symbol("spawn_adapter", "crates/jc2-transport/src/lib.rs"), impl.symbol("open_adapter", "crates/jc2-transport/src/native.rs")]
     verified_by = [
+        impl.symbol("a_stalled_stream_rearms_once_per_gap_and_only_on_the_affected_side", "crates/jc2-transport/src/native.rs")
         impl.symbol("right_startup_preserves_framing_and_selects_the_right_input", "crates/jc2-transport/src/profile.rs")
         impl.symbol("side_input_matches_its_characteristic_at_startup_and_after_calibration", "crates/jc2-transport/src/profile.rs")
         impl.symbol("negative_selector_waits_for_real_input_without_masking_other_failures", "crates/jc2-transport/src/native.rs")
@@ -646,19 +647,22 @@ impl.Bind(ref.constraint("uninstall_recovery")) {
 
 ael.Constraint("profile_routing") {
     title = "Explicit routing and neutral profile transitions"
-    statement = "The default ns2pro pad merges both controllers and uses right IMU. Optical mode keeps left pad input and routes the right optical sensor and mouse buttons. Legacy mappings retain keyboard and mouse. Applying profiles releases held sources before accepting fresh observations. Named presets do not enable sensor learning."
+    statement = "New and saved Pro profiles expose left and right Joy-Con interfaces. In paired mode both receive the preferred IMU (right by default) with surviving-side fallback or independent IMUs by choice. Buttons and sticks retain physical ownership. Optical mode keeps left pad input and routes the right optical sensor and mouse buttons. Legacy mappings retain keyboard and mouse. Applying profiles releases held sources before accepting fresh observations. Named presets do not enable sensor learning."
     category = "policy"
     scope = [ref.component("app"), ref.component("core"), ref.component("output")]
 }
 
 impl.Bind(ref.constraint("profile_routing")) {
     verified_by = [
+        impl.symbol("saved_pro_migrates_and_motion_priority_never_swaps_controls", "crates/jc2-core/src/mapping.rs")
         impl.symbol("default_pad_merges_both_sides_and_retires_only_the_missing_source", "crates/jc2-core/src/mapping.rs")
         impl.symbol("switching_profiles_neutralizes_before_optical_and_does_not_replay_motion", "crates/jc2-core/src/mapping.rs")
         impl.symbol("legacy_mapping_retains_keyboard_mouse", "crates/jc2-core/src/mapping.rs")
+        impl.symbol("joycon_pair_imports_distinct_devices_and_routes_input_and_neutral", "crates/jc2-output/tests/viiper_protocol.rs")
         impl.symbol("switch2_pro_stream_preserves_controls_imu_and_neutral_on_close", "crates/jc2-output/tests/viiper_protocol.rs")
         impl.symbol("native_viiper_three_stream_smoke", "crates/jc2-output/tests/viiper_protocol.rs")
         impl.symbol("named_preset_round_trip_preserves_sensor_policy_and_bound_controls", "crates/jc2-app/src/ui/output.rs")
+        impl.symbol("paired_gyro_selector_stages_each_choice_without_changing_profile", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("output_selector_changes_only_the_draft_and_never_posts_preview_work", "crates/jc2-app/src/ui/tests.rs")
     ]
 }

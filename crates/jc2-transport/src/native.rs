@@ -315,7 +315,9 @@ async fn run_session(
                 .map_err(|_| TransportError::Timeout("starting recovery scan"))?
                 .map_err(ble)?;
             state(events, binding, AdapterState::Scanning, None).await?;
-            recovery.seen.notified().await;
+            // Some controllers filter directed reports. Periodically give
+            // LE Create Connection a chance with the same exact allowlist.
+            let _ = tokio::time::timeout(Duration::from_secs(12), recovery.seen.notified()).await;
             tokio::time::timeout(Duration::from_secs(2), scan.stop())
                 .await
                 .map_err(|_| TransportError::Timeout("stopping recovery scan"))?;
@@ -513,6 +515,26 @@ fn is_packed_input(handle: u16, input_handle: u16, len: usize, collecting: bool)
     !collecting && handle == input_handle && len == 63
 }
 
+// Do not tear down a live link on the first notification gap. Release of
+// held input is independently enforced by the engine's shorter stale timer.
+#[derive(Default)]
+struct InputWatch {
+    rearmed: bool,
+}
+impl InputWatch {
+    fn may_rearm(&mut self, streaming: bool, calibrating: bool) -> bool {
+        if !streaming || calibrating || self.rearmed {
+            return false;
+        }
+        self.rearmed = true;
+        true
+    }
+
+    fn received(&mut self) -> bool {
+        std::mem::take(&mut self.rearmed)
+    }
+}
+
 async fn initialize_and_stream(
     client: &Client<'_>,
     binding: &AdapterBinding,
@@ -624,13 +646,14 @@ async fn initialize_and_stream(
         .write_descriptor(&rate, &profile.report_rate_value.to_le_bytes())
         .await
         .map_err(ble)?;
-    let common_handle = if let Some(uuid) = &profile.common_input_uuid {
-        let common = find_characteristic(client, &services, uuid).await?;
-        enable_notifications(client, &common).await?;
-        Some(common.handle)
-    } else {
-        None
-    };
+    let common_handle =
+        if let (Some(_), Some(uuid)) = (&options.magnetic_request, &profile.common_input_uuid) {
+            let common = find_characteristic(client, &services, uuid).await?;
+            enable_notifications(client, &common).await?;
+            Some(common.handle)
+        } else {
+            None
+        };
     let mut collecting = false;
     enable_notifications(client, &input).await?;
     // One best-effort write per connection, polled alongside the reader only
@@ -645,6 +668,7 @@ async fn initialize_and_stream(
     let mut light_pending = command
         .props
         .any(&[CharacteristicProp::WriteWithoutResponse]);
+    let mut watch = InputWatch::default();
     let mut reported_bad_length = false;
     let mut streaming = false;
     let mut deadline =
@@ -673,7 +697,22 @@ async fn initialize_and_stream(
         let notification = tokio::select! {
             biased;
             _ = tokio::time::sleep_until(deadline) => {
-                return Err(TransportError::Timeout(if waiting_for_default && !streaming {
+                if watch.may_rearm(streaming, collecting) {
+                    let _ = events.try_send(TransportEvent::Diagnostic {
+                        adapter_id: binding.adapter_id.clone(),
+                        message: format!("{:?}: no side input for {} ms, restarting notifications on this link", binding.side, options.input_timeout_ms),
+                    });
+                    let handle = input.cccd_handle.ok_or_else(|| ble("missing side CCCD"))?;
+                    tokio::time::timeout(Duration::from_millis(1000), async {
+                        client.write_handle(handle, &[0, 0]).await.map_err(ble)?;
+                        enable_notifications(client, &input).await
+                    }).await.map_err(|_| TransportError::Timeout("restarting side notifications"))??;
+                    deadline = tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
+                    continue;
+                }
+                return Err(TransportError::Timeout(if watch.rearmed {
+                    "packed controller input after restarting notifications"
+                } else if waiting_for_default && !streaming {
                     "no side input after 0x03/0x0a returned 0x02"
                 } else if !streaming {
                     "first 63-byte Joy-Con 2 input"
@@ -727,6 +766,12 @@ async fn initialize_and_stream(
                 });
             }
             continue;
+        }
+        if watch.received() {
+            let _ = events.try_send(TransportEvent::Diagnostic {
+                adapter_id: binding.adapter_id.clone(),
+                message: format!("{:?}: input resumed without disconnecting", binding.side),
+            });
         }
         if !streaming {
             state(events, binding, AdapterState::Streaming, None).await?;
@@ -943,6 +988,20 @@ pub(crate) async fn run_scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stalled_stream_rearms_once_per_gap_and_only_on_the_affected_side() {
+        let mut left = InputWatch::default();
+        let mut right = InputWatch::default();
+        assert!(!left.may_rearm(false, false));
+        assert!(!left.may_rearm(true, true));
+        assert!(left.may_rearm(true, false));
+        assert!(!right.received());
+        assert!(!left.may_rearm(true, false));
+        assert!(left.received());
+        assert!(!left.received());
+        assert!(left.may_rearm(true, false));
+    }
 
     #[test]
     fn negative_selector_waits_for_real_input_without_masking_other_failures() {

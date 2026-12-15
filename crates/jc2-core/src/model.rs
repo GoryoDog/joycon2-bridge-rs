@@ -91,12 +91,19 @@ pub struct ControlInput {
     pub optical: Option<OpticalInput>,
 }
 
-/// Device axes, 12-bit sticks and signed IMU counts for a single logical pad.
+/// Device axes and 12-bit sticks. Primary motion is carried by virtual R.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GamepadState {
     pub buttons: BTreeSet<Button>,
     pub left: [u16; 2],
     pub right: [u16; 2],
+    #[serde(default)]
+    pub left_gyro: [i16; 3],
+    #[serde(default)]
+    pub left_accel: [i16; 3],
+    /// Per-side SR (bit 4) and SL (bit 5) in Joy-Con order.
+    #[serde(default)]
+    pub rails: [u8; 2],
     pub gyro: [i16; 3],
     pub accel: [i16; 3],
 }
@@ -106,6 +113,9 @@ impl Default for GamepadState {
             buttons: BTreeSet::new(),
             left: [2048; 2],
             right: [2048; 2],
+            left_gyro: [0; 3],
+            left_accel: [0; 3],
+            rails: [0; 2],
             gyro: [0; 3],
             accel: [0; 3],
         }
@@ -116,7 +126,8 @@ impl Default for GamepadState {
 #[serde(rename_all = "snake_case")]
 pub enum OutputProfile {
     #[default]
-    ProController,
+    #[serde(alias = "pro_controller")]
+    JoyConPair,
     OpticalMouse,
     KeyboardMouse,
 }
@@ -158,4 +169,13 @@ impl OperatingMode {
             Self::Paused => false,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum GyroSource {
+    #[default]
+    Right,
+    Left,
+    Independent,
 }

@@ -1,5 +1,6 @@
 //! Native virtual HID output. Provisioning is explicit and never a startup fallback.
 pub mod installer;
+mod joycon;
 pub mod usbip;
 mod viiper;
 #[cfg(windows)]

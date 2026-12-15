@@ -47,7 +47,7 @@ impl NativeApp {
                     |ui| {
                         let selection = widgets::segmented(
                             ui, "output-profile", &mut self.config.mapping.profile, [
-                                (OutputProfile::ProController, "Switch 2 Pro"),
+                                (OutputProfile::JoyConPair, "Joy-Con pair"),
                                 (OutputProfile::OpticalMouse, "Optical mouse"),
                                 (OutputProfile::KeyboardMouse, "Keys & mouse"),
                             ], effects, ui.is_enabled(),
@@ -61,8 +61,8 @@ impl NativeApp {
             });
             ui.add_space(8.0);
             match self.config.mapping.profile {
-                OutputProfile::ProController => {
-                    caption(ui, "One virtual Switch 2 Pro Controller for Steam Input. No desktop keys or mouse actions.");
+                OutputProfile::JoyConPair => {
+                    caption(ui, "Pair the two virtual Joy-Con devices in Steam controller settings.");
                     ui.add_space(24.0);
                     Frame::new().fill(widgets::SURFACE).corner_radius(20).inner_margin(24).show(ui, |ui| {
                         ui.columns(2, |cols| {
@@ -73,7 +73,25 @@ impl NativeApp {
                         });
                     });
                     ui.add_space(16.0);
-                    caption(ui, "Use Controllers to choose the active sides and calibrate motion.");
+                    use jc2_core::GyroSource;
+                    heading(ui, "Paired gyro");
+                    ui.add_space(8.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width().min(672.0),48.0), Layout::top_down(Align::LEFT), |ui| {
+                            let pick = widgets::segmented(ui, "paired-gyro", &mut self.config.mapping.gyro_source, [
+                                (GyroSource::Left, "Prefer left"), (GyroSource::Right, "Prefer right"),
+                                (GyroSource::Independent, "Independent"),
+                            ], effects, ui.is_enabled());
+                            self.layout.gyro = Some(pick.rects);
+                            self.layout.controls.extend(pick.rects);
+                            self.mapping_dirty |= pick.changed;
+                        });
+                    ui.add_space(8.0);
+                    caption(ui, if self.config.mapping.gyro_source == GyroSource::Independent {
+                        "Each Joy-Con sends its own motion. Steam chooses the primary gyro."
+                    } else {
+                        "Both halves share the selected motion. If that side disconnects, the other takes over."
+                    });
                 }
                 OutputProfile::OpticalMouse => {
                     caption(ui, "The left side stays on the gamepad. Slide the right controller on a surface to move the pointer.");
@@ -108,6 +126,7 @@ impl NativeApp {
         };
         let active = &self.config.mapping;
         let mapping = MappingSettings {
+            gyro_source: active.gyro_source,
             auto_gyro: active.auto_gyro,
             magnetic_input: active.magnetic_input,
             auto_magnetic: active.auto_magnetic,

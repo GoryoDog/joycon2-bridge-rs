@@ -17,7 +17,8 @@ flowchart TD
     Core --> Output["jc2-output: virtual HID session"]
     Output --> VIIPER["VIIPER native sidecar"]
     VIIPER -->|"loopback USB/IP"| Owned["Owned virtual controller and hub"]
-    Owned --> HID["Switch 2 Pro, keyboard and mouse"]
+    Output -->|"two loopback USB/IP endpoints"| Owned
+    Owned --> HID["Joy-Con L, Joy-Con R, keyboard and mouse"]
     Setup["Explicit elevated setup helper"] --> Owned
 ```
 
@@ -102,8 +103,10 @@ attributable public vectors.
 
 ## Timing and input ownership
 
-The [virtual Switch 2 Pro controller](research/pad.md) combines both sides,
-with the latest right-side sample in device axes. A missing or invalid gyro
+The [virtual Joy-Con pair](research/pad.md) preserves physical ownership of sticks,
+rail buttons and other controls. Paired mode mirrors the selected motion source
+(right by default) with fallback after source retirement. Independent mode
+keeps motion separate. A missing or invalid gyro
 interval sends zero angular velocity. Optical mode retains the left gamepad
 and routes right optical deltas and clicks. Custom presets reuse the desktop
 mapping, leaving per-peer calibration and sampling permissions untouched.

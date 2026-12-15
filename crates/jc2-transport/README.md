@@ -105,3 +105,7 @@ Pure tests cover container validation, fragment boundaries, address/UUID byte
 order, command framing, ACK matching, ownership and deterministic reconnect/stop.
 They establish software behavior only. Windows build results and hardware
 acceptance are tracked separately in the repository's release evidence.
+
+### Established stream recovery in RC10
+
+Only opt-in magnetic collection needs the common input subscription. After the first valid packed report, three seconds of silence outside magnetic collection trigger a single side CCCD disable/enable with a one-second deadline. A fresh packed notification resets the guard. Failure or another three seconds of silence enters the existing per-adapter recovery loop. When the saved peer's connectable advertisements are not observed for 12 seconds, the same address and kind remain the only allowed target for a bounded connection attempt. The engine's independent input expiry remains 500 ms by default.
