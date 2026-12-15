@@ -2,7 +2,7 @@
 
 Date: 2026-12-15 JST. Candidate `0.1.0-rc.3` adds the model, versioned capture,
 explicit WinUSB provisioning and an offline installer. Local Linux tests
-passed (103 workspace Rust, 17 Node). See the matching Actions run for
+passed (107 workspace Rust, 17 Node). See the matching Actions run for
 Windows installer checks. No physical hardware was accessed.
 
 ## Historical RC2 evidence

@@ -63,6 +63,12 @@ enum Command {
         /// Compare eligible right P0 pairs with the Integrated 03 candidate model.
         #[arg(long)]
         analyze_p0: bool,
+        /// Write per-frame motion and optional research data to a new JSONL file.
+        #[arg(long)]
+        motion_output: Option<PathBuf>,
+        /// Include Integrated 04 device-axis rotVel numbers (no Steam connection).
+        #[arg(long, requires = "motion_output")]
+        steam_scale: bool,
         #[arg(long)]
         json: bool,
     },
@@ -260,13 +266,21 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
             input,
             json,
             analyze_p0,
+            motion_output,
+            steam_scale,
         } => {
             let config = if config_path.exists() {
                 storage::load_config(&config_path)?
             } else {
                 BridgeConfig::default()
             };
-            let (snapshot, events) = runtime::replay(&input, config, analyze_p0)?;
+            let (snapshot, events) = runtime::replay(
+                &input,
+                config,
+                analyze_p0,
+                motion_output.as_deref(),
+                steam_scale,
+            )?;
             if json {
                 print_json(&serde_json::json!({"snapshot":snapshot,"events":events}))
             } else {

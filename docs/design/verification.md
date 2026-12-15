@@ -54,7 +54,7 @@ verify Windows device changes, the UAC prompt or the result of a driver restart.
 
 ## Automated checks
 
-All 15 UI tests passed locally on Linux for the rc.3 changes with these checks.
+All 16 UI tests passed locally on Linux for the rc.3 changes with these checks.
 
 ```sh
 cargo test --locked -p jc2-app ui::

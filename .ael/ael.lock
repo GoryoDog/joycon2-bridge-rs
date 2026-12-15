@@ -84,10 +84,20 @@
     },
     "constraint.motion_provenance": {
       "verifier_symbols": {
+        "crates::jc2-app::src::runtime::tests::export_uses_recorded_bias_only_and_preserves_input_files": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "aa361fcb8a89ed6188a7bed8d44519477de687478f3059e1d9073ba81be725f1",
+          "body_hash": "d420a822c2d029377398a5ce97f0a6c2511740b424c0c7ffdb6e5bf6a8928ec3"
+        },
         "crates::jc2-app::src::runtime::tests::versioned_capture_replays_config_stale_disconnect_and_legacy": {
           "file": "crates/jc2-app/src/runtime.rs",
           "signature_hash": "9819123f5697777dbbb553d484b2880cccd68b675123699882f89cae3c8814d2",
-          "body_hash": "114623029e35e08b21180b93a190308e20613015f8f705a7db056f397a4456a8"
+          "body_hash": "e5741e305e8bbd28491bbd9cb1b4e9b14019683e56684a4b29decf1dc3891cca"
+        },
+        "crates::jc2-app::src::ui::tests::gyro_calibration_follows_only_the_same_normalized_bluetooth_peer": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "b674a33945746a754770e25e9eacfa1c53a734962ba18c89e5c7b71b7d38d9d8",
+          "body_hash": "ee9dae43125923ed23e28eaf2ba0c2a6578e2584102a89dba66af11d64615a38"
         },
         "crates::jc2-codec::tests::codec_contract::acceleration_start_orientation_tracks_only_known_intervals": {
           "file": "crates/jc2-codec/tests/codec_contract.rs",
@@ -113,6 +123,16 @@
           "file": "crates/jc2-codec/tests/codec_contract.rs",
           "signature_hash": "5bce5d0176aec19857629547efc16a7d38c127081f984b8dc112388aaea75e38",
           "body_hash": "c6752a67068c9b8d45ea31c7e2405c4a203d6fbecb639d54bfa4fdcc79019e6c"
+        },
+        "crates::jc2-codec::tests::codec_contract::steam_scale_omits_invalid_gap_and_aliased_intervals": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "f2eb5032f48e782c7f425e64801bbba9dc132272bc0b27d814be9f1fd0b4e7ce",
+          "body_hash": "e656c087641f7393f171db0b0d4b66b82ce748ea4f895c2568925a7db3ce9951"
+        },
+        "crates::jc2-codec::tests::codec_contract::steam_scale_preserves_fraction_clips_and_subtracts_bias_once": {
+          "file": "crates/jc2-codec/tests/codec_contract.rs",
+          "signature_hash": "dddfac9ba0662f9b3e69d3bcf38145eac9412ca4fb169ceb2203b95ca8e40344",
+          "body_hash": "f5a4febf15aa34e8ad0383eb3a284ae3efd00ede2438a3e3c57f3c790378e889"
         },
         "crates::jc2-transport::src::profile::tests::delayed_startup_ack_cannot_replace_motion_configuration": {
           "file": "crates/jc2-transport/src/profile.rs",

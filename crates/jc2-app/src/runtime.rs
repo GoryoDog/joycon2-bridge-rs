@@ -126,6 +126,10 @@ enum CaptureEvent {
         version: u32,
         decoder: String,
     },
+    Bias {
+        id: ControllerId,
+        radians_per_second: Option<[f64; 3]>,
+    },
     Configuration {
         id: ControllerId,
         bytes: Vec<u8>,
@@ -140,9 +144,27 @@ enum CaptureEvent {
     },
 }
 
-fn write_event(writer: &mut impl Write, event: &CaptureEvent) -> Result<(), String> {
+fn write_event(writer: &mut impl Write, event: &impl Serialize) -> Result<(), String> {
     serde_json::to_writer(&mut *writer, event).map_err(|e| e.to_string())?;
     writer.write_all(b"\n").map_err(|e| e.to_string())
+}
+
+fn new_jsonl(path: &Path) -> Result<File, String> {
+    let mut options = OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+struct MotionExport {
+    writer: BufWriter<File>,
+    steam_scale: bool,
 }
 
 struct CalibrationJob {
@@ -162,6 +184,7 @@ pub struct Processor {
     sink: Box<dyn Sink>,
     calibration: BTreeMap<ControllerId, CalibrationJob>,
     recording: Option<BufWriter<Box<dyn Write + Send>>>,
+    export: Option<MotionExport>,
     config_dirty: bool,
     report_watermarks: BTreeMap<ControllerId, u64>,
     terminal_failure: Option<String>,
@@ -199,6 +222,7 @@ impl Processor {
             sink,
             calibration: BTreeMap::new(),
             recording: None,
+            export: None,
             config_dirty: false,
             report_watermarks: BTreeMap::new(),
             terminal_failure: None,
@@ -277,6 +301,26 @@ impl Processor {
         let events = self.mapping.apply(decoded.controls);
         self.output(events)?;
         if let Some(motion) = decoded.motion {
+            if let Some(export) = &mut self.export {
+                let mut row = serde_json::json!({
+                    "controller_id":id,
+                    "side":report.side,
+                    "received_micros":report.received_micros,
+                    "session_id":decoded.session_id,
+                    "sequence":decoded.sequence,
+                    "motion":motion
+                });
+                if export.steam_scale {
+                    row["steam_rot_vel_device_xyz"] = serde_json::json!(
+                        motion
+                            .samples
+                            .iter()
+                            .map(jc2_codec::MotionSample::steam_rot_vel_device_xyz)
+                            .collect::<Vec<_>>()
+                    );
+                }
+                write_event(&mut export.writer, &row)?;
+            }
             if let (Some(summary), Some(observation)) =
                 (&mut self.snapshot.p0_analysis, motion.p0_analysis)
             {
@@ -520,6 +564,15 @@ impl Processor {
                     c.gyro_bias_radians_per_second = mean;
                     c.gyro_bias_calibrated = true;
                 }
+                if let Some(writer) = &mut self.recording {
+                    write_event(
+                        writer,
+                        &CaptureEvent::Bias {
+                            id: id.clone(),
+                            radians_per_second: Some(mean),
+                        },
+                    )?;
+                }
                 self.config_dirty = true;
                 if let Some(v) = self.snapshot.controllers.get_mut(&id) {
                     v.calibration = "fixed rest calibration saved".into();
@@ -585,22 +638,26 @@ impl Processor {
                         .map_err(|e| e.to_string())?
                         .as_millis();
                     let path = dir.join(format!("capture-{stamp}.jsonl"));
-                    let mut options = OpenOptions::new();
-                    options.create_new(true).write(true);
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::OpenOptionsExt;
-                        options.mode(0o600);
-                    }
                     let mut writer: BufWriter<Box<dyn Write + Send>> =
-                        BufWriter::new(Box::new(options.open(&path).map_err(|e| e.to_string())?));
+                        BufWriter::new(Box::new(new_jsonl(&path)?));
                     write_event(
                         &mut writer,
                         &CaptureEvent::Start {
-                            version: 1,
+                            version: 2,
                             decoder: DECODER_REVISION.into(),
                         },
                     )?;
+                    for c in &self.config.controllers {
+                        write_event(
+                            &mut writer,
+                            &CaptureEvent::Bias {
+                                id: c.id.clone(),
+                                radians_per_second: c
+                                    .gyro_bias_calibrated
+                                    .then_some(c.gyro_bias_radians_per_second),
+                            },
+                        )?;
+                    }
                     for (id, decoder) in &self.decoders {
                         if let Some(bytes) = decoder.config().raw_response.clone() {
                             write_event(
@@ -940,6 +997,8 @@ pub fn replay(
     path: &Path,
     config: BridgeConfig,
     analyze_p0: bool,
+    motion_output: Option<&Path>,
+    steam_scale: bool,
 ) -> Result<(EngineSnapshot, Vec<OutputEvent>), String> {
     let sink = RecordingSink::default();
     let recording = sink.clone();
@@ -956,10 +1015,15 @@ pub fn replay(
         });
     }
     let mut versioned = None;
-    for (index, line) in BufReader::new(File::open(path).map_err(|e| e.to_string())?)
-        .lines()
-        .enumerate()
-    {
+    let mut capture_version = 0;
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    if let Some(output) = motion_output {
+        processor.export = Some(MotionExport {
+            writer: BufWriter::new(new_jsonl(output)?),
+            steam_scale,
+        });
+    }
+    for (index, line) in BufReader::new(file).lines().enumerate() {
         let line = line.map_err(|e| e.to_string())?;
         if line.trim().is_empty() {
             continue;
@@ -986,16 +1050,65 @@ pub fn replay(
         let event: CaptureEvent =
             serde_json::from_value(value).map_err(|e| format!("line {}: {e}", index + 1))?;
         match event {
-            CaptureEvent::Start {
-                version: 1,
-                decoder,
-            } if first => {
+            CaptureEvent::Start { version, decoder } if first && matches!(version, 1 | 2) => {
+                capture_version = version;
+                if version == 2 {
+                    // Never apply the current user's bias to a recording from a
+                    // different controller. An explicit record below supplies it.
+                    for (id, decoder) in &mut processor.decoders {
+                        decoder
+                            .set_bias(BiasCalibration::default())
+                            .map_err(|e| e.to_string())?;
+                        processor
+                            .snapshot
+                            .controllers
+                            .get_mut(id)
+                            .unwrap()
+                            .calibration = "uncalibrated".into();
+                    }
+                }
                 processor.snapshot.note(format!("Captured with {decoder}"));
             }
             CaptureEvent::Start { .. } => {
                 return Err("Unsupported or repeated capture header".into());
             }
             _ if first => return Err("Missing capture header".into()),
+            CaptureEvent::Bias {
+                id,
+                radians_per_second,
+            } => {
+                if capture_version != 2 {
+                    return Err("Bias record requires capture v2".into());
+                }
+                let bias = if let Some(rate) = radians_per_second {
+                    if rate.iter().any(|v| v.abs() > 1.0) {
+                        return Err("Invalid recorded bias".into());
+                    }
+                    BiasCalibration {
+                        radians_per_second: rate,
+                        origin: BiasOrigin::ExplicitRestCalibration,
+                    }
+                } else {
+                    BiasCalibration::default()
+                };
+                processor
+                    .decoders
+                    .get_mut(&id)
+                    .ok_or("Unknown calibration target")?
+                    .set_bias(bias)
+                    .map_err(|e| e.to_string())?;
+                processor
+                    .snapshot
+                    .controllers
+                    .get_mut(&id)
+                    .unwrap()
+                    .calibration = if radians_per_second.is_some() {
+                    "recorded rest calibration"
+                } else {
+                    "uncalibrated"
+                }
+                .into();
+            }
             CaptureEvent::Configuration { id, bytes } => processor.configure(
                 &id,
                 MotionConfig::parse_response(&bytes).map_err(|e| e.to_string())?,
@@ -1013,6 +1126,9 @@ pub fn replay(
                 }
             }
         }
+    }
+    if let Some(export) = &mut processor.export {
+        export.writer.flush().map_err(|e| e.to_string())?;
     }
     processor.finish()?;
     Ok((processor.snapshot, recording.events()))
@@ -1179,30 +1295,97 @@ mod tests {
             dir.path(),
         )
         .unwrap();
-        let path = dir
-            .path()
-            .join("captures")
+        // Windows also creates a private ownership marker. It must never be
+        // parsed or overwritten as a recording, regardless of directory order.
+        let captures = dir.path().join("captures");
+        std::fs::write(captures.join("another-file.txt"), b"not JSON").unwrap();
+        let files: Vec<_> = captures
             .read_dir()
             .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
-        let (snapshot, events) = replay(&path, BridgeConfig::default(), true).unwrap();
+            .map(|entry| entry.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|ext| ext == "jsonl"))
+            .collect();
+        assert_eq!(files.len(), 1);
+        let path = files.into_iter().next().unwrap();
+        let (snapshot, events) = replay(&path, BridgeConfig::default(), true, None, false).unwrap();
         let summary = snapshot.p0_analysis.unwrap();
         assert_eq!((summary.comparisons, summary.matches), (1, 1));
         assert_eq!(summary.last[&id].0, 604_250);
         assert_eq!(snapshot.controllers[&id].reports, 5);
-        let (plain, plain_events) = replay(&path, BridgeConfig::default(), false).unwrap();
+        let (plain, plain_events) =
+            replay(&path, BridgeConfig::default(), false, None, false).unwrap();
         assert_eq!(plain_events, events);
         assert!(plain.p0_analysis.is_none());
         std::fs::write(&path, serde_json::to_vec(&sample(42, 6)).unwrap()).unwrap();
-        let (legacy, _) = replay(&path, BridgeConfig::default(), true).unwrap();
+        let (legacy, _) = replay(&path, BridgeConfig::default(), true, None, false).unwrap();
         assert_eq!(legacy.controllers[&id].reports, 1);
         assert_eq!(legacy.p0_analysis.unwrap().comparisons, 0);
-        std::fs::write(&path, r#"{"event":"start","version":2,"decoder":"future"}"#).unwrap();
-        assert!(replay(&path, BridgeConfig::default(), true).is_err());
+        std::fs::write(&path, r#"{"event":"start","version":3,"decoder":"future"}"#).unwrap();
+        assert!(replay(&path, BridgeConfig::default(), true, None, false).is_err());
     }
+    #[test]
+    fn export_uses_recorded_bias_only_and_preserves_input_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.jsonl");
+        let out = dir.path().join("motion.jsonl");
+        let mut file = new_jsonl(&path).unwrap();
+        let mut config = BridgeConfig::default();
+        config.controllers[1].gyro_bias_calibrated = true;
+        config.controllers[1].gyro_bias_radians_per_second = [0.5; 3];
+        write_event(
+            &mut file,
+            &CaptureEvent::Start {
+                version: 2,
+                decoder: DECODER_REVISION.into(),
+            },
+        )
+        .unwrap();
+        for tick in 1..=3 {
+            if tick == 3 {
+                write_event(
+                    &mut file,
+                    &CaptureEvent::Bias {
+                        id: "joycon-right".into(),
+                        radians_per_second: Some([0.1, 0., 0.]),
+                    },
+                )
+                .unwrap();
+            }
+            let mut report = frame(Side::Right, u64::from(tick) * 1250, false);
+            report.bytes[15] = 30;
+            report.bytes[16..20].copy_from_slice(&[tick, 16, 0, 12]);
+            report.bytes[20..32].copy_from_slice(
+                &((1u128 << 33) | (1u128 << 64) | (1u128 << 95)).to_le_bytes()[..12],
+            );
+            write_event(&mut file, &CaptureEvent::Report { report }).unwrap();
+        }
+        drop(file);
+        assert!(replay(&path, config.clone(), false, Some(&path), true).is_err());
+        replay(&path, config.clone(), true, Some(&out), true).unwrap();
+        assert!(replay(&path, config, false, Some(&out), true).is_err());
+        let rows: Vec<serde_json::Value> = std::fs::read_to_string(out)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str(s).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0]["steam_rot_vel_device_xyz"][0].is_null());
+        assert_eq!(rows[1]["steam_rot_vel_device_xyz"][0][0], 0.0);
+        let last = &rows[2];
+        assert_eq!(
+            last["motion"]["samples"][0]["angular_velocity_rad_s"][0],
+            0.0
+        );
+        assert_eq!(
+            last["motion"]["samples"][0]["calibrated_angular_velocity_rad_s"][0],
+            -0.1
+        );
+        assert!((last["steam_rot_vel_device_xyz"][0][0].as_f64().unwrap() + 93.8734).abs() < 0.001);
+        assert_eq!(last["motion"]["p0_analysis"]["matched"], true);
+        std::fs::write(&path, r#"{"event":"start","version":1,"decoder":"older"}"#).unwrap();
+        assert!(replay(&path, BridgeConfig::default(), false, None, false).is_ok());
+    }
+
     #[test]
     fn delayed_queue_cannot_replay_old_presses_or_relative_motion() {
         let sink = RecordingSink::default();

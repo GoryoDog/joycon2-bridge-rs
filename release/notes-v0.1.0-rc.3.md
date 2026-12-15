@@ -8,6 +8,8 @@ Windows 11 x64 向けの実機検証前プレリリースです。**初めて使
 - Find controller で各 Joy-Con 2 を選択し、Save setup、Set up output devices の順で仮想出力を準備します。必要なら再起動し、再確認後に Start を押します。
 - 統合研究 03 の右 P0 に対する 96 bit 照合を `replay --input capture.jsonl --analyze-p0 --json` に追加しました。推定候補は通常入力に使いません。新しい記録には設定・履歴の境界を含み、旧形式も読み込めます。
 
+- 統合研究 04 の換算値は再生に `--motion-output motion.jsonl --steam-scale` を追加して保存できます。GUI の接続先変更時はその側の補正値を解除します。
+
 [日本語のセットアップと復元手順](https://github.com/GoryoDog/joycon2-bridge-rs/blob/v0.1.0-rc.3/docs/setup.md)
 
 Application and installer are unsigned. Verify downloads against SHA256SUMS.

@@ -304,6 +304,21 @@ impl NativeApp {
             });
     }
 
+    pub(super) fn set_controller_peer(&mut self, index: usize, address: &str, random: bool) {
+        let controller = &mut self.config.controllers[index];
+        let address = address.trim();
+        let previous = controller.bluetooth_address.as_deref().unwrap_or_default();
+        // Fixed bias belongs to the physical peer, including its BLE address type.
+        if !previous.trim().eq_ignore_ascii_case(address) || controller.address_is_random != random
+        {
+            controller.gyro_bias_radians_per_second = [0.0; 3];
+            controller.gyro_bias_calibrated = false;
+        }
+        controller.bluetooth_address = (!address.is_empty()).then(|| address.to_ascii_uppercase());
+        controller.address_is_random = random;
+        self.setup_dirty = true;
+    }
+
     fn controller_tile(&mut self, ui: &mut Ui, index: usize) {
         let controller = self.config.controllers[index].clone();
         let adapter_index = self
@@ -414,9 +429,7 @@ impl NativeApp {
             );
             self.layout.controls.push(response.rect);
             if response.changed() {
-                self.config.controllers[index].bluetooth_address =
-                    (!address.trim().is_empty()).then(|| address.trim().to_uppercase());
-                self.setup_dirty = true;
+                self.set_controller_peer(index, &address, controller.address_is_random);
             }
             if let Some(peers) = self.peers.get(&controller.id)
                 && !peers.is_empty()
@@ -438,10 +451,11 @@ impl NativeApp {
                         }
                     });
                 if let Some(peer) = chosen {
-                    self.config.controllers[index].bluetooth_address = Some(peer.address);
-                    self.config.controllers[index].address_is_random =
-                        peer.kind == BluetoothAddressKind::Random;
-                    self.setup_dirty = true;
+                    self.set_controller_peer(
+                        index,
+                        &peer.address,
+                        peer.kind == BluetoothAddressKind::Random,
+                    );
                 }
             }
         });
@@ -479,12 +493,16 @@ impl NativeApp {
             .id_salt("details")
             .show(ui, |ui| {
                 ui.add_enabled_ui(editable, |ui| {
-                    let response = ui.checkbox(
-                        &mut self.config.controllers[index].address_is_random,
-                        "Random Bluetooth address",
-                    );
-                    if response.changed() {
-                        self.setup_dirty = true;
+                    let mut random = self.config.controllers[index].address_is_random;
+                    if ui
+                        .checkbox(&mut random, "Random Bluetooth address")
+                        .changed()
+                    {
+                        let address = self.config.controllers[index]
+                            .bluetooth_address
+                            .clone()
+                            .unwrap_or_default();
+                        self.set_controller_peer(index, &address, random);
                     }
                     caption(ui, "Firmware folder");
                     let mut path = self.config.adapters[adapter_index]

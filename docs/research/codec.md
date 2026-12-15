@@ -277,3 +277,24 @@ Recorded execution evidence lives in codec-validation.md. Implemented parsing
 and passing mock tests do not establish controller timing, left-controller
 compatibility, firmware coverage, optical behavior, or physical motion accuracy.
 Those require hardware acceptance.
+
+## Integrated 04 numeric angular velocity scale
+
+Add `--steam-scale` to the `decode_motion` example above to include
+`steam_rot_vel_device_xyz` and the interval alias-risk flag on each sample.
+The first sample in that example yields `null` because it seeds the orientation.
+Omitting the flag keeps the existing output format.
+
+`MotionSample::steam_rot_vel_device_xyz()` takes the calibrated interval rate
+in device X/Y/Z order. The decoder has already subtracted the fixed bias once.
+Following the [Integrated 04 study](https://github.com/GoryoDog/joycon2-bridge-rs/blob/9bdda8cdc2890b6b15b95ec27ccd06d3d855601d/docs/research/report-evidence.md#steam-gyro),
+convert rad/s to degrees/s, clamp each axis to ±2,000, multiply negative
+values by 32,768 and other values by 32,767, then divide by 2,000 and round
+to binary32. At +500 and −500 degrees/s the results are 8191.75 and −8192.
+Unavailable, nonfinite, gap-recovered or potentially aliased rates yield
+`None` for the whole vector. A valid stationary observation yields three zeros.
+
+This diagnostic retains the original interval and axes. It never substitutes
+P0 integer candidates, estimates the last instantaneous rate, or feeds
+heading corrections back into mouse motion. It creates no Steam device
+and makes no claim about Valve's internal rounding or physical axis mapping.

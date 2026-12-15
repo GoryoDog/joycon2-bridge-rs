@@ -565,7 +565,7 @@ ael.Constraint("explicit_adapter_setup") {
 
 ael.Constraint("motion_provenance") {
     title = "Preserve measured motion and session boundaries"
-    statement = "The Integrated 03 inverse model is an optional offline comparison for eligible right P0 observations. Its candidate counts never replace measured orientation or drive HID. Replay preserves configuration changes and distinguishes stale history from a new connection."
+    statement = "The Integrated 03 inverse model is an optional offline comparison for eligible right P0 observations. Its candidate counts never replace measured orientation or drive HID. Replay preserves configuration and per-peer bias changes and distinguishes stale history from a new connection. Integrated 04 rotVel scaling is an offline device-axis diagnostic. A changed Bluetooth peer invalidates the previous calibration."
     category = "policy"
     scope = [ref.component("codec"), ref.component("app"), ref.component("transport")]
 }
@@ -585,6 +585,10 @@ impl.Bind(ref.constraint("explicit_adapter_setup")) {
 
 impl.Bind(ref.constraint("motion_provenance")) {
     verified_by = [
+        impl.symbol("gyro_calibration_follows_only_the_same_normalized_bluetooth_peer", "crates/jc2-app/src/ui/tests.rs")
+        impl.symbol("export_uses_recorded_bias_only_and_preserves_input_files", "crates/jc2-app/src/runtime.rs")
+        impl.symbol("steam_scale_preserves_fraction_clips_and_subtracts_bias_once", "crates/jc2-codec/tests/codec_contract.rs")
+        impl.symbol("steam_scale_omits_invalid_gap_and_aliased_intervals", "crates/jc2-codec/tests/codec_contract.rs")
         impl.symbol("versioned_capture_replays_config_stale_disconnect_and_legacy", "crates/jc2-app/src/runtime.rs")
         impl.symbol("delayed_startup_ack_cannot_replace_motion_configuration", "crates/jc2-transport/src/profile.rs")
         impl.symbol("p0_cyclic_matches_documented_code_without_overwriting_wire_motion", "crates/jc2-codec/tests/codec_contract.rs")

@@ -267,3 +267,46 @@ fn adapter_change_blocks_start_before_refresh_and_during_pending_restart() {
     app.accept_inventory(Ok(inventory));
     assert!(!app.radios_ready() && app.restart_required);
 }
+
+#[test]
+fn gyro_calibration_follows_only_the_same_normalized_bluetooth_peer() {
+    let (mut app, _) = preview("setup", 900.0, 660.0, 1.0);
+    for (controller, address) in app
+        .config
+        .controllers
+        .iter_mut()
+        .zip(["aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:02"])
+    {
+        controller.bluetooth_address = Some(address.into());
+        controller.gyro_bias_radians_per_second = [0.01, -0.02, 0.03];
+        controller.gyro_bias_calibrated = true;
+    }
+    let before = app.config.clone();
+    app.set_controller_peer(0, "  Aa:Bb:Cc:Dd:Ee:01 ", false);
+    let left = &app.config.controllers[0];
+    assert_eq!(left.bluetooth_address.as_deref(), Some("AA:BB:CC:DD:EE:01"));
+    assert!(left.gyro_bias_calibrated);
+    assert_eq!(left.gyro_bias_radians_per_second, [0.01, -0.02, 0.03]);
+    assert_eq!(app.config.controllers[1], before.controllers[1]);
+
+    for (side, address, random, expected) in [
+        (0, "aa:bb:cc:dd:ee:03", false, Some("AA:BB:CC:DD:EE:03")),
+        (1, "aa:bb:cc:dd:ee:02", true, Some("AA:BB:CC:DD:EE:02")),
+        (0, "  ", false, None),
+    ] {
+        app.config = before.clone();
+        app.setup_dirty = false;
+        app.set_controller_peer(side, address, random);
+        let changed = &app.config.controllers[side];
+        assert_eq!(changed.bluetooth_address.as_deref(), expected);
+        assert_eq!(changed.address_is_random, random);
+        assert!(!changed.gyro_bias_calibrated);
+        assert_eq!(changed.gyro_bias_radians_per_second, [0.0; 3]);
+        assert_eq!(
+            app.config.controllers[1 - side],
+            before.controllers[1 - side]
+        );
+        assert!(app.setup_dirty);
+        app.config.validate().unwrap();
+    }
+}

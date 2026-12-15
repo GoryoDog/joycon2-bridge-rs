@@ -172,9 +172,9 @@ the same physical port. Keep the selected device attached through confirmation.
 
 The active GATT transaction checks command and subcommand per the
 [pinned header and 0x11 examples](https://github.com/ndeadly/switch2_controller_research/blob/a3306b473acff0d6844fb1e288883a3940df0baf/commands.md).
-Recording v1 emits a header, effective raw configuration responses, accepted
+Recording v2 emits a header, explicit per-peer bias state and changes, effective raw configuration responses, accepted
 reports and source-specific timeout or disconnect boundaries. Replay also
-accepts legacy report-only JSONL. A stale stream clears history within the
+accepts v1 and legacy report-only JSONL. A changed GUI peer clears that side’s bias. The opt-in motion export includes calibrated and uncalibrated values, validity and timing. The Integrated 04 rotVel scale is diagnostic only. A stale stream clears history within the
 same connection. Disconnect also discards the previous reported settings.
 The optional P0 comparison runs only in offline analysis. The selected
 candidate never replaces the received quaternion or generates HID events.

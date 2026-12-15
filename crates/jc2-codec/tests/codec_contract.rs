@@ -1017,3 +1017,65 @@ fn p0_witness_carries_its_own_configuration_origin() {
         assert!(result.matched);
     }
 }
+
+#[test]
+fn steam_scale_preserves_fraction_clips_and_subtracts_bias_once() {
+    let mut decoder = Decoder::default();
+    let still = |tick| {
+        report(
+            &compact(tick, 1, 0.0, 2),
+            Side::Right,
+            u64::from(tick) * 1250,
+        )
+    };
+    decoder.decode(&still(1)).unwrap();
+    // A known nonzero correction on a stationary input isolates the sign,
+    // axis order, and exactly one subtraction from the scaled conversion.
+    for (tick, bias_deg_s, expected) in [
+        (2, [-500.0f64, 500.0, 0.0], [8191.75, -8192.0, 0.0]),
+        (3, [2000.0, 0.0, -2000.0], [-32768.0, 0.0, 32767.0]),
+        (4, [0.0, -2200.0, 2300.0], [0.0, 32767.0, -32768.0]),
+    ] {
+        decoder
+            .set_bias(BiasCalibration {
+                origin: BiasOrigin::UserSupplied,
+                radians_per_second: bias_deg_s.map(f64::to_radians),
+            })
+            .unwrap();
+        let frame = decoder.decode(&still(tick)).unwrap().motion.unwrap();
+        let sample = &frame.samples[0];
+        assert_eq!(sample.angular_velocity_rad_s, Some([0.0; 3]));
+        assert_eq!(sample.steam_rot_vel_device_xyz(), Some(expected));
+    }
+}
+
+#[test]
+fn steam_scale_omits_invalid_gap_and_aliased_intervals() {
+    let mut decoder = Decoder::default();
+    let mut read = |tick, duration| {
+        decoder
+            .decode(&report(
+                &compact(tick, duration, 0.0, 2),
+                Side::Left,
+                u64::from(tick) * 1250,
+            ))
+            .unwrap()
+            .motion
+            .unwrap()
+            .samples
+            .remove(0)
+    };
+    let seed = read(1, 1);
+    assert!(!seed.gyro_valid);
+    assert_eq!(seed.steam_rot_vel_device_xyz(), None);
+    let gap = read(3, 1);
+    assert!(gap.gyro_valid && gap.recovered_gap && !gap.interval_aliased_possible);
+    assert_eq!(gap.steam_rot_vel_device_xyz(), None);
+    let aliased = read(103, 100);
+    assert!(aliased.gyro_valid && !aliased.recovered_gap && aliased.interval_aliased_possible);
+    assert_eq!(aliased.steam_rot_vel_device_xyz(), None);
+    let mut valid = read(104, 1);
+    assert_eq!(valid.steam_rot_vel_device_xyz(), Some([0.0; 3]));
+    valid.calibrated_angular_velocity_rad_s = Some([0.0, f64::NAN, 0.0]);
+    assert_eq!(valid.steam_rot_vel_device_xyz(), None);
+}

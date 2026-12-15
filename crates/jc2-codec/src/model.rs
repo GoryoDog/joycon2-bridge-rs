@@ -188,6 +188,26 @@ pub struct MotionSample {
     pub acceleration_m_s2: [f64; 3],
 }
 
+impl MotionSample {
+    /// Integrated 04 numeric rotVel scale in unchanged device axes. The
+    /// calibrated interval rate already includes the fixed bias correction.
+    /// This diagnostic does not estimate an instantaneous rate or emit input.
+    pub fn steam_rot_vel_device_xyz(&self) -> Option<[f32; 3]> {
+        if !self.gyro_valid || self.recovered_gap || self.interval_aliased_possible {
+            return None;
+        }
+        let rate = self.calibrated_angular_velocity_rad_s?;
+        if rate.iter().any(|v| !v.is_finite()) {
+            return None;
+        }
+        Some(rate.map(|axis| {
+            let degrees = axis.to_degrees().clamp(-2000.0, 2000.0);
+            let endpoint = if degrees < 0.0 { 32768.0 } else { 32767.0 };
+            (degrees * endpoint / 2000.0) as f32
+        }))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MotionFrame {
     pub header: MotionHeader,
