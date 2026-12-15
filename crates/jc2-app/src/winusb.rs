@@ -3,6 +3,8 @@
 //! ID alone, interface child, arbitrary path or a caller-supplied driver package.
 
 #[cfg(windows)]
+mod registry;
+#[cfg(windows)]
 mod windows;
 
 const UB500: &str = r"USB\VID_2357&PID_0604";
@@ -29,6 +31,7 @@ pub(crate) fn apply(adapter_id: &str, restore: bool) -> Result<(String, bool), S
     let id = instance_id(adapter_id)?;
     #[cfg(windows)]
     {
+        let _exclusive = registry::Exclusive::acquire()?;
         change(&windows::SetupApi, id, restore)
     }
     #[cfg(not(windows))]
@@ -36,6 +39,12 @@ pub(crate) fn apply(adapter_id: &str, restore: bool) -> Result<(String, bool), S
         let _ = (id, restore);
         Err("UB500 driver changes require Windows.".into())
     }
+}
+
+#[cfg(windows)]
+pub(crate) fn restore_managed() -> Result<bool, String> {
+    let _exclusive = registry::Exclusive::acquire()?;
+    restore_all(&windows::SetupApi)
 }
 
 #[cfg(any(windows, test))]
@@ -100,8 +109,71 @@ mod policy {
         fn pause(&self);
     }
 
+    // Persist intent before changing a driver. Intent alone is never proof
+    // of ownership. OS acceptance authorizes recovery even if PnP is slow.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) enum Receipt {
+        Binding = 1,
+        Owned = 2,
+        Restoring = 3,
+    }
+
+    pub(super) trait Journal {
+        fn list(&self) -> Result<Vec<(String, Receipt)>, String>;
+        fn record(&self, id: &str, receipt: Receipt) -> Result<(), String>;
+        fn forget(&self, id: &str) -> Result<(), String>;
+    }
+
+    pub(super) fn restore_all(api: &(impl Backend + Journal)) -> Result<bool, String> {
+        let entries = api.list()?;
+        for (id, _) in &entries {
+            super::instance_id(&format!("usb:2357:0604:{id}"))?;
+        }
+        let mut restart = false;
+        let mut errors = Vec::new();
+        for (id, receipt) in entries {
+            match restore_one(api, &id, receipt) {
+                Ok(reboot) => restart |= reboot,
+                Err(error) => errors.push(format!("{id}: {error}")),
+            }
+        }
+        if errors.is_empty() {
+            return Ok(restart);
+        }
+        if restart {
+            errors.push("Restart Windows before retrying.".into());
+        }
+        Err(format!(
+            "Reconnect the original UB500 adapters to their original ports and retry. {}",
+            errors.join(" ")
+        ))
+    }
+
+    fn restore_one(
+        api: &(impl Backend + Journal),
+        id: &str,
+        receipt: Receipt,
+    ) -> Result<bool, String> {
+        let state = api.read(id)?;
+        if state.verify(id, BLUETOOTH).is_ok() {
+            // Windows may park a second Bluetooth adapter. The binding
+            // itself is already restored even if the radio has not started.
+            api.forget(id)?;
+            return Ok(false);
+        }
+        state.verify(id, WINUSB)?;
+        match receipt {
+            Receipt::Binding => Err(
+                "The bind was interrupted. Review this UB500 and use Restore Bluetooth manually."
+                    .into(),
+            ),
+            Receipt::Restoring => Ok(true),
+            Receipt::Owned => change(api, id, true).map(|(_, restart)| restart),
+        }
+    }
+
     pub(super) fn change(
-        api: &impl Backend,
+        api: &(impl Backend + Journal),
         id: &str,
         restore: bool,
     ) -> Result<(String, bool), String> {
@@ -111,7 +183,36 @@ mod policy {
             (BLUETOOTH, WINUSB)
         };
         api.read(id)?.verify(id, from)?;
-        if api.install(id, from, to)? {
+        // Manual restore also works for a legacy, explicitly selected
+        // adapter. Never acquire ownership merely by restoring it.
+        let tracked = if restore {
+            api.list()?
+                .iter()
+                .any(|(entry, _)| entry.eq_ignore_ascii_case(id))
+        } else {
+            api.record(id, Receipt::Binding)?;
+            true
+        };
+        let restart = match api.install(id, from, to) {
+            Ok(restart) => restart,
+            Err(error) => {
+                if !restore && api.read(id).and_then(|s| s.verify(id, BLUETOOTH)).is_ok() {
+                    api.forget(id)?;
+                }
+                return Err(error);
+            }
+        };
+        if tracked {
+            api.record(
+                id,
+                if restore {
+                    Receipt::Restoring
+                } else {
+                    Receipt::Owned
+                },
+            )?;
+        }
+        if restart {
             return Ok((
                 format!(
                     "Restart Windows to finish installing {} on the selected UB500, then refresh.",
@@ -125,8 +226,17 @@ mod policy {
         for _ in 0..25 {
             if let Ok(state) = api.read(id)
                 && state.verify(id, to).is_ok()
-                && state.started
+                && (state.started || restore)
             {
+                if restore && tracked {
+                    api.forget(id)?;
+                }
+                if !state.started {
+                    return Ok((
+                        "Bluetooth binding restored. Windows has not started this radio.".into(),
+                        false,
+                    ));
+                }
                 return Ok((
                     format!("{} started on the selected UB500.", to.service),
                     false,
@@ -151,6 +261,8 @@ mod tests {
 
     struct Mock {
         state: RefCell<State>,
+        entries: RefCell<Vec<(String, Receipt)>>,
+        fail_record: Option<Receipt>,
         install_result: Result<bool, String>,
         calls: RefCell<Vec<(String, &'static str)>>,
         started: bool,
@@ -159,6 +271,8 @@ mod tests {
     impl Default for Mock {
         fn default() -> Self {
             Self {
+                entries: RefCell::default(),
+                fail_record: None,
                 state: RefCell::new(State {
                     instance: FIRST.to_ascii_uppercase(),
                     hardware_ids: "USB\\VID_2357&PID_0604&REV_0200\0USB\\VID_2357&PID_0604\0\0"
@@ -172,6 +286,26 @@ mod tests {
                 calls: RefCell::default(),
                 started: true,
             }
+        }
+    }
+
+    impl Journal for Mock {
+        fn list(&self) -> Result<Vec<(String, Receipt)>, String> {
+            Ok(self.entries.borrow().clone())
+        }
+        fn record(&self, id: &str, receipt: Receipt) -> Result<(), String> {
+            if self.fail_record == Some(receipt) {
+                return Err("journal unavailable".into());
+            }
+            self.forget(id)?;
+            self.entries.borrow_mut().push((id.into(), receipt));
+            Ok(())
+        }
+        fn forget(&self, id: &str) -> Result<(), String> {
+            self.entries
+                .borrow_mut()
+                .retain(|(entry, _)| !entry.eq_ignore_ascii_case(id));
+            Ok(())
         }
     }
 
@@ -250,5 +384,110 @@ mod tests {
         mock.started = false;
         assert!(change(&mock, FIRST, false).is_err());
         assert_eq!(mock.calls.borrow().len(), 3);
+    }
+
+    #[test]
+    fn uninstall_restores_only_tracked_windows_bindings_and_retries_safely() {
+        let mut mock = Mock::default();
+        change(&mock, FIRST, false).unwrap();
+        assert_eq!(mock.list().unwrap(), [(FIRST.into(), Receipt::Owned)]);
+        mock.state.borrow_mut().instance = SECOND.into();
+        assert!(restore_all(&mock).is_err());
+        mock.state.borrow_mut().instance = FIRST.into();
+        mock.state.borrow_mut().inf = "oem12.inf".into();
+        assert!(restore_all(&mock).is_err());
+        assert_eq!(mock.calls.borrow().len(), 1);
+        mock.state.borrow_mut().inf = "winusb.inf".into();
+        mock.started = false;
+        assert!(!restore_all(&mock).unwrap());
+        assert!(mock.list().unwrap().is_empty());
+        assert!(!restore_all(&mock).unwrap());
+        assert_eq!(
+            *mock.calls.borrow(),
+            [
+                (FIRST.into(), WINUSB.model),
+                (FIRST.into(), BLUETOOTH.model)
+            ]
+        );
+        // A matching legacy radio that lacks a receipt is not adopted.
+        mock.state.borrow_mut().service = "WinUSB".into();
+        mock.state.borrow_mut().inf = "winusb.inf".into();
+        assert!(!restore_all(&mock).unwrap());
+        assert_eq!(mock.calls.borrow().len(), 2);
+        change(&mock, FIRST, true).unwrap();
+        assert!(mock.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn successful_adapter_is_retired_while_missing_adapter_remains_retryable() {
+        let mock = Mock::default();
+        mock.record(SECOND, Receipt::Owned).unwrap();
+        change(&mock, FIRST, false).unwrap();
+        assert!(restore_all(&mock).unwrap_err().contains(SECOND));
+        assert_eq!(mock.list().unwrap(), [(SECOND.into(), Receipt::Owned)]);
+        {
+            let mut state = mock.state.borrow_mut();
+            state.instance = SECOND.into();
+            state.service = "WinUSB".into();
+            state.inf = "winusb.inf".into();
+        }
+        assert!(!restore_all(&mock).unwrap());
+        assert!(mock.list().unwrap().is_empty());
+        assert_eq!(
+            *mock.calls.borrow(),
+            [
+                (FIRST.into(), WINUSB.model),
+                (FIRST.into(), BLUETOOTH.model),
+                (SECOND.into(), BLUETOOTH.model),
+            ]
+        );
+    }
+
+    #[test]
+    fn reboot_and_timeout_preserve_recovery_without_repeating_mutations() {
+        for pending_reboot in [true, false] {
+            let mut mock = Mock {
+                install_result: Ok(pending_reboot),
+                started: false,
+                ..Mock::default()
+            };
+            let result = change(&mock, FIRST, false);
+            if pending_reboot {
+                assert!(result.unwrap().1);
+                mock.state.borrow_mut().service = "WinUSB".into();
+                mock.state.borrow_mut().inf = "winusb.inf".into();
+            } else {
+                assert!(result.is_err());
+            }
+            assert_eq!(mock.list().unwrap(), [(FIRST.into(), Receipt::Owned)]);
+            mock.install_result = Ok(true);
+            assert!(restore_all(&mock).unwrap());
+            assert_eq!(mock.list().unwrap(), [(FIRST.into(), Receipt::Restoring)]);
+            assert!(restore_all(&mock).unwrap());
+            mock.state.borrow_mut().service = "BTHUSB".into();
+            mock.state.borrow_mut().inf = "bth.inf".into();
+            assert!(!restore_all(&mock).unwrap());
+            assert!(mock.list().unwrap().is_empty());
+            assert_eq!(mock.calls.borrow().len(), 2);
+        }
+    }
+
+    #[test]
+    fn unconfirmed_bind_or_invalid_history_never_authorizes_uninstall() {
+        let mut mock = Mock {
+            fail_record: Some(Receipt::Binding),
+            ..Mock::default()
+        };
+        assert!(change(&mock, FIRST, false).is_err());
+        assert!(mock.calls.borrow().is_empty());
+        mock.fail_record = Some(Receipt::Owned);
+        assert!(change(&mock, FIRST, false).is_err());
+        assert_eq!(mock.list().unwrap(), [(FIRST.into(), Receipt::Binding)]);
+        assert!(restore_all(&mock).is_err());
+        mock.fail_record = None;
+        mock.record(FIRST, Receipt::Owned).unwrap();
+        mock.record("foreign", Receipt::Owned).unwrap();
+        assert!(restore_all(&mock).is_err());
+        assert_eq!(mock.calls.borrow().len(), 1);
     }
 }

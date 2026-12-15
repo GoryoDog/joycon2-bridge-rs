@@ -558,7 +558,7 @@ impl.Bind(ref.component("transport")) {
 
 ael.Constraint("explicit_adapter_setup") {
     title = "Explicit one-adapter setup"
-    statement = "Installing the application stages verified dependencies. Only a separate confirmed action may switch the selected UB500 instance between Windows inbox Bluetooth and WinUSB. Ambiguous or foreign bindings fail closed."
+    statement = "Installing the application stages verified dependencies. Binding requires separate confirmation for one selected UB500. Restoration requires explicit selection or an uninstall request with a matching machine receipt. Ambiguous or foreign bindings fail closed."
     category = "security"
     scope = [ref.component("app"), ref.component("release_tools")]
 }
@@ -596,5 +596,31 @@ impl.Bind(ref.constraint("motion_provenance")) {
         impl.symbol("acceleration_start_orientation_tracks_only_known_intervals", "crates/jc2-codec/tests/codec_contract.rs")
         impl.symbol("p0_search_distinguishes_exhaustion_from_a_budget_limit", "crates/jc2-codec/tests/codec_contract.rs")
         impl.symbol("p0_state_keeps_binary32_history_and_matches_selector_changes", "crates/jc2-codec/tests/codec_contract.rs")
+    ]
+}
+
+ael.Constraint("uninstall_recovery") {
+    title = "Recover owned devices before optional account cleanup"
+    category = "security"
+    scope = [ref.component("app"), ref.component("output"), ref.component("release_tools")]
+    statement = "Installed Apps defaults to restoring recorded UB500 bindings and removing the idle owned virtual controller and hub while keeping settings and recordings. Only an explicit purge after successful recovery deletes recognized files in the current private profile. Ambiguity, incomplete recovery or a pending restart stops removal and retains the recovery program. Program-only removal keeps ownership records and user files."
+    description = "A Windows machine receipt plus fresh exact radio identity authorizes automatic Bluetooth restoration. Legacy bindings require manual selection. Virtual removal requires the controller marker and the original ledger. Shared driver packages and unrelated devices are outside cleanup."
+}
+
+impl.Bind(ref.constraint("uninstall_recovery")) {
+    verified_by = [
+        impl.file("scripts/build-installer.ps1")
+        impl.symbol("uninstall_preserves_data_until_explicit_purge_and_completed_recovery", "crates/jc2-app/src/uninstall.rs")
+        impl.symbol("failed_output_cleanup_keeps_ledger_settings_and_recovery_tools", "crates/jc2-app/src/uninstall.rs")
+        impl.symbol("retained_profile_cannot_claim_a_removed_controller", "crates/jc2-app/src/ui/jobs.rs")
+        impl.symbol("purge_only_default_settings_receipts_and_recognized_recordings", "crates/jc2-app/src/purge.rs")
+        impl.symbol("purge_refuses_links_before_changing_files", "crates/jc2-app/src/purge.rs")
+        impl.symbol("purge_refuses_unowned_capture_directory", "crates/jc2-app/src/purge.rs")
+        impl.symbol("uninstall_restores_only_tracked_windows_bindings_and_retries_safely", "crates/jc2-app/src/winusb.rs")
+        impl.symbol("successful_adapter_is_retired_while_missing_adapter_remains_retryable", "crates/jc2-app/src/winusb.rs")
+        impl.symbol("reboot_and_timeout_preserve_recovery_without_repeating_mutations", "crates/jc2-app/src/winusb.rs")
+        impl.symbol("unconfirmed_bind_or_invalid_history_never_authorizes_uninstall", "crates/jc2-app/src/winusb.rs")
+        impl.symbol("removal_rejects_changed_or_ambiguous_subtrees_and_moved_markers", "crates/jc2-output/src/installer.rs")
+        impl.symbol("ledger_cleanup_holds_and_deletes_only_the_verified_file", "crates/jc2-output/src/windows.rs")
     ]
 }

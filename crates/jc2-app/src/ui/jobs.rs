@@ -165,9 +165,23 @@ impl Background {
     }
 }
 
+// Retaining settings across uninstall does not retain the virtual controller.
+// Resolve this hint on the background thread, never during a redraw.
+pub(super) fn load_profile(path: &Path, state: &Path) -> Result<BridgeConfig, String> {
+    let mut config = storage::load_config(path)?;
+    if !state
+        .join("driver-ledger.json")
+        .try_exists()
+        .map_err(|e| e.to_string())?
+    {
+        config.output.managed_controller_instance = None;
+    }
+    Ok(config)
+}
+
 pub(super) fn load(config_path: &Path, state_dir: &Path) -> Completion {
     let config = if config_path.exists() {
-        storage::load_config(config_path)
+        load_profile(config_path, state_dir)
     } else {
         Ok(BridgeConfig::default())
     };
@@ -267,6 +281,25 @@ pub(super) fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retained_profile_cannot_claim_a_removed_controller() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut settings = BridgeConfig::default();
+        settings.output.managed_controller_instance = Some("old".into());
+        storage::save_config(&path, &settings).unwrap();
+        let loaded = load_profile(&path, dir.path()).unwrap();
+        assert!(loaded.output.managed_controller_instance.is_none());
+        assert_eq!(
+            storage::load_config(&path)
+                .unwrap()
+                .output
+                .managed_controller_instance
+                .as_deref(),
+            Some("old")
+        );
+    }
 
     #[test]
     fn explicit_preferences_override_system_without_changing_device_config() {

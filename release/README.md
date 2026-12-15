@@ -1,6 +1,6 @@
 # Release contents and verification
 
-The current candidate is **v0.1.0-rc.3**, a Windows x64 prerelease. Hardware
+The current candidate is **v0.1.0-rc.4**, a Windows x64 prerelease. Hardware
 acceptance is **NOT_RUN**. Automated
 tests and a successful native Windows build do not establish radio timing,
 controller interoperability, successful driver loading, or coexistence with a
@@ -128,3 +128,14 @@ step with Inno Setup 6, PowerShell 7 and the CI source SHA and runner temp
 variables. Use a disposable CI runner. The script builds the installer from
 the same ZIP, checks payload hashes before and after installation, runs the
 installed mock and uninstalls. Device provisioning stays separate.
+
+## RC4 uninstall
+
+Compile with the pinned runtime hash provided by scripts/build-installer.ps1.
+The Windows test runner requires a clean account on a disposable GitHub-hosted
+machine. The installer smoke suite stops on a malformed ledger, verifies
+retention, reinstalls and requests a purge while protecting an unrelated file.
+Silent uninstall restores managed devices and keeps the current account's
+data unless /PURGEDATA=1 is passed. Interactive program-only uninstall
+retains devices, ownership records and data. A failed or pending cleanup
+leaves the application installed for recovery. No Windows device is provisioned in CI.

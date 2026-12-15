@@ -5,7 +5,8 @@ Device changes require separate confirmation in Connection setup.
 Switch only dedicated UB500 adapters. Windows Bluetooth devices using
 the selected adapter will disconnect. Keep another input device available.
 
-Before uninstalling, stop the engine, restore Bluetooth for each adapter
-and use "joycon2-bridge.exe driver remove" as administrator if you want
-to remove the managed virtual output. Uninstall keeps device settings
-and personal data. Hardware validation is pending.
+Before uninstalling, stop the engine and close Bridge. Reconnect managed
+UB500 adapters to their original ports. Use Restore Bluetooth manually
+for adapters switched by RC3 or earlier. Uninstall defaults to restoring
+tracked adapters, removing owned virtual devices and keeping settings
+and recordings. Hardware validation is pending.

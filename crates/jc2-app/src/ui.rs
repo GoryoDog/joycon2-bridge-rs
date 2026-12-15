@@ -262,8 +262,9 @@ impl NativeApp {
         }
         self.action_pending = true;
         let path = self.config_path.clone();
+        let state = self.state_dir.clone();
         self.spawn(context, move || Completion::ConfigReloaded {
-            config: storage::load_config(&path),
+            config: jobs::load_profile(&path, &state),
             notice,
         });
     }

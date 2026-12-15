@@ -178,3 +178,30 @@ accepts v1 and legacy report-only JSONL. A changed GUI peer clears that side’s
 same connection. Disconnect also discards the previous reported settings.
 The optional P0 comparison runs only in offline analysis. The selected
 candidate never replaces the received quaternion or generates HID events.
+
+## RC4 uninstall and recovery
+
+The Inno uninstaller checks the application mutex and runs the hash-checked
+installed executable at usUninstall, before removing program files. The
+uninstall-cleanup entry point rejects profile and path overrides. Its private
+state guard and engine lock span inventory, adapter restoration, virtual
+device cleanup and optional personal file removal. The exit contract is
+0 for completion, 10 for state conflicts, 11 for virtual output, 12 for
+adapters, 13 for reboot and 14 for data cleanup. All failures abort uninstall.
+Interactive program-only removal skips the helper and preserves all state.
+
+The native HKLM\SOFTWARE\GoryoDog\JoyCon2Bridge\Bindings key records
+one DWORD per exact adapter ID. Binding intent (1) precedes a switch, OS
+acceptance (2) permits restoration, and accepted restore (3) awaits Bluetooth
+verification. A machine mutex serializes updates. A verified inbox Bluetooth
+binding retires the receipt even for a parked radio. Missing devices, changed
+drivers and uncertain mutations preserve recovery evidence. Unrecorded RC3
+adapters require manual selection. The same instance ID may be reused if an
+identical radio replaces one at the same port.
+
+The per-user output ledger must agree with Windows ownership, identity, driver
+pins, ancestry and live imports. A second check guards removal. Only verified
+absence of both nodes including phantom devices permits deletion of the pinned
+ledger file. Shared services and packages remain. Retained settings cannot
+substitute for the ledger. Purge targets known files via checked handles with
+no linked paths. Each deletion is final and a partial failure can be retried.

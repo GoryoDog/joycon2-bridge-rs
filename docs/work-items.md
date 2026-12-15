@@ -51,3 +51,12 @@ release completes software implementation, automated acceptance and distribution
 is published. Software and installer checks for JC2-010 through JC2-014
 passed in [run 49461518077](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49461518077).
 See [validation](validation.md) for the hardware boundary.
+
+## RC4
+
+| ID | Scope | Owner | Physical checks |
+| --- | --- | --- | --- |
+| JC2-015 | Machine binding records and recovery | Adapter worker | NOT_RUN |
+| JC2-016 | Virtual device ownership and removal | Output worker | NOT_RUN |
+| JC2-017 | Private profile purge | Storage worker | NOT_RUN |
+| JC2-018 | Installed Apps choices, orchestration, CI, AEL and release | Integrator | NOT_RUN |

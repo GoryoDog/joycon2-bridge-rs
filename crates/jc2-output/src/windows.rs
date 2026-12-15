@@ -1099,7 +1099,9 @@ fn exact_node_exists(id: &str) -> Result<bool> {
 }
 
 fn remove_owned_controller(ledger: &OwnershipLedger) -> Result<bool> {
+    let (set, info) = open_node(&ledger.controller_instance_id)?;
     let inventory = inspect()?;
+    plan(&inventory, Some(ledger), InstallIntent::Remove)?;
     let (_, hub) = owned_nodes(&inventory, ledger)?;
     if !hub.children.is_empty()
         || !imported_locations(&open_controller(&ledger.controller_instance_id)?)?.is_empty()
@@ -1108,14 +1110,63 @@ fn remove_owned_controller(ledger: &OwnershipLedger) -> Result<bool> {
             "owned controller still carries imported devices".into(),
         ));
     }
-    let (set, info) = open_node(&ledger.controller_instance_id)?;
-    bool_result(unsafe { SetupDiCallClassInstaller(DIF_REMOVE, set.0, &info) })?;
-    let mut install = SP_DEVINSTALL_PARAMS_W {
-        cbSize: size_of::<SP_DEVINSTALL_PARAMS_W>() as u32,
-        ..Default::default()
-    };
-    bool_result(unsafe { SetupDiGetDeviceInstallParamsW(set.0, &info, &mut install) })?;
-    Ok(install.Flags & (DI_NEEDREBOOT | DI_NEEDRESTART) != 0)
+    // Validate the marker and sole empty hub on the actual handle used below.
+    // A user-editable file or a matching hardware ID alone grants no authority.
+    let child_nodes = children(info.DevInst)?;
+    if owner_value(&set, &info)?.as_ref() != Some(&ledger.installation_id)
+        || !device_id(info.DevInst)?.eq_ignore_ascii_case(&ledger.controller_instance_id)
+        || child_nodes.len() != 1
+        || !device_id(child_nodes[0])?.eq_ignore_ascii_case(&ledger.hub_instance_id)
+        || !children(child_nodes[0])?.is_empty()
+    {
+        return Err(OutputError::Blocked(
+            "owned controller or its empty virtual hub changed before removal".into(),
+        ));
+    }
+    // DIF_REMOVE on the controller alone can strand the filtered virtual hub.
+    // DiUninstallDevice includes child devnodes (also absent ones on Windows
+    // 11). Its success only proves parent removal, so check both IDs in apply.
+    let mut restart = 0;
+    bool_result(unsafe { DiUninstallDevice(null_mut(), set.0, &info, 0, &mut restart) })?;
+    Ok(restart != 0)
+}
+
+// Pin the reviewed ledger from comparison through cleanup. An elevated helper
+// must never reopen a swapped pathname to delete it after device removal.
+struct RemovalLedger(std::fs::File);
+
+impl RemovalLedger {
+    fn open(path: &Path, expected: &OwnershipLedger) -> Result<Self> {
+        let file = OpenOptions::new()
+            .access_mode(GENERIC_READ | DELETE)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        bool_result(unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) })?;
+        if info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0
+            || info.nNumberOfLinks != 1
+            || file.metadata()?.len() > 16 * 1024
+            || serde_json::from_reader::<_, OwnershipLedger>(&file)? != *expected
+        {
+            return Err(OutputError::Blocked(
+                "ownership ledger changed or is not a dedicated regular file".into(),
+            ));
+        }
+        Ok(Self(file))
+    }
+
+    fn finalize(self) -> Result<()> {
+        let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+        bool_result(unsafe {
+            SetFileInformationByHandle(
+                self.0.as_raw_handle(),
+                FileDispositionInfo,
+                (&disposition as *const FILE_DISPOSITION_INFO).cast(),
+                size_of_val(&disposition) as u32,
+            )
+        })
+    }
 }
 
 pub(crate) fn apply(
@@ -1152,9 +1203,7 @@ pub(crate) fn apply(
             .ownership
             .as_ref()
             .ok_or_else(|| OutputError::Blocked("removal needs ownership".into()))?;
-        if OwnershipLedger::load(ledger_path)? != *ledger {
-            return Err(OutputError::Blocked("ledger changed after planning".into()));
-        }
+        let held_ledger = RemovalLedger::open(ledger_path, ledger)?;
         let bookkeeping_only = matches!(
             candidate.actions.as_slice(),
             [InstallAction::FinalizeAbsentOwnership { .. }]
@@ -1183,7 +1232,7 @@ pub(crate) fn apply(
                 "recorded device instance still exists; ownership ledger retained for explicit recovery".into(),
             ));
         }
-        std::fs::remove_file(ledger_path)?;
+        held_ledger.finalize()?;
         return Ok(ApplyReport {
             ownership: None,
             restart_required: false,
@@ -1264,6 +1313,42 @@ pub(crate) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ledger_cleanup_holds_and_deletes_only_the_verified_file() {
+        let folder = std::env::temp_dir().join(format!("jc2-ledger-{}", fresh_token().unwrap()));
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("driver-ledger.json");
+        let other = folder.join("other.json");
+        let mut expected = OwnershipLedger {
+            schema_version: LEDGER_VERSION,
+            application_id: APP_ID.into(),
+            installation_id: fresh_token().unwrap(),
+            controller_instance_id: r"ROOT\USB\0001".into(),
+            hub_instance_id: r"USB\ROOT_HUB30\OWNED".into(),
+            filter_service: FILTER_SERVICE.into(),
+            filter_sha256: FILTER_SHA256.into(),
+            driver_version: DRIVER_VERSION.into(),
+        };
+        write_ledger(&path, &expected).unwrap();
+        let original = expected.installation_id.clone();
+        expected.installation_id = fresh_token().unwrap();
+        assert!(RemovalLedger::open(&path, &expected).is_err());
+        expected.installation_id = original;
+        std::fs::hard_link(&path, &other).unwrap();
+        assert!(RemovalLedger::open(&path, &expected).is_err());
+        std::fs::remove_file(&other).unwrap();
+        let held = RemovalLedger::open(&path, &expected).unwrap();
+        assert!(std::fs::rename(&path, &other).is_err());
+        drop(held); // Cancel/reboot must leave the record available.
+        assert_eq!(OwnershipLedger::load(&path).unwrap(), expected);
+        RemovalLedger::open(&path, &expected)
+            .unwrap()
+            .finalize()
+            .unwrap();
+        assert!(!path.try_exists().unwrap());
+        std::fs::remove_dir(&folder).unwrap();
+    }
 
     #[test]
     fn closing_job_terminates_the_owned_child_without_process_name_matching() {

@@ -1,10 +1,14 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod ipc;
+#[cfg(any(windows, test))]
+mod purge;
 mod runtime;
 mod storage;
 #[cfg(feature = "gui")]
 mod ui;
+#[cfg(any(windows, test))]
+mod uninstall;
 #[cfg(windows)]
 mod windows_privacy;
 mod winusb;
@@ -35,6 +39,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Restricted entry point used by the installed Windows uninstaller.
+    #[cfg(windows)]
+    #[command(hide = true)]
+    UninstallCleanup {
+        #[arg(long)]
+        purge_data: bool,
+    },
     /// Open the native desktop interface. Closing it leaves the engine running.
     Gui,
     /// Create the initial two-adapter configuration without choosing devices.
@@ -182,6 +193,8 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
     let state_dir = cli.state_dir.unwrap_or_else(storage::state_directory);
     let command = cli.command.unwrap_or(Command::Gui);
     match command {
+        #[cfg(windows)]
+        Command::UninstallCleanup { .. } => unreachable!("handled before normal startup"),
         Command::InitConfig { force } => {
             if config_path.exists() && !force {
                 return Err(
@@ -469,6 +482,15 @@ fn main() -> std::process::ExitCode {
         }
     }
     let cli = Cli::parse();
+    #[cfg(windows)]
+    if let Some(Command::UninstallCleanup { purge_data }) = &cli.command {
+        if cli.state_dir.is_some() || cli.config.is_some() || cli.setup_request.is_some() {
+            return std::process::ExitCode::FAILURE;
+        }
+        return uninstall::run(*purge_data);
+    }
+    #[cfg(windows)]
+    uninstall::signal_running();
     let receipt = if let Some(request) = &cli.setup_request {
         if request.len() != 32
             || !request.bytes().all(|b| b.is_ascii_hexdigit())

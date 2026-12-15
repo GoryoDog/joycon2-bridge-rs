@@ -101,14 +101,21 @@ impl OwnershipLedger {
                 "ownership ledger has an unknown schema or application".into(),
             ));
         }
-        if self.installation_id.len() < 16
-            || self.installation_id.len() > 80
-            || !self
-                .installation_id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            || self.controller_instance_id.is_empty()
-            || self.hub_instance_id.is_empty()
+        // This file is writable by the user. Reject malformed identities even
+        // for bookkeeping, before converting any of them to Windows strings.
+        let instance = |id: &str, prefix: &str| {
+            id.len() < 200
+                && id.to_ascii_uppercase().starts_with(prefix)
+                && id.matches('\\').count() == 2
+                && !id.ends_with('\\')
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"\\&._-".contains(&b))
+        };
+        if self.installation_id.len() != 32
+            || !self.installation_id.bytes().all(|b| b.is_ascii_hexdigit())
+            || !instance(&self.controller_instance_id, r"ROOT\USB\")
+            || !instance(&self.hub_instance_id, r"USB\ROOT_HUB")
             || !self.filter_service.eq_ignore_ascii_case(FILTER_SERVICE)
             || self.filter_sha256 != FILTER_SHA256
             || self.driver_version != DRIVER_VERSION
@@ -206,9 +213,9 @@ pub fn owned_nodes<'a>(
                     .eq_ignore_ascii_case(&controller.instance_id)
         })
         .collect();
-    if hubs.len() != 1 {
+    if hubs.len() != 1 || controller.hubs.len() != 1 {
         return Err(OutputError::Blocked(
-            "recorded virtual hub no longer has the recorded parent".into(),
+            "expected exactly the recorded virtual hub under the recorded parent".into(),
         ));
     }
     Ok((controller, hubs[0]))
@@ -232,6 +239,20 @@ pub fn plan(
     let mut actions = Vec::new();
     if let Some(ledger) = ownership {
         ledger.validate()?;
+        if inventory.controllers.iter().any(|controller| {
+            !controller
+                .instance_id
+                .eq_ignore_ascii_case(&ledger.controller_instance_id)
+                && (controller.owner_id.is_some()
+                    || controller.hubs.iter().any(|hub| {
+                        hub.instance_id
+                            .eq_ignore_ascii_case(&ledger.hub_instance_id)
+                    }))
+        }) {
+            return Err(OutputError::Blocked(
+                "another controller has a Bridge ownership marker or the recorded hub; preserve the ledger for recovery".into(),
+            ));
+        }
         if intent == InstallIntent::Remove
             && !inventory.controllers.iter().any(|controller| {
                 controller
@@ -373,7 +394,7 @@ mod tests {
         let ledger = OwnershipLedger {
             schema_version: 1,
             application_id: APP_ID.into(),
-            installation_id: "test-installation-0001".into(),
+            installation_id: "0a1b2c3d4e5f67890a1b2c3d4e5f6789".into(),
             controller_instance_id: r"ROOT\USB\0004".into(),
             hub_instance_id: r"USB\ROOT_HUB30\OWNED".into(),
             filter_service: FILTER_SERVICE.into(),
@@ -449,6 +470,36 @@ mod tests {
             matches!(&result.actions[0], InstallAction::RemoveOwnedController { controller_instance_id, .. } if controller_instance_id == &ledger.controller_instance_id)
         );
         assert!(!result.retained_resources.is_empty());
+    }
+
+    #[test]
+    fn removal_rejects_changed_or_ambiguous_subtrees_and_moved_markers() {
+        let (mut inventory, ledger) = fixture();
+        let blocked = |devices: &DriverInventory, record: &OwnershipLedger| {
+            assert!(plan(devices, Some(record), InstallIntent::Remove).is_err());
+        };
+        let mut malformed = ledger.clone();
+        malformed.controller_instance_id.push_str("\0ignored");
+        blocked(&DriverInventory::default(), &malformed);
+        let mut sibling = inventory.controllers[0].hubs[0].clone();
+        sibling.instance_id.push('2');
+        sibling.children.push("foreign child".into());
+        inventory.controllers[0].hubs.push(sibling);
+        blocked(&inventory, &ledger);
+        inventory.controllers[0].hubs.clear();
+        blocked(&inventory, &ledger);
+        inventory.controllers[0].instance_id = r"ROOT\USB\0006".into();
+        // A relocated marker must not be mistaken for completed removal.
+        blocked(&inventory, &ledger);
+        inventory.controllers[0].owner_id = None;
+        // A foreign, unmarked controller does not preclude bookkeeping only.
+        assert!(matches!(
+            plan(&inventory, Some(&ledger), InstallIntent::Remove)
+                .unwrap()
+                .actions
+                .as_slice(),
+            [InstallAction::FinalizeAbsentOwnership { .. }]
+        ));
     }
 
     #[test]

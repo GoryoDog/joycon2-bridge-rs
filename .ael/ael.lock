@@ -185,6 +185,75 @@
         }
       }
     },
+    "constraint.uninstall_recovery": {
+      "verifier_files": {
+        "scripts/build-installer.ps1": {
+          "content_hash": "5f8ddf0ef038bd7e7936d06abd929d9a5c8b7044a86cadbb337e58bfbac753f4"
+        }
+      },
+      "verifier_symbols": {
+        "crates::jc2-app::src::purge::tests::purge_only_default_settings_receipts_and_recognized_recordings": {
+          "file": "crates/jc2-app/src/purge.rs",
+          "signature_hash": "ed7752c60ed79fa68997adfba75ecc2768cbfa8181d29f4a85a75381512bbd52",
+          "body_hash": "bd06bd399830f3ad27f059eaa8ada4ff9ae3b13c14560a519bd1e6f129494cc5"
+        },
+        "crates::jc2-app::src::purge::tests::purge_refuses_links_before_changing_files": {
+          "file": "crates/jc2-app/src/purge.rs",
+          "signature_hash": "f7f7019fb168c8ee85f5286a06e964f6d657db9b371e982e0fc59e2ba5557b66",
+          "body_hash": "70e17e5d56c1f9a8ee0204e9421b806f00b37c4fb538aac6a02400c5fb8f438d"
+        },
+        "crates::jc2-app::src::purge::tests::purge_refuses_unowned_capture_directory": {
+          "file": "crates/jc2-app/src/purge.rs",
+          "signature_hash": "0137f3faa01094c82dda28e35d90fb18a67f3ad4bef8ded18c0d4e12f8bf28fd",
+          "body_hash": "12b5875db113af160f625ceb9cd969502d835670c5e7ca94ff02a0a325c7b7e2"
+        },
+        "crates::jc2-app::src::ui::jobs::tests::retained_profile_cannot_claim_a_removed_controller": {
+          "file": "crates/jc2-app/src/ui/jobs.rs",
+          "signature_hash": "7045dfa47b995cca8e22ee10c782bb3daf856c3d8dfc10d12feaccfbb11d7160",
+          "body_hash": "7db63c3518f6ef01b878ef6833a4e1833ded790d7fcb9f4a8467afc436bb945b"
+        },
+        "crates::jc2-app::src::uninstall::tests::failed_output_cleanup_keeps_ledger_settings_and_recovery_tools": {
+          "file": "crates/jc2-app/src/uninstall.rs",
+          "signature_hash": "5a2816855abf7efd711db912c4c48d024a8a38b7db329610aa56feddd4afeef1",
+          "body_hash": "594cd54aa9f192904ac8d33485d9016a2ba53023369c3080633da694a2f41b28"
+        },
+        "crates::jc2-app::src::uninstall::tests::uninstall_preserves_data_until_explicit_purge_and_completed_recovery": {
+          "file": "crates/jc2-app/src/uninstall.rs",
+          "signature_hash": "ed531c53b416cff2e0b5afb7b6dd7d845c42ffcaf0dcf518355a8fc17743b666",
+          "body_hash": "0c7c76d96dec294935ea2c913e0f477bceaa98de721a6bdc646936f69cc38c08"
+        },
+        "crates::jc2-app::src::winusb::tests::reboot_and_timeout_preserve_recovery_without_repeating_mutations": {
+          "file": "crates/jc2-app/src/winusb.rs",
+          "signature_hash": "83fb69198a053cee8cb725c03e19f511c1fcb82a441bbc32d8088f9b8bd0e7d6",
+          "body_hash": "fcf49e56cfa904bd615238800f9d4376f040d898323b5a06325a3ec9cf202ff7"
+        },
+        "crates::jc2-app::src::winusb::tests::successful_adapter_is_retired_while_missing_adapter_remains_retryable": {
+          "file": "crates/jc2-app/src/winusb.rs",
+          "signature_hash": "05e13adaba47a86e287cefd7f41909be6c4164903eef0f7cb5c63c574d8b9b9c",
+          "body_hash": "37b0cb2a91eb3e6826f78a109cd4e349f99b15989a93f9507896d47c671d3e9a"
+        },
+        "crates::jc2-app::src::winusb::tests::unconfirmed_bind_or_invalid_history_never_authorizes_uninstall": {
+          "file": "crates/jc2-app/src/winusb.rs",
+          "signature_hash": "51f55b4f78f67ae41d4e813b06b1e00e81ea63ea50490eb3f178cff02e9bafc1",
+          "body_hash": "86ad254ad8913178885edca94209d602c8d8ee166a68674aaec4ab95180d61b0"
+        },
+        "crates::jc2-app::src::winusb::tests::uninstall_restores_only_tracked_windows_bindings_and_retries_safely": {
+          "file": "crates/jc2-app/src/winusb.rs",
+          "signature_hash": "7ebc0a46a64fc63905e4c5ae8090c8784284ccf257018a114869961a72dd86ac",
+          "body_hash": "df48e7e9367b5d95511d602c9f7f73ca9c92e8fa014ffe72ab6aeaeec7174696"
+        },
+        "crates::jc2-output::src::installer::tests::removal_rejects_changed_or_ambiguous_subtrees_and_moved_markers": {
+          "file": "crates/jc2-output/src/installer.rs",
+          "signature_hash": "c6d7178f09f4e5f0cc5bdd31365032e94f82aa8572784dd43587038b96f3bd51",
+          "body_hash": "87d8993fc53695f0c3fd3cfd68fa0c23afefffa11623979e472488e31c7e67f5"
+        },
+        "crates::jc2-output::src::windows::tests::ledger_cleanup_holds_and_deletes_only_the_verified_file": {
+          "file": "crates/jc2-output/src/windows.rs",
+          "signature_hash": "80c5dd4edd77f95a4dc7fc941a662895c5b4d177b43d76e432d3842dc4f0fc52",
+          "body_hash": "fe9b0292859413c5dd16344e5019bc5d396836bb4060bf13858e19374201c4a2"
+        }
+      }
+    },
     "invariant.motion_history_boundary": {
       "verifier_symbols": {
         "crates::jc2-codec::tests::codec_contract::zero_duration_motion_retains_history_epoch_and_rate": {

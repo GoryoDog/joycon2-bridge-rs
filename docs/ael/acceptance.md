@@ -208,3 +208,13 @@ Remaining limitation or concrete blocker:
 Do not publish pairing keys, device addresses, private captures, credentials, or
 personal logs as evidence. Use synthetic or reviewed sanitized fixtures and
 publish enough environment detail to interpret the result without personal data.
+
+## RC4 acceptance
+
+The uninstall_recovery constraint covers JC2-015 through JC2-018. Test keep
+and purge, links, unknown files, interrupted setup, moved markers, busy
+devices, missing adapters, restart and repeat operations. Windows CI exercises
+the installed uninstaller against a disposable account and synthetic state.
+HW10 remains NOT_RUN. Verify both languages, cancellation, original ports,
+parking of the second Bluetooth radio, reboot and retry, exact removal,
+untouched third-party devices and G600 / G HUB before and after reboot.

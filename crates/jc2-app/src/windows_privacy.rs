@@ -320,6 +320,11 @@ fn relative_below(path: &Path, base: &Path) -> Option<Vec<OsString>> {
 /// current user, SYSTEM, and Administrators receive inheritable full access.
 /// Existing unrelated nonempty directories are never adopted or ACL-modified.
 pub fn ensure_private_directory(path: &Path) -> io::Result<()> {
+    pin_private_directory(path).map(drop)
+}
+
+// Retain non-delete-sharing handles until elevated cleanup has finished.
+pub(crate) fn pin_private_directory(path: &Path) -> io::Result<impl Sized> {
     let path = normalized_local(path)?;
     let local = directories::BaseDirs::new()
         .ok_or_else(|| denied("Windows local application-data directory is unavailable"))?
@@ -380,7 +385,8 @@ pub fn ensure_private_directory(path: &Path) -> io::Result<()> {
         }
         // A changed ACL requires explicit recovery; do not propagate an ACL
         // rewrite across an existing tree with potentially unrelated files.
-        return verify_private_dacl(handle, &user);
+        verify_private_dacl(handle, &user)?;
+        return Ok(retained_handles);
     }
     let (_existing, owner, _) = security(handle)?;
     if owner != user && owner != ADMINISTRATORS_SID {
@@ -406,7 +412,8 @@ pub fn ensure_private_directory(path: &Path) -> io::Result<()> {
         .create_new(true)
         .open(&marker)?;
     file.write_all(marker_contents.as_bytes())?;
-    file.sync_all()
+    file.sync_all()?;
+    Ok(retained_handles)
 }
 
 #[cfg(test)]
