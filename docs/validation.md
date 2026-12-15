@@ -1,5 +1,22 @@
 # Validation record
 
+## Published v0.1.0-rc.6
+
+[Release 482806324](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.6)
+was published on 2026-12-15 at 16:07 JST from
+`f85ff1948bb1665938400314e70de1e20bc68f8b`.
+[All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49483231676).
+
+| Gate | CI_VERIFIED evidence |
+| --- | --- |
+| [Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49483231676/job/152334388266) | 140 workspace tests, two extractor tests and 17 Node tests passed. The strict AEL check resolved 102 verifier anchors with no errors or warnings. |
+| [Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49483231676/job/152334388652) | 147 workspace tests, two extractor tests and 17 Node tests passed. The separate native VIIPER test used a simulated USB/IP host. The installer completed the install, retention, reinstall and purge tests with `/SKIPOUTPUT=1`. |
+| [Source](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49483231676/job/152337154336) and [publication](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49483231676/job/152337785274) | The [independent audit](validation/rc6-artifact-audit.json) compared GitHub's four public asset sizes and digests against the downloaded workflow outputs and regenerated checksum list. It checked 63 runtime files, compared 152 source blobs to Git and confirmed the tag points to the tested commit. |
+
+The application and installer are unsigned. Hardware acceptance remains NOT_RUN
+for multiple physical UB500 radios with warnings, UAC, driver switching,
+automatic VIIPER virtual device provisioning, recovery and G600 coexistence.
+
 ## Published v0.1.0-rc.5
 
 [Release 482752268](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.5) was published 2026-12-15 15:06 JST

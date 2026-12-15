@@ -101,3 +101,7 @@ The integrator owns RC6 packaging and publication. [PR #2](https://github.com/Go
 was merged in `a7a3a16` after [Linux and Windows CI](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49479982270)
 passed. The Windows smoke test skips physical and virtual driver changes.
 Actual device acceptance remains NOT_RUN.
+
+[RC6](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.6)
+is PUBLISHED_PRERELEASE. The [validation record](validation.md) links the four
+successful jobs, public asset audit and outstanding hardware checks.
