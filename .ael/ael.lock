@@ -544,7 +544,7 @@
         "crates::jc2-app::src::runtime::tests::recording_in_trial_preserves_first_common_and_side_reports": {
           "file": "crates/jc2-app/src/runtime.rs",
           "signature_hash": "9365e85b92afebbcead2208a7a251c787b44065c7768cd226e850357e44a5d54",
-          "body_hash": "bdb9bb52430d8d9e55f06aeeed5aa0dcf38808c071d9dc0451d21b797652c70b"
+          "body_hash": "9536d79b582b449b520e023762bad19416c2d1636957201493b3eca9c42af9e0"
         }
       }
     },

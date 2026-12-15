@@ -2280,13 +2280,17 @@ mod tests {
         .unwrap();
         p.event(TransportEvent::Report(frame(Side::Left, 40, false)), 40)
             .unwrap();
-        let path = std::fs::read_dir(dir.path().join("captures"))
+        let captures = dir.path().join("captures");
+        // Windows keeps a private-directory marker alongside the recording.
+        std::fs::write(captures.join("another-file.txt"), b"not JSON").unwrap();
+        let files: Vec<_> = captures
+            .read_dir()
             .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
-        let rows = std::fs::read_to_string(path)
+            .map(|entry| entry.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|ext| ext == "jsonl"))
+            .collect();
+        assert_eq!(files.len(), 1);
+        let rows = std::fs::read_to_string(&files[0])
             .unwrap()
             .lines()
             .map(|s| serde_json::from_str::<CaptureEvent>(s).unwrap())
