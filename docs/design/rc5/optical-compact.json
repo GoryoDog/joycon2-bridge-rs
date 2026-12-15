@@ -1,0 +1,13 @@
+{
+  "capture_path": "ViewportCommand::Screenshot -> Event::Screenshot",
+  "hardware_accessed": false,
+  "interaction": "egui pointer click",
+  "logical_height": 660.0,
+  "logical_width": 900.0,
+  "pixel_height": 660,
+  "pixel_width": 900,
+  "pixels_per_point": 1.0,
+  "renderer": "eframe 0.33 / egui_glow",
+  "simulated_preview": true,
+  "state": "optical"
+}

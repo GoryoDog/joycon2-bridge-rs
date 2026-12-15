@@ -1,7 +1,10 @@
+mod calibration;
+mod magnetic;
 use crate::{
     ipc::{self, EngineCommand, Message, Reply},
     storage,
 };
+use calibration::{CalibrationJob, Session};
 use jc2_codec::{BiasCalibration, BiasOrigin, DECODER_REVISION, Decoder, MotionConfig};
 use jc2_core::{
     BridgeConfig, Button, ControllerId, MappingEngine, OperatingMode, OutputEvent, RawReport,
@@ -38,6 +41,12 @@ pub struct ControllerView {
     pub connection_interval_us: Option<u64>,
     pub att_mtu: Option<u16>,
     pub calibration: String,
+    #[serde(default)]
+    pub magnetic_status: String,
+    #[serde(default)]
+    pub magnetic_raw: Option<[i16; 3]>,
+    #[serde(default)]
+    pub magnetic_corrected: Option<[f64; 3]>,
     pub last_error: Option<String>,
 }
 
@@ -58,6 +67,9 @@ impl ControllerView {
             connection_interval_us: None,
             att_mtu: None,
             calibration: "not calibrated".into(),
+            magnetic_status: "disabled".into(),
+            magnetic_raw: None,
+            magnetic_corrected: None,
             last_error: None,
         }
     }
@@ -129,6 +141,13 @@ enum CaptureEvent {
     Bias {
         id: ControllerId,
         radians_per_second: Option<[f64; 3]>,
+        #[serde(default)]
+        automatic: bool,
+    },
+    Common {
+        id: ControllerId,
+        micros: u64,
+        bytes: Vec<u8>,
     },
     Configuration {
         id: ControllerId,
@@ -167,13 +186,6 @@ struct MotionExport {
     steam_scale: bool,
 }
 
-struct CalibrationJob {
-    started: u64,
-    sum: [f64; 3],
-    squares: [f64; 3],
-    count: u64,
-}
-
 /// Shared by real acquisition, explicit mock mode and offline replay. Tests can
 /// inject a sink without opening USB, installing a driver or emitting OS input.
 pub struct Processor {
@@ -183,6 +195,7 @@ pub struct Processor {
     mapping: MappingEngine,
     sink: Box<dyn Sink>,
     calibration: BTreeMap<ControllerId, CalibrationJob>,
+    sessions: BTreeMap<ControllerId, Session>,
     recording: Option<BufWriter<Box<dyn Write + Send>>>,
     export: Option<MotionExport>,
     config_dirty: bool,
@@ -211,10 +224,23 @@ impl Processor {
             if controller.gyro_bias_calibrated {
                 view.calibration = "stored fixed calibration".into();
             }
+            if config.mapping.magnetic_input {
+                view.magnetic_status = if controller.magnetic_calibration.is_some() {
+                    "Stored fit"
+                } else {
+                    "Waiting for magnetic XYZ"
+                }
+                .into();
+            }
             snapshot.controllers.insert(controller.id.clone(), view);
         }
         let mapping = MappingEngine::new(config.mapping.clone(), config.mode);
+        let sessions = decoders
+            .keys()
+            .map(|id| (id.clone(), Session::default()))
+            .collect();
         Ok(Self {
+            sessions,
             config,
             snapshot,
             decoders,
@@ -259,11 +285,20 @@ impl Processor {
         if configured.side != report.side || configured.adapter_id != report.adapter_id {
             return Err("report identity does not match its configured adapter and side".into());
         }
+        if self.sessions[&report.controller_id].sweep.is_some() {
+            return Ok(());
+        }
         if self
             .report_watermarks
             .get(&report.controller_id)
             .is_some_and(|time| report.received_micros <= *time)
         {
+            return Ok(());
+        }
+        // An automatic magnetic sweep owns the first frame as well. Never
+        // leak a one-frame press or record it as normal input on replay.
+        self.start_auto(&report.controller_id, report.received_micros)?;
+        if self.sessions[&report.controller_id].sweep.is_some() {
             return Ok(());
         }
         self.report_watermarks
@@ -280,6 +315,7 @@ impl Processor {
         let decoded = match self.decoders.entry(id.clone()).or_default().decode(&report) {
             Ok(value) => value,
             Err(error) => {
+                self.reset_window(&id);
                 self.snapshot.note(format!("{id}: {error}"));
                 return Ok(());
             }
@@ -298,7 +334,32 @@ impl Processor {
             view.motion_errors += 1;
             view.last_error = Some(error.to_string());
         }
-        let events = self.mapping.apply(decoded.controls);
+        let quiet = decoded.controls.buttons.is_empty()
+            && decoded
+                .controls
+                .stick_raw
+                .iter()
+                .all(|v| v.abs_diff(2048) < 320)
+            && decoded
+                .controls
+                .optical
+                .is_none_or(|o| o.dx == 0 && o.dy == 0);
+        if decoded.motion.is_none() || !quiet {
+            self.reset_window(&id);
+        }
+        let mut gyro = [0; 3];
+        let mut accel = [0; 3];
+        if let Some(last) = decoded.motion.as_ref().and_then(|m| m.samples.last()) {
+            if self.calibration.get(&id).is_none_or(|job| job.automatic)
+                && let Some(rate) = last.steam_rot_vel_device_xyz()
+            {
+                gyro = rate.map(|v| v.round() as i16);
+            }
+            accel = last
+                .acceleration_m_s2
+                .map(|v| (v * 4096.0 / 9.80665).round() as i16);
+        }
+        let events = self.mapping.apply_sample(decoded.controls, gyro, accel);
         self.output(events)?;
         if let Some(motion) = decoded.motion {
             if let Some(export) = &mut self.export {
@@ -344,27 +405,23 @@ impl Processor {
                 view.accel_m_s2 = Some(last.acceleration_m_s2);
             }
             for sample in motion.samples {
-                if sample.gyro_valid && !sample.recovered_gap && !sample.interval_aliased_possible {
-                    if let Some(rate) = sample.angular_velocity_rad_s
-                        && let Some(job) = self.calibration.get_mut(&id)
-                    {
-                        job.count += 1;
-                        for axis in 0..3 {
-                            job.sum[axis] += rate[axis];
-                            job.squares[axis] += rate[axis] * rate[axis];
-                        }
-                    }
-                    // During an explicit calibration the corresponding mouse is
-                    // still, regardless of accidental small sensor fluctuations.
-                    if !self.calibration.contains_key(&id)
-                        && let Some(rate) = sample.calibrated_angular_velocity_rad_s
-                    {
-                        let dt = sample.codec_interval_seconds;
-                        let events = self
-                            .mapping
-                            .apply_gyro_delta(&id, rate[1] * dt, rate[0] * dt);
-                        self.output(events)?;
-                    }
+                if quiet
+                    && let Some(job) = self.calibration.get_mut(&id)
+                    && report.received_micros >= job.started
+                {
+                    job.window.push(&sample);
+                }
+                if sample.gyro_valid
+                    && !sample.recovered_gap
+                    && !sample.interval_aliased_possible
+                    && self.calibration.get(&id).is_none_or(|job| job.automatic)
+                    && let Some(rate) = sample.calibrated_angular_velocity_rad_s
+                {
+                    let dt = sample.codec_interval_seconds;
+                    let events = self
+                        .mapping
+                        .apply_gyro_delta(&id, rate[1] * dt, rate[0] * dt);
+                    self.output(events)?;
                 }
             }
         }
@@ -373,6 +430,31 @@ impl Processor {
 
     pub fn event(&mut self, event: TransportEvent, now: u64) -> Result<(), String> {
         match event {
+            TransportEvent::Common {
+                controller_id,
+                adapter_id,
+                received_micros,
+                bytes,
+            } => {
+                if !self.config.mapping.magnetic_input
+                    || !self
+                        .config
+                        .controllers
+                        .iter()
+                        .any(|c| c.id == controller_id && c.adapter_id == adapter_id)
+                {
+                    return Err("Unexpected common characteristic".into());
+                }
+                if received_micros <= now
+                    && now - received_micros <= self.config.input_timeout_ms * 1000
+                    && self
+                        .report_watermarks
+                        .get(&controller_id)
+                        .is_none_or(|t| received_micros > *t)
+                {
+                    self.common(&controller_id, received_micros, &bytes)?;
+                }
+            }
             TransportEvent::Report(report) => {
                 if report.received_micros > now
                     || now.saturating_sub(report.received_micros)
@@ -460,6 +542,7 @@ impl Processor {
     }
 
     fn configure(&mut self, id: &ControllerId, config: MotionConfig) -> Result<(), String> {
+        self.reset_window(id);
         let decoder = self
             .decoders
             .get_mut(id)
@@ -482,6 +565,11 @@ impl Processor {
     }
 
     fn boundary(&mut self, id: &ControllerId, now: u64, disconnected: bool) -> Result<(), String> {
+        if disconnected {
+            self.end_sweep(id, "Magnetic collection interrupted".into());
+            self.sessions.get_mut(id).unwrap().gyro_attempted = false;
+            self.revert_auto(id)?;
+        }
         let decoder = self.decoders.get_mut(id).ok_or("Unknown boundary target")?;
         if disconnected {
             decoder.reset();
@@ -495,6 +583,16 @@ impl Processor {
         self.calibration.remove(id);
         let view = self.snapshot.controllers.get_mut(id).unwrap();
         view.buttons.clear();
+        view.magnetic_raw = None;
+        view.magnetic_corrected = None;
+        if !self.snapshot.mock {
+            view.calibration = match decoder.bias().origin {
+                BiasOrigin::None => "not calibrated",
+                BiasOrigin::AutomaticRestCalibration => "Auto calibrated · this connection",
+                _ => "stored rest calibration",
+            }
+            .into();
+        }
         view.gyro_rad_s = None;
         view.accel_m_s2 = None;
         view.config_origin = format!("{:?}", decoder.config().origin);
@@ -535,53 +633,7 @@ impl Processor {
         for id in stale {
             self.boundary(&id, now, false)?;
         }
-        let ready: Vec<_> = self
-            .calibration
-            .iter()
-            .filter(|(_, job)| now.saturating_sub(job.started) >= 2_000_000)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in ready {
-            let job = self.calibration.remove(&id).expect("existing calibration");
-            let n = job.count as f64;
-            let mean = job.sum.map(|v| v / n.max(1.0));
-            let stable = job.count >= 100
-                && (0..3).all(|axis| {
-                    let variance = (job.squares[axis] / n - mean[axis] * mean[axis]).max(0.0);
-                    variance.sqrt() < 0.035 && mean[axis].abs() < 0.25
-                });
-            if stable {
-                let bias = BiasCalibration {
-                    radians_per_second: mean,
-                    origin: BiasOrigin::ExplicitRestCalibration,
-                };
-                self.decoders
-                    .get_mut(&id)
-                    .ok_or("missing decoder")?
-                    .set_bias(bias)
-                    .map_err(|e| e.to_string())?;
-                if let Some(c) = self.config.controllers.iter_mut().find(|c| c.id == id) {
-                    c.gyro_bias_radians_per_second = mean;
-                    c.gyro_bias_calibrated = true;
-                }
-                if let Some(writer) = &mut self.recording {
-                    write_event(
-                        writer,
-                        &CaptureEvent::Bias {
-                            id: id.clone(),
-                            radians_per_second: Some(mean),
-                        },
-                    )?;
-                }
-                self.config_dirty = true;
-                if let Some(v) = self.snapshot.controllers.get_mut(&id) {
-                    v.calibration = "fixed rest calibration saved".into();
-                }
-            } else if let Some(v) = self.snapshot.controllers.get_mut(&id) {
-                v.calibration = "calibration rejected: hold still with valid motion input".into();
-            }
-        }
-        Ok(())
+        self.check_calibration(now)
     }
 
     pub fn command(
@@ -601,15 +653,52 @@ impl Processor {
                 self.config_dirty = true;
             }
             EngineCommand::UpdateMapping { settings } => {
+                if settings.magnetic_input != self.config.mapping.magnetic_input
+                    || settings.auto_magnetic != self.config.mapping.auto_magnetic
+                {
+                    return Err("Stop the engine to change magnetic collection policy".into());
+                }
                 let mut candidate = self.config.clone();
                 candidate.mapping = settings.clone();
                 candidate.validate().map_err(|e| e.to_string())?;
+                if settings.auto_gyro != self.config.mapping.auto_gyro {
+                    for c in &candidate.controllers {
+                        self.sessions.get_mut(&c.id).unwrap().gyro_attempted = false;
+                        if !settings.auto_gyro {
+                            if self.calibration.get(&c.id).is_some_and(|j| j.automatic) {
+                                self.calibration.remove(&c.id);
+                            }
+                            self.revert_auto(&c.id)?;
+                        }
+                    }
+                }
                 let events = self.mapping.set_settings(settings);
                 self.output(events)?;
                 self.config = candidate;
                 self.config_dirty = true;
             }
+            EngineCommand::CalibrateMagnetic { controller_id } => {
+                if self.snapshot.mock
+                    || !self
+                        .snapshot
+                        .controllers
+                        .get(&controller_id)
+                        .is_some_and(|v| v.state == "streaming")
+                {
+                    return Err("A live streaming controller is required".into());
+                }
+                self.start_sweep(&controller_id, now)?;
+            }
+            EngineCommand::ClearCalibration { controller_id } => {
+                if self.snapshot.mock {
+                    return Err("Calibration settings are read-only in preview".into());
+                }
+                self.clear_calibration(&controller_id)?;
+            }
             EngineCommand::CalibrateGyro { controller_id } => {
+                if self.snapshot.mock {
+                    return Err("Calibration requires real motion".into());
+                }
                 let view = self
                     .snapshot
                     .controllers
@@ -618,14 +707,17 @@ impl Processor {
                 if view.state != "streaming" {
                     return Err("controller must be streaming before calibration".into());
                 }
-                view.calibration = "keep still for two seconds".into();
+                view.calibration = "Keep still for three seconds".into();
+                self.sessions
+                    .get_mut(&controller_id)
+                    .unwrap()
+                    .gyro_attempted = true;
                 self.calibration.insert(
                     controller_id,
                     CalibrationJob {
                         started: now,
-                        sum: [0.0; 3],
-                        squares: [0.0; 3],
-                        count: 0,
+                        window: Default::default(),
+                        automatic: false,
                     },
                 );
             }
@@ -643,7 +735,7 @@ impl Processor {
                     write_event(
                         &mut writer,
                         &CaptureEvent::Start {
-                            version: 2,
+                            version: 3,
                             decoder: DECODER_REVISION.into(),
                         },
                     )?;
@@ -652,9 +744,11 @@ impl Processor {
                             &mut writer,
                             &CaptureEvent::Bias {
                                 id: c.id.clone(),
-                                radians_per_second: c
-                                    .gyro_bias_calibrated
-                                    .then_some(c.gyro_bias_radians_per_second),
+                                radians_per_second: (self.decoders[&c.id].bias().origin
+                                    != BiasOrigin::None)
+                                    .then_some(self.decoders[&c.id].bias().radians_per_second),
+                                automatic: self.decoders[&c.id].bias().origin
+                                    == BiasOrigin::AutomaticRestCalibration,
                             },
                         )?;
                     }
@@ -868,7 +962,11 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
     let duration = options.run_for_ms.unwrap_or(60_000).clamp(100, 3_600_000);
     let started = (|| -> Result<(), String> {
         for index in 0..processor.config.controllers.len() {
-            let (binding, transport) = binding(&processor.config, index, options.mock)?;
+            let (binding, mut transport) = binding(&processor.config, index, options.mock)?;
+            if processor.config.mapping.magnetic_input {
+                transport.magnetic_request =
+                    Some(processor.sessions[&binding.controller_id].signal.clone());
+            }
             let worker = if options.mock {
                 jc2_transport::mock::spawn_mock_adapter(
                     binding.clone(),
@@ -1050,9 +1148,18 @@ pub fn replay(
         let event: CaptureEvent =
             serde_json::from_value(value).map_err(|e| format!("line {}: {e}", index + 1))?;
         match event {
-            CaptureEvent::Start { version, decoder } if first && matches!(version, 1 | 2) => {
+            CaptureEvent::Start { version, decoder } if first && matches!(version, 1..=3) => {
                 capture_version = version;
-                if version == 2 {
+                if version >= 2 {
+                    for c in &mut processor.config.controllers {
+                        c.magnetic_calibration = None;
+                        processor
+                            .snapshot
+                            .controllers
+                            .get_mut(&c.id)
+                            .unwrap()
+                            .magnetic_status = "Recorded raw data only".into();
+                    }
                     // Never apply the current user's bias to a recording from a
                     // different controller. An explicit record below supplies it.
                     for (id, decoder) in &mut processor.decoders {
@@ -1073,12 +1180,19 @@ pub fn replay(
                 return Err("Unsupported or repeated capture header".into());
             }
             _ if first => return Err("Missing capture header".into()),
+            CaptureEvent::Common { id, micros, bytes } => {
+                if capture_version != 3 {
+                    return Err("Common report requires capture v3".into());
+                }
+                processor.common(&id, micros, &bytes)?;
+            }
             CaptureEvent::Bias {
                 id,
                 radians_per_second,
+                automatic,
             } => {
-                if capture_version != 2 {
-                    return Err("Bias record requires capture v2".into());
+                if capture_version < 2 || (automatic && capture_version < 3) {
+                    return Err("Unsupported bias record version".into());
                 }
                 let bias = if let Some(rate) = radians_per_second {
                     if rate.iter().any(|v| v.abs() > 1.0) {
@@ -1086,7 +1200,11 @@ pub fn replay(
                     }
                     BiasCalibration {
                         radians_per_second: rate,
-                        origin: BiasOrigin::ExplicitRestCalibration,
+                        origin: if automatic {
+                            BiasOrigin::AutomaticRestCalibration
+                        } else {
+                            BiasOrigin::ExplicitRestCalibration
+                        },
                     }
                 } else {
                     BiasCalibration::default()
@@ -1140,6 +1258,15 @@ pub fn demo(duration_ms: u64) -> Result<(EngineSnapshot, Vec<OutputEvent>), Stri
     let config = BridgeConfig::default();
     let mut processor = Processor::new(config.clone(), Box::new(sink), true)?;
     for n in 1..=(duration_ms / 10).clamp(4, 10_000) {
+        if n == 3 {
+            let mut settings = config.mapping.clone();
+            settings.profile = jc2_core::OutputProfile::KeyboardMouse;
+            processor.command(
+                EngineCommand::UpdateMapping { settings },
+                n * 10_000,
+                Path::new("."),
+            )?;
+        }
         for c in &config.controllers {
             let mut bytes = vec![0; 63];
             bytes[0] = n as u8;
@@ -1187,7 +1314,8 @@ mod tests {
     fn malformed_motion_does_not_drop_a_valid_key_release() {
         let sink = RecordingSink::default();
         let record = sink.clone();
-        let c = BridgeConfig::default();
+        let mut c = BridgeConfig::default();
+        c.mapping.profile = jc2_core::OutputProfile::KeyboardMouse;
         let mut p = Processor::new(c, Box::new(sink), true).unwrap();
         let mut frame = RawReport {
             adapter_id: "adapter-left".into(),
@@ -1233,6 +1361,134 @@ mod tests {
             received_micros: time,
             bytes,
         }
+    }
+    #[test]
+    fn automatic_bias_is_session_only_and_manual_calibration_is_persistent() {
+        let id = ControllerId::from("joycon-right");
+        let mut config = BridgeConfig::default();
+        config.mapping.auto_gyro = true;
+        let prior = [0.0003, 0., 0.];
+        config.controllers[1].gyro_bias_calibrated = true;
+        config.controllers[1].gyro_bias_radians_per_second = prior;
+        let mut p = Processor::new(config, Box::new(RecordingSink::default()), false).unwrap();
+        let feed = |p: &mut Processor, base: u64| {
+            for tick in 1u32..=2401 {
+                let t = base + u64::from(tick) * 1250;
+                let mut f = frame(Side::Right, t, false);
+                f.bytes[15] = 30;
+                f.bytes[16..20].copy_from_slice(&(tick | (1 << 12) | (3 << 26)).to_le_bytes());
+                f.bytes[20..32].copy_from_slice(
+                    &((1u128 << 33) | (1u128 << 64) | (1u128 << 95)).to_le_bytes()[..12],
+                );
+                f.bytes[40..44].copy_from_slice(&(1i32 << 28).to_le_bytes());
+                p.event(TransportEvent::Report(f), t).unwrap();
+                p.tick(t).unwrap();
+            }
+        };
+        feed(&mut p, 0);
+        assert_eq!(
+            p.decoders[&id].bias().origin,
+            BiasOrigin::AutomaticRestCalibration,
+            "{:?}",
+            p.snapshot.controllers[&id]
+        );
+        assert_eq!(p.config.controllers[1].gyro_bias_radians_per_second, prior);
+        assert!(!p.config_dirty);
+        p.boundary(&id, 3_002_000, true).unwrap();
+        assert_eq!(p.decoders[&id].bias().radians_per_second, prior);
+        p.report(frame(Side::Right, 3_003_000, false)).unwrap();
+        p.command(
+            EngineCommand::CalibrateGyro {
+                controller_id: id.clone(),
+            },
+            3_004_000,
+            Path::new("."),
+        )
+        .unwrap();
+        feed(&mut p, 3_004_000);
+        assert!(p.config_dirty);
+        assert_eq!(
+            p.decoders[&id].bias().origin,
+            BiasOrigin::ExplicitRestCalibration
+        );
+        assert_eq!(
+            p.config.controllers[1].gyro_bias_radians_per_second,
+            [0.0; 3]
+        );
+        p.command(
+            EngineCommand::ClearCalibration {
+                controller_id: id.clone(),
+            },
+            6_009_000,
+            Path::new("."),
+        )
+        .unwrap();
+        assert!(!p.config.controllers[1].gyro_bias_calibrated);
+        assert_eq!(p.decoders[&id].bias().origin, BiasOrigin::None);
+    }
+    #[test]
+    fn common_sweep_pauses_only_its_source_and_keeps_prior_fit_on_timeout() {
+        use std::sync::atomic::Ordering;
+        let id = ControllerId::from("joycon-right");
+        let mut config = BridgeConfig::default();
+        config.mapping.magnetic_input = true;
+        config.mapping.auto_magnetic = true;
+        let sink = RecordingSink::default();
+        let mut p = Processor::new(config, Box::new(sink.clone()), false).unwrap();
+        p.report(frame(Side::Right, 1, true)).unwrap();
+        let signal = p.sessions[&id].signal.clone();
+        assert!(signal.load(Ordering::Acquire));
+        assert!(sink.events().is_empty());
+        p.report(frame(Side::Right, 2, true)).unwrap();
+        assert!(sink.events().is_empty());
+        for n in 0..360 {
+            let z = 2.0 * (n as f64 + 0.5) / 360.0 - 1.0;
+            let r = (1.0 - z * z).sqrt();
+            let (s, c) = (n as f64 * 2.39996323).sin_cos();
+            let mut bytes = vec![0; 63];
+            for (chunk, v) in bytes[25..31]
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip([r * c, r * s, z])
+            {
+                chunk.copy_from_slice(&((v * 300.0).round() as i16).to_le_bytes());
+            }
+            let t = (n + 1) * 20000;
+            p.event(
+                TransportEvent::Common {
+                    controller_id: id.clone(),
+                    adapter_id: "adapter-right".into(),
+                    received_micros: t,
+                    bytes,
+                },
+                t,
+            )
+            .unwrap();
+        }
+        assert!(!signal.load(Ordering::Acquire));
+        let previous = p.config.controllers[1]
+            .magnetic_calibration
+            .clone()
+            .unwrap();
+        assert!(previous.rms < 0.005);
+        p.report(frame(Side::Right, 8_000_000, true)).unwrap();
+        assert!(!sink.events().is_empty());
+        p.command(
+            EngineCommand::CalibrateMagnetic {
+                controller_id: id.clone(),
+            },
+            8_000_010,
+            Path::new("."),
+        )
+        .unwrap();
+        assert!(signal.load(Ordering::Acquire));
+        assert!(
+            matches!(sink.events().last(),Some(OutputEvent::Gamepad{state}) if state.buttons.is_empty())
+        );
+        p.tick(68_000_011).unwrap();
+        assert!(!signal.load(Ordering::Acquire));
+        assert_eq!(p.config.controllers[1].magnetic_calibration, Some(previous));
     }
     #[test]
     fn versioned_capture_replays_config_stale_disconnect_and_legacy() {
@@ -1320,7 +1576,7 @@ mod tests {
         let (legacy, _) = replay(&path, BridgeConfig::default(), true, None, false).unwrap();
         assert_eq!(legacy.controllers[&id].reports, 1);
         assert_eq!(legacy.p0_analysis.unwrap().comparisons, 0);
-        std::fs::write(&path, r#"{"event":"start","version":3,"decoder":"future"}"#).unwrap();
+        std::fs::write(&path, r#"{"event":"start","version":4,"decoder":"future"}"#).unwrap();
         assert!(replay(&path, BridgeConfig::default(), true, None, false).is_err());
     }
     #[test]
@@ -1347,6 +1603,7 @@ mod tests {
                     &CaptureEvent::Bias {
                         id: "joycon-right".into(),
                         radians_per_second: Some([0.1, 0., 0.]),
+                        automatic: false,
                     },
                 )
                 .unwrap();
@@ -1391,6 +1648,7 @@ mod tests {
         let sink = RecordingSink::default();
         let record = sink.clone();
         let mut config = BridgeConfig::default();
+        config.mapping.profile = jc2_core::OutputProfile::KeyboardMouse;
         config.mapping.optical_mouse = true;
         let mut p = Processor::new(config, Box::new(sink), true).unwrap();
         p.event(TransportEvent::Report(frame(Side::Left, 10, true)), 10)

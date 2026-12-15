@@ -97,6 +97,10 @@ pub struct TransportOptions {
     /// connected but no longer sends its packed input characteristic.
     pub input_timeout_ms: u64,
     pub profiles: ProfileRegistry,
+    /// Explicit opt-in per physical radio. Temporarily switch to common input
+    /// only during a dedicated calibration. Never persist this live handle.
+    #[serde(skip)]
+    pub magnetic_request: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl Default for TransportOptions {
@@ -110,6 +114,7 @@ impl Default for TransportOptions {
             reconnect: true,
             input_timeout_ms: 3_000,
             profiles: ProfileRegistry::default(),
+            magnetic_request: None,
         }
     }
 }
@@ -165,6 +170,12 @@ pub enum TransportEvent {
         mock: bool,
     },
     Report(RawReport),
+    Common {
+        adapter_id: AdapterId,
+        controller_id: ControllerId,
+        received_micros: u64,
+        bytes: Vec<u8>,
+    },
     LinkParameters {
         adapter_id: AdapterId,
         controller_id: ControllerId,

@@ -123,6 +123,7 @@ pub(super) enum ButtonKind {
     Primary,
     Secondary,
     Quiet,
+    Current,
 }
 
 pub(super) struct ButtonSpec<'a> {
@@ -155,6 +156,14 @@ impl<'a> ButtonSpec<'a> {
     }
     pub fn compact(mut self) -> Self {
         self.size.y = 32.0;
+        self
+    }
+    pub fn current(mut self, active: bool) -> Self {
+        self.kind = if active {
+            ButtonKind::Current
+        } else {
+            ButtonKind::Quiet
+        };
         self
     }
     pub fn quiet(mut self) -> Self {
@@ -238,8 +247,8 @@ pub(super) fn button(
             );
         }
         ButtonKind::Secondary => glass(ui, painted, 12, effects),
-        ButtonKind::Quiet => {
-            if response.hovered() {
+        ButtonKind::Quiet | ButtonKind::Current => {
+            if response.hovered() || matches!(spec.kind, ButtonKind::Current) {
                 ui.painter()
                     .rect_filled(painted, CornerRadius::same(12), SURFACE);
             }
@@ -247,6 +256,8 @@ pub(super) fn button(
     }
     let color = if !spec.enabled {
         MUTED
+    } else if matches!(spec.kind, ButtonKind::Current) {
+        ACTION
     } else if matches!(spec.kind, ButtonKind::Primary) {
         Color32::WHITE
     } else {
@@ -274,29 +285,40 @@ pub(super) struct ModeResponse {
     pub rects: [Rect; 3],
 }
 
-fn mode_index(mode: OperatingMode) -> usize {
-    match mode {
-        OperatingMode::BothControllers => 0,
-        OperatingMode::LeftControllerOnly => 1,
-        OperatingMode::Paused => 2,
-    }
-}
-
 pub(super) fn mode_selector(
     ui: &mut Ui,
     mode: &mut OperatingMode,
     effects: Effects,
     enabled: bool,
 ) -> ModeResponse {
-    let modes = [
-        OperatingMode::BothControllers,
-        OperatingMode::LeftControllerOnly,
-        OperatingMode::Paused,
-    ];
-    let labels = ["Both controllers", "Left only", "Paused"];
+    segmented(
+        ui,
+        "operation-mode",
+        mode,
+        [
+            (OperatingMode::BothControllers, "Both controllers"),
+            (OperatingMode::LeftControllerOnly, "Left only"),
+            (OperatingMode::Paused, "Paused"),
+        ],
+        effects,
+        enabled,
+    )
+}
+
+pub(super) fn segmented<T: Copy + Eq>(
+    ui: &mut Ui,
+    salt: &'static str,
+    mode: &mut T,
+    options: [(T, &'static str); 3],
+    effects: Effects,
+    enabled: bool,
+) -> ModeResponse {
+    let modes = options.map(|(value, _)| value);
+    let labels = options.map(|(_, label)| label);
+    let mode_index = |value| modes.iter().position(|item| *item == value).unwrap_or(0);
     let width = ui.available_width().min(672.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 48.0), Sense::hover());
-    let id = ui.make_persistent_id("operation-mode");
+    let id = ui.make_persistent_id(salt);
     ui.painter()
         .rect_filled(rect, CornerRadius::same(24), SURFACE);
     let inner = rect.shrink(4.0);
@@ -460,6 +482,8 @@ pub(super) fn slider(
     ui.horizontal(|ui| {
         ui.label(spec.label);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Keep the readout clear of the floating scroll bar.
+            ui.add_space(16.0);
             ui.label(egui::RichText::new(format!("{:.2}{}", *value, spec.suffix)).color(MUTED));
         });
     });
@@ -493,12 +517,16 @@ pub(super) fn slider(
             }
         });
     }
-    *value = value.clamp(minimum, maximum);
+    // A valid imported gain can exceed the slider's editing range. Merely
+    // rendering a preset must preserve such values until the user edits them.
+    if *value != previous {
+        *value = value.clamp(minimum, maximum);
+    }
     if *value != previous {
         response.mark_changed();
     }
     response.widget_info(|| WidgetInfo::slider(ui.is_enabled(), *value, spec.label));
-    let proportion = ((*value - minimum) / (maximum - minimum)) as f32;
+    let proportion = ((*value - minimum) / (maximum - minimum)).clamp(0., 1.) as f32;
     let center = pos2(track.left() + track.width() * proportion, track.center().y);
     ui.painter().rect_filled(
         track,

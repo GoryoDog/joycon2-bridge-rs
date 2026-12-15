@@ -16,8 +16,8 @@ ael.Requirement("independent_controller_input") {
 }
 
 ael.Requirement("keyboard_mouse_output") {
-    title = "Keyboard and mouse output"
-    statement = "Configured controller actions produce virtual keyboard and mouse reports through VIIPER and an explicitly selected USBIP controller."
+    title = "Steam Input gamepad and configurable desktop output"
+    statement = "Fresh settings combine both sides as a Switch 2 Pro Controller. The user can select optical mouse or custom keyboard and mouse presets. All three devices receive reports through VIIPER and an explicitly selected USBIP controller."
 }
 
 ael.Requirement("bounded_failure_recovery") {
@@ -111,7 +111,7 @@ ael.Interface("controller_transport") {
 
 ael.Interface("mapped_hid_actions") {
     title = "Mapped HID actions"
-    statement = "Mapping produces typed keyboard and mouse actions that output implementations consume without invoking GUI or Bluetooth functions."
+    statement = "Mapping produces typed gamepad, keyboard and mouse actions that output implementations consume without invoking GUI or Bluetooth functions."
     mechanism = "api"
     compatibility = "Workspace-internal Rust types are changed together with their mapping and output tests."
 }
@@ -167,7 +167,7 @@ ael.Component("output") {
     runtime = "in_process_rust_crate"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Consumes mapped actions and reports output status." }
-        ael.Use(ref.component("viiper")) { purpose = "Creates and updates virtual HID keyboard and mouse devices." via = [ref.interface("viiper_local_api")] }
+        ael.Use(ref.component("viiper")) { purpose = "Creates and updates virtual HID gamepad, keyboard and mouse devices." via = [ref.interface("viiper_local_api")] }
         ael.Use(ref.component("usbip_win2")) { purpose = "Attaches virtual USB devices to the explicitly owned Windows controller." via = [ref.interface("usbip_owned_controller")] }
     ]
     forbids = [ref.component("codec"), ref.component("transport"), ref.component("app")]
@@ -346,7 +346,7 @@ impl.Bind(ref.component("core")) {
 }
 impl.Bind(ref.component("core").state("held_sources")) { code = [impl.symbol("MappingEngine", "crates/jc2-core/src/mapping.rs")] }
 impl.Bind(ref.component("core").operation("map_input")) {
-    code = [impl.symbol("MappingEngine::apply", "crates/jc2-core/src/mapping.rs")]
+    code = [impl.symbol("MappingEngine::apply", "crates/jc2-core/src/mapping.rs"), impl.symbol("MappingEngine::apply_sample", "crates/jc2-core/src/mapping.rs")]
     verified_by = [impl.symbol("retired_sources_reject_old_and_duplicate_observations", "crates/jc2-core/src/mapping.rs"), impl.symbol("duplicate_optical_observation_is_consumed_once", "crates/jc2-core/src/mapping.rs")]
 }
 impl.Bind(ref.component("core").operation("retire_source")) { code = [impl.symbol("MappingEngine::release_controller", "crates/jc2-core/src/mapping.rs"), impl.symbol("MappingEngine::expire", "crates/jc2-core/src/mapping.rs")] }
@@ -379,7 +379,7 @@ impl.Bind(ref.constraint("native_accessible_visuals")) {
 
 ael.State(ref.component("output"), "session") {
     title = "Owned output session"
-    statement = "The output worker owns its VIIPER bus, keyboard and mouse streams, attachment records, and native sidecar for one session."
+    statement = "The output worker owns its VIIPER bus, gamepad, keyboard and mouse streams, attachment records, and native sidecar for one session."
     form = "model"
     persistence = "memory"
     access = "owner_only"
@@ -405,7 +405,7 @@ ael.State(ref.component("output"), "ownership_ledger") {
 
 ael.Operation(ref.component("output"), "connect") {
     title = "Connect owned HID session"
-    statement = "The output worker starts the controlled sidecar, creates its own bus and streams, and attaches both devices to the recorded controller."
+    statement = "The output worker starts the controlled sidecar, creates its own bus and streams, and attaches all three devices to the recorded controller."
     effects = ["io", "blocking", "allocates"]
     writes = [ref.component("output").state("session")]
     reads = [ref.component("output").state("ownership_ledger")]
@@ -416,7 +416,7 @@ ael.Operation(ref.component("output"), "connect") {
 
 ael.Operation(ref.component("output"), "send") {
     title = "Send mapped HID state"
-    statement = "The output worker converts canonical actions into VIIPER keyboard and mouse wire records with bounded socket operations and explicit error propagation."
+    statement = "The output worker converts canonical actions into VIIPER gamepad, keyboard and mouse wire records with bounded socket operations and explicit error propagation."
     interface = ref.interface("mapped_hid_actions")
     effects = ["io", "blocking", "allocates"]
     reads = [ref.component("output").state("session")]
@@ -427,7 +427,7 @@ ael.Operation(ref.component("output"), "send") {
 
 ael.Operation(ref.component("output"), "close") {
     title = "Retire owned output state"
-    statement = "Closing attempts neutral keyboard and mouse reports, drops streams, detaches recorded attachments, removes its VIIPER bus, and stops its owned sidecar."
+    statement = "Closing attempts neutral gamepad, keyboard and mouse reports, drops streams, detaches recorded attachments, removes its VIIPER bus, and stops its owned sidecar."
     effects = ["io", "blocking"]
     writes = [ref.component("output").state("session")]
     post = ["Cleanup errors are reported and never authorize detaching another application's USBIP ports."]
@@ -565,7 +565,7 @@ ael.Constraint("explicit_adapter_setup") {
 
 ael.Constraint("motion_provenance") {
     title = "Preserve measured motion and session boundaries"
-    statement = "The Integrated 03 inverse model is an optional offline comparison for eligible right P0 observations. Its candidate counts never replace measured orientation or drive HID. Replay preserves configuration and per-peer bias changes and distinguishes stale history from a new connection. Integrated 04 rotVel scaling is an offline device-axis diagnostic. A changed Bluetooth peer invalidates the previous calibration."
+    statement = "The Integrated 03 inverse model is an optional offline comparison for eligible right P0 observations. Its candidate counts never replace measured orientation or drive HID. Replay preserves configuration and per-peer bias changes and distinguishes stale history from a new connection. Integrated 04 rotVel scaling feeds the right-side virtual pad IMU and offline diagnostics. Invalid gyro intervals never supply an estimated rate. A changed Bluetooth peer invalidates the previous calibration."
     category = "policy"
     scope = [ref.component("codec"), ref.component("app"), ref.component("transport")]
 }
@@ -622,5 +622,46 @@ impl.Bind(ref.constraint("uninstall_recovery")) {
         impl.symbol("unconfirmed_bind_or_invalid_history_never_authorizes_uninstall", "crates/jc2-app/src/winusb.rs")
         impl.symbol("removal_rejects_changed_or_ambiguous_subtrees_and_moved_markers", "crates/jc2-output/src/installer.rs")
         impl.symbol("ledger_cleanup_holds_and_deletes_only_the_verified_file", "crates/jc2-output/src/windows.rs")
+    ]
+}
+
+ael.Constraint("profile_routing") {
+    title = "Explicit routing and neutral profile transitions"
+    statement = "The default ns2pro pad merges both controllers and uses right IMU. Optical mode keeps left pad input and routes the right optical sensor and mouse buttons. Legacy mappings retain keyboard and mouse. Applying profiles releases held sources before accepting fresh observations. Named presets do not enable sensor learning."
+    category = "policy"
+    scope = [ref.component("app"), ref.component("core"), ref.component("output")]
+}
+
+impl.Bind(ref.constraint("profile_routing")) {
+    verified_by = [
+        impl.symbol("default_pad_merges_both_sides_and_retires_only_the_missing_source", "crates/jc2-core/src/mapping.rs")
+        impl.symbol("switching_profiles_neutralizes_before_optical_and_does_not_replay_motion", "crates/jc2-core/src/mapping.rs")
+        impl.symbol("legacy_mapping_retains_keyboard_mouse", "crates/jc2-core/src/mapping.rs")
+        impl.symbol("switch2_pro_stream_preserves_controls_imu_and_neutral_on_close", "crates/jc2-output/tests/viiper_protocol.rs")
+        impl.symbol("native_viiper_three_stream_smoke", "crates/jc2-output/tests/viiper_protocol.rs")
+        impl.symbol("named_preset_round_trip_preserves_sensor_policy_and_bound_controls", "crates/jc2-app/src/ui/output.rs")
+        impl.symbol("output_selector_changes_only_the_draft_and_never_posts_preview_work", "crates/jc2-app/src/ui/tests.rs")
+    ]
+}
+
+ael.Constraint("bounded_sensor_calibration") {
+    title = "Per-peer calibration and isolated common reports"
+    statement = "Three-second stationary calibration uses physical interval weights. Automatic gyro needs explicit consent and an existing manual reference and expires on disconnect. Magnetic collection requires separate opt-in, pauses the selected side, checks three-axis coverage and residuals and exits within sixty seconds. No magnetic vector alters gyro or controls. Failure preserves prior coefficients. Calibration never writes device firmware."
+    category = "policy"
+    scope = [ref.component("app"), ref.component("transport"), ref.component("codec"), ref.component("core")]
+}
+
+impl.Bind(ref.constraint("bounded_sensor_calibration")) {
+    verified_by = [
+        impl.symbol("offline_p0_extends_the_budget_without_changing_motion", "crates/jc2-codec/tests/codec_contract.rs")
+        impl.symbol("rest_duration_weighting_beats_sample_mean_on_known_variable_intervals", "crates/jc2-codec/tests/codec_contract.rs")
+        impl.symbol("automatic_rest_rejects_slow_yaw_and_windows_cannot_bridge_gaps", "crates/jc2-codec/tests/codec_contract.rs")
+        impl.symbol("automatic_bias_is_session_only_and_manual_calibration_is_persistent", "crates/jc2-app/src/runtime.rs")
+        impl.symbol("common_sweep_pauses_only_its_source_and_keeps_prior_fit_on_timeout", "crates/jc2-app/src/runtime.rs")
+        impl.symbol("swept_ellipsoid_recovers_offset_and_rejects_partial_or_disturbed_data", "crates/jc2-app/src/runtime/magnetic.rs")
+        impl.symbol("common_payload_is_not_an_id_prefixed_control_report", "crates/jc2-app/src/runtime/magnetic.rs")
+        impl.symbol("magnetic_reports_require_explicit_flags_and_restore_side_input", "crates/jc2-transport/src/profile.rs")
+        impl.symbol("changing_peer_invalidates_only_its_magnetic_fit", "crates/jc2-app/src/ui/tests.rs")
+        impl.symbol("confirmed_clear_is_inert_in_simulation_and_resets_only_one_real_peer_offline", "crates/jc2-app/src/ui/output.rs")
     ]
 }

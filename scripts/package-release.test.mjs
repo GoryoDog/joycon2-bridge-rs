@@ -43,7 +43,9 @@ test('offline GUI review links include matching simulated-preview images and met
   const text = await readFile(path.join(repoRoot, document), 'utf8');
   const links = [...text.matchAll(/\]\((screenshots\/[^)]+\.png)\)/g)].map((match) => match[1]);
   assert.equal(links.length, 7);
-  assert.equal(RUNTIME_REVIEW_ASSETS.length, 14);
+  const current = ['output-normal', 'optical-compact', 'presets-normal', 'sensors-normal', 'slider-scaled'];
+  links.push(...current.map(name => 'rc5/' + name + '.png'));
+  assert.equal(RUNTIME_REVIEW_ASSETS.length, 24);
   for (const link of links) {
     const image = path.posix.join(path.posix.dirname(document), link);
     const metadata = image.replace(/\.png$/, '.json');
@@ -75,7 +77,7 @@ test('packaged driver hashes agree with the runtime verification contract', asyn
 function neutralDemo() {
   return {
     snapshot: { running: false, mock: true, hardware_verified: false, neutralized: true, held_keys: 0, phase: 'stopped', controllers: { 'joycon-left': { reports: 30 }, 'joycon-right': { reports: 30 } } },
-    events: [{ type: 'keyboard', pressed: [225] }, { type: 'mouse', buttons: 1, dx: 4, dy: -2 }, { type: 'keyboard', pressed: [] }, { type: 'mouse', buttons: 0, dx: 0, dy: 0 }],
+    events: [{type: 'gamepad', state: {buttons: ['L','R']}}, {type: 'gamepad', state: {buttons: [], left: [2048,2048], right: [2048,2048], accel: [0,0,0], gyro: [0,0,0]}}, { type: 'keyboard', pressed: [225] }, { type: 'mouse', buttons: 1, dx: 4, dy: -2 }, { type: 'keyboard', pressed: [] }, { type: 'mouse', buttons: 0, dx: 0, dy: 0 }],
   };
 }
 
@@ -85,6 +87,8 @@ test('smoke acceptance rejects lost controller reports and held output', () => {
   assert.throws(() => assertDemo(missing));
   const held = neutralDemo(); held.events.at(-1).buttons = 1;
   assert.throws(() => assertDemo(held));
+  const padHeld = neutralDemo(); padHeld.events[1].state.buttons.push('R');
+  assert.throws(() => assertDemo(padHeld));
   const inflated = neutralDemo(); inflated.snapshot.hardware_verified = true;
   assert.throws(() => assertDemo(inflated));
 });

@@ -1,4 +1,4 @@
-use jc2_core::OutputEvent;
+use jc2_core::{Button, GamepadState, OutputEvent};
 use jc2_output::usbip::{Attachment, UsbIpAttacher};
 use jc2_output::{OutputError, Result, Sink, ViiperConfig, ViiperSink};
 use std::io::{Read, Write};
@@ -14,6 +14,7 @@ use std::time::Duration;
 enum Observed {
     Command(String),
     Keyboard(Vec<u8>),
+    Gamepad([u8; 24]),
     Mouse(Vec<u8>),
     Attach(String),
     Detach(String),
@@ -21,14 +22,14 @@ enum Observed {
 
 struct MockAttacher {
     events: Arc<Mutex<Vec<Observed>>>,
-    fail_mouse: bool,
+    fail_device: Option<&'static str>,
 }
 impl UsbIpAttacher for MockAttacher {
     fn attach(&mut self, endpoint: SocketAddr, bus_id: &str) -> Result<Attachment> {
         assert!(endpoint.ip().is_loopback());
-        if self.fail_mouse && bus_id == "7-2" {
+        if self.fail_device == Some(bus_id) {
             return Err(OutputError::Protocol(
-                "synthetic second-device attach failure".into(),
+                "synthetic device attach failure".into(),
             ));
         }
         self.events
@@ -38,7 +39,7 @@ impl UsbIpAttacher for MockAttacher {
         Ok(Attachment {
             controller_instance_id: "SYNTHETIC-OWNED-CONTROLLER".into(),
             bus_id: bus_id.into(),
-            port: if bus_id == "7-1" { 1 } else { 2 },
+            port: bus_id.split_once('-').unwrap().1.parse().unwrap(),
             location_hash: 42,
         })
     }
@@ -154,14 +155,26 @@ fn serve(mut stream: TcpStream, events: Arc<Mutex<Vec<Observed>>>) {
                 .unwrap()
                 .push(Observed::Mouse(report.to_vec()));
         },
+        "bus/7/3" => loop {
+            let mut report = [0u8; 24];
+            if stream.read_exact(&mut report).is_err() {
+                break;
+            }
+            events.lock().unwrap().push(Observed::Gamepad(report));
+        },
         request if request.starts_with("bus/7/add ") => {
             let data: serde_json::Value = serde_json::from_str(&request[10..]).unwrap();
             let kind = data["type"].as_str().unwrap();
-            assert!(kind == "keyboard" || kind == "mouse");
+            let (id, vid, pid) = match kind {
+                "keyboard" => ("1", "0x2e8a", "0x0011"),
+                "mouse" => ("2", "0x2e8a", "0x0012"),
+                "ns2pro" => ("3", "0x057e", "0x2069"),
+                _ => panic!("unexpected device type {kind}"),
+            };
             // No physical-device identity spoofing is requested.
             assert!(data.get("idVendor").is_none());
             assert!(data.get("idProduct").is_none());
-            let response = serde_json::json!({"busId":7,"devId":if kind == "keyboard" {"1"} else {"2"},"vid":"2e8a","pid":"0011","type":kind,"deviceSpecific":{}});
+            let response = serde_json::json!({"busId":7,"devId":id,"vid":vid,"pid":pid,"type":kind,"deviceSpecific":{}});
             stream.write_all(response.to_string().as_bytes()).unwrap();
         }
         _ => panic!("unexpected VIIPER command: {command}"),
@@ -173,7 +186,7 @@ fn tcp_lifecycle_preserves_reports_and_detaches_only_owned_devices() {
     let server = Server::start();
     let attacher = MockAttacher {
         events: server.events.clone(),
-        fail_mouse: false,
+        fail_device: None,
     };
     let config = ViiperConfig {
         api_addr: server.addr,
@@ -230,6 +243,8 @@ fn tcp_lifecycle_preserves_reports_and_detaches_only_owned_devices() {
         [
             Observed::Attach("7-1".into()),
             Observed::Attach("7-2".into()),
+            Observed::Attach("7-3".into()),
+            Observed::Detach("7-3".into()),
             Observed::Detach("7-2".into()),
             Observed::Detach("7-1".into())
         ]
@@ -239,10 +254,17 @@ fn tcp_lifecycle_preserves_reports_and_detaches_only_owned_devices() {
 
 #[test]
 fn partial_connect_failure_releases_first_attachment_and_owned_bus() {
+    assert_attach_rollback("7-2", &["7-1"]);
+}
+#[test]
+fn gamepad_attach_failure_releases_keyboard_and_mouse_in_reverse_order() {
+    assert_attach_rollback("7-3", &["7-2", "7-1"]);
+}
+fn assert_attach_rollback(failed: &'static str, detached: &[&str]) {
     let server = Server::start();
     let attacher = MockAttacher {
         events: server.events.clone(),
-        fail_mouse: true,
+        fail_device: Some(failed),
     };
     let config = ViiperConfig {
         api_addr: server.addr,
@@ -266,8 +288,14 @@ fn partial_connect_failure_releases_first_attachment_and_owned_bus() {
         std::thread::yield_now();
     }
     let events = server.finish();
-    assert!(events.contains(&Observed::Detach("7-1".into())));
-    assert!(!events.contains(&Observed::Detach("7-2".into())));
+    let actual: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Observed::Detach(id) => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(actual, detached);
 }
 
 #[test]
@@ -341,11 +369,218 @@ fn unresponsive_control_socket_returns_a_bounded_error() {
         config,
         Box::new(MockAttacher {
             events: events.clone(),
-            fail_mouse: false,
+            fail_device: None,
         }),
     );
     assert!(matches!(result, Err(OutputError::Timeout("VIIPER ping"))));
     assert!(started.elapsed() < Duration::from_secs(2));
     assert!(events.lock().unwrap().is_empty());
     server.join().unwrap();
+}
+
+fn mixed_gamepad() -> OutputEvent {
+    OutputEvent::Gamepad {
+        state: GamepadState {
+            buttons: [
+                Button::A,
+                Button::Zl,
+                Button::DpadUp,
+                Button::Home,
+                Button::Chat,
+            ]
+            .into_iter()
+            .collect(),
+            left: [0, 4095],
+            right: [0x123, 2048],
+            accel: [-1, 4096, 0],
+            gyro: [i16::MIN, 0x1234, i16::MAX],
+        },
+    }
+}
+
+#[test]
+fn switch2_pro_stream_preserves_controls_imu_and_neutral_on_close() {
+    let server = Server::start();
+    let attacher = MockAttacher {
+        events: server.events.clone(),
+        fail_device: None,
+    };
+    let config = ViiperConfig {
+        api_addr: server.addr,
+        ..Default::default()
+    };
+    let mut sink = ViiperSink::connect_with_attacher(config, Box::new(attacher)).unwrap();
+    sink.send(&mixed_gamepad()).unwrap();
+    sink.close().unwrap();
+    let records: Vec<_> = server
+        .finish()
+        .into_iter()
+        .filter_map(|e| match e {
+            Observed::Gamepad(bytes) => Some(bytes),
+            _ => None,
+        })
+        .collect();
+    let neutral = [
+        0, 0, 0, 0, 0, 8, 0, 8, 0, 8, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    let active = [
+        0x02, 0x28, 0x11, 0, 0, 0, 0xff, 0x0f, 0x23, 1, 0, 8, 0xff, 0xff, 0, 16, 0, 0, 0, 0x80,
+        0x34, 0x12, 0xff, 0x7f,
+    ];
+    assert_eq!(records, [neutral, active, neutral]);
+}
+
+// Requires the pinned VIIPER sidecar. The real server only listens on
+// loopback. A mock replaces Windows attachment, so no device is installed.
+#[test]
+#[ignore = "set JC2_TEST_VIIPER to a trusted v0.10.0 native executable"]
+fn native_viiper_three_stream_smoke() {
+    let binary = std::env::var_os("JC2_TEST_VIIPER").expect("JC2_TEST_VIIPER");
+    let api = TcpListener::bind("127.0.0.1:0").unwrap();
+    let usb = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = ViiperConfig {
+        api_addr: api.local_addr().unwrap(),
+        usb_addr: usb.local_addr().unwrap(),
+        sidecar_executable: Some(binary.into()),
+        ..Default::default()
+    };
+    let usb_endpoint = config.usb_addr;
+    drop((api, usb));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let attacher = MockAttacher {
+        events: events.clone(),
+        fail_device: None,
+    };
+    let mut sink = ViiperSink::connect_with_attacher(config, Box::new(attacher)).unwrap();
+    sink.send(&mixed_gamepad()).unwrap();
+    sink.send(&OutputEvent::Keyboard {
+        pressed: vec![0xe1, 4],
+    })
+    .unwrap();
+    sink.send(&OutputEvent::Mouse {
+        buttons: 1,
+        dx: -7,
+        dy: 8,
+        wheel: 0,
+        horizontal_wheel: 0,
+    })
+    .unwrap();
+    let Observed::Attach(id) = events.lock().unwrap()[2].clone() else {
+        panic!("missing gamepad attachment");
+    };
+    let mut pad = LoopbackPad::open(usb_endpoint, &id);
+    // A simulated host enables buttons, sticks and IMU on the vendor endpoint.
+    pad.submit(2, None, &[0x0c, 0x91, 0, 4, 0, 4, 0, 0, 7, 0, 0, 0]);
+    // Observe the actual HID bytes that the pinned server produces.
+    let common = pad.wait_for(5, |report| report[5] == 8);
+    assert_eq!(&common[5..9], &[8, 0x50, 0x82, 0]);
+    assert_eq!(&common[11..17], &[0, 0xf0, 0xff, 0x23, 1, 0x80]);
+    assert_eq!(
+        &common[0x31..0x3d],
+        &[0xff, 0xff, 0, 16, 0, 0, 0, 0x80, 0x34, 0x12, 0xff, 0x7f]
+    );
+    let pro = pad.wait_for(9, |report| report[3] == 2);
+    assert_eq!(&pro[3..6], &[2, 0x28, 0x11]);
+    assert_eq!(&pro[6..12], &common[11..17]);
+    sink.neutralize().unwrap();
+    let neutral = pad.wait_for(5, |report| report[5] == 0);
+    assert_eq!(&neutral[5..9], &[0; 4]);
+    assert_eq!(&neutral[11..17], &[0, 8, 0x80, 0, 8, 0x80]);
+    assert_eq!(&neutral[0x31..0x3d], &[0; 12]);
+    drop(pad);
+    sink.close().unwrap();
+    let observed = events.lock().unwrap();
+    assert_eq!(observed.len(), 6);
+    for index in 0..3 {
+        let Observed::Attach(id) = &observed[index] else {
+            panic!("missing attachment")
+        };
+        assert_eq!(observed[5 - index], Observed::Detach(id.clone()));
+    }
+}
+
+// Minimal userspace USB/IP host. This test opens only our synthetic server's
+// loopback endpoint and never imports a device into an OS controller.
+struct LoopbackPad {
+    stream: TcpStream,
+    sequence: u32,
+    device: u32,
+}
+
+impl LoopbackPad {
+    fn open(endpoint: SocketAddr, bus: &str) -> Self {
+        assert!(endpoint.ip().is_loopback() && bus.len() < 32);
+        let deadline = Duration::from_secs(2);
+        let mut stream = TcpStream::connect_timeout(&endpoint, deadline).unwrap();
+        stream.set_read_timeout(Some(deadline)).unwrap();
+        stream.set_write_timeout(Some(deadline)).unwrap();
+        let mut request = [0; 40];
+        request[..4].copy_from_slice(&[1, 0x11, 0x80, 3]); // OP_REQ_IMPORT
+        request[8..8 + bus.len()].copy_from_slice(bus.as_bytes());
+        stream.write_all(&request).unwrap();
+        let mut response = [0; 320];
+        stream.read_exact(&mut response).unwrap();
+        assert_eq!(&response[..8], &[1, 0x11, 0, 3, 0, 0, 0, 0]);
+        assert_eq!(&response[308..312], &[5, 0x7e, 0x20, 0x69]); // USB identity
+        let bus_num = u32::from_be_bytes(response[296..300].try_into().unwrap());
+        let dev_num = u32::from_be_bytes(response[300..304].try_into().unwrap());
+        Self {
+            stream,
+            sequence: 0,
+            device: bus_num << 16 | dev_num,
+        }
+    }
+
+    fn submit(&mut self, ep: u32, input: Option<u8>, payload: &[u8]) -> [u8; 64] {
+        self.sequence += 1;
+        let mut header = [0; 48];
+        let length = if input.is_some() {
+            64
+        } else {
+            payload.len() as u32
+        };
+        for (i, field) in [
+            1,
+            self.sequence,
+            self.device,
+            u32::from(input.is_some()),
+            ep,
+            0,
+            length,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            header[4 * i..4 * i + 4].copy_from_slice(&field.to_be_bytes());
+        }
+        if let Some(report) = input {
+            header[40..].copy_from_slice(&[0xa1, 1, report, 1, 0, 0, 64, 0]); // HID GET_REPORT
+        }
+        self.stream.write_all(&header).unwrap();
+        self.stream.write_all(payload).unwrap();
+        let mut reply = [0; 48];
+        self.stream.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply[..4], &3u32.to_be_bytes()); // RET_SUBMIT
+        assert_eq!(&reply[4..8], &self.sequence.to_be_bytes());
+        assert_eq!(&reply[20..24], &[0; 4]);
+        assert_eq!(&reply[24..28], &length.to_be_bytes());
+        let mut data = [0; 64];
+        if let Some(report) = input {
+            self.stream.read_exact(&mut data).unwrap();
+            assert_eq!(data[0], report);
+        }
+        data
+    }
+
+    fn wait_for(&mut self, id: u8, ready: impl Fn(&[u8; 64]) -> bool) -> [u8; 64] {
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            let report = self.submit(0, Some(id), &[]);
+            if ready(&report) {
+                return report;
+            }
+            assert!(std::time::Instant::now() < deadline, "missing HID update");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
 }

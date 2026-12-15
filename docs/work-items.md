@@ -63,3 +63,13 @@ See [validation](validation.md) for the hardware boundary.
 
 JC2-015 through JC2-018 are published in [RC4](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.4).
 See [validation](validation.md) for the tested commit, CI and hardware limits.
+
+## RC5
+
+| ID | Work | Owner | Status |
+| --- | --- | --- | --- |
+| JC2-R5-1 | Integrated 04 comparison, rest estimator and replay tools | Protocol | MOCK_VERIFIED + offline comparison |
+| JC2-R5-2 | Switch 2 Pro stream, feedback and synthetic USB/IP host | Output | MOCK_VERIFIED + native Linux sidecar |
+| JC2-R5-3 | Profile and calibration controls, previews and named presets | UI | MOCK_VERIFIED + native render review |
+| JC2-R5-4 | Routing, magnetic worker, calibration lifecycle, AEL and packaging | Integrator | IMPLEMENTED |
+| JC2-R5-HW | Physical L/R, firmware, optical tracking, Steam Input and G600 | Hardware | NOT_RUN |

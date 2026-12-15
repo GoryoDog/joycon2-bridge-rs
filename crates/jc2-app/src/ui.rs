@@ -4,6 +4,7 @@
 mod adapters;
 mod jobs;
 mod motion;
+mod output;
 #[cfg(test)]
 mod tests;
 mod widgets;
@@ -39,6 +40,7 @@ pub struct CaptureOptions {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Workspace,
+    Output,
     Diagnostics,
 }
 
@@ -46,6 +48,8 @@ enum Page {
 struct LayoutProbe {
     primary: Option<Rect>,
     modes: Option<[Rect; 3]>,
+    profiles: Option<[Rect; 3]>,
+    bindings: Option<Rect>,
     slider: Option<Rect>,
     controls: Vec<Rect>,
 }
@@ -65,6 +69,11 @@ struct NativeApp {
     snapshot: Option<EngineSnapshot>,
     background: Background,
     preferences: Preferences,
+    preferences_pending: bool,
+    preferences_changed: bool,
+    preset_name: String,
+    pending_delete: Option<String>,
+    pending_clear: Option<ControllerId>,
     system_preferences: SystemPreferences,
     adapters: Vec<AdapterInfo>,
     review: Option<adapters::Change>,
@@ -95,11 +104,22 @@ pub fn launch(
     capture: Option<CaptureOptions>,
 ) -> Result<(), String> {
     if let Some(options) = &capture {
-        if !["setup", "winusb", "connected", "mode", "pressed", "slider"]
-            .contains(&options.state.as_str())
+        if ![
+            "setup",
+            "winusb",
+            "connected",
+            "mode",
+            "pressed",
+            "slider",
+            "presets",
+            "optical",
+            "sensors",
+            "output",
+        ]
+        .contains(&options.state.as_str())
         {
             return Err(
-                "preview state must be setup, winusb, connected, mode, pressed or slider".into(),
+                "preview state must be setup, winusb, connected, mode, pressed, slider, presets, optical, sensors or output".into(),
             );
         }
         if !options.width.is_finite()
@@ -175,6 +195,11 @@ impl NativeApp {
             snapshot: None,
             background: Background::default(),
             preferences: Preferences::default(),
+            preferences_pending: false,
+            preferences_changed: false,
+            preset_name: String::new(),
+            pending_delete: None,
+            pending_clear: None,
             system_preferences: SystemPreferences::default(),
             adapters: Vec::new(),
             review: None,
@@ -415,11 +440,22 @@ impl NativeApp {
         if self.preview() {
             return;
         }
+        // A preset save and an appearance change share one preferences file.
+        // Serialize writes and flush the newest pending state on completion.
+        if self.preferences_pending {
+            self.preferences_changed = true;
+            return;
+        }
+        self.preferences_pending = true;
+        self.preferences_changed = false;
         let preferences = self.preferences.clone();
         let path = self.state_dir.join("ui-preferences.json");
-        self.spawn(context, move || {
+        if let Err(error) = self.background.spawn(context, move || {
             Completion::PreferencesSaved(storage::write_json(&path, &preferences))
-        });
+        }) {
+            self.preferences_pending = false;
+            self.message = Some((error, true));
+        }
     }
 
     fn accept_result(&mut self, result: Result<(), String>, success: Option<&str>) {
@@ -551,7 +587,13 @@ impl NativeApp {
                         Err(error) => self.message = Some((error, true)),
                     }
                 }
-                Completion::PreferencesSaved(result) => self.accept_result(result, None),
+                Completion::PreferencesSaved(result) => {
+                    self.preferences_pending = false;
+                    self.accept_result(result, None);
+                    if self.preferences_changed {
+                        self.save_preferences(context);
+                    }
+                }
                 Completion::SetupOpened(result) => {
                     self.action_pending = false;
                     self.reveal_message = true;
@@ -630,11 +672,28 @@ impl NativeApp {
                     connection_interval_us: None,
                     att_mtu: None,
                     calibration: "Preview only".into(),
+                    magnetic_status: "Preview only".into(),
+                    magnetic_raw: None,
+                    magnetic_corrected: None,
                     last_error: None,
                 },
             );
         }
         self.snapshot = Some(snapshot);
+        if matches!(state, "slider" | "presets" | "optical" | "output") {
+            self.page = Page::Output;
+        }
+        if matches!(state, "slider" | "presets") {
+            self.config.mapping.profile = jc2_core::OutputProfile::KeyboardMouse;
+            self.preset_name = "Desktop".into();
+            self.preferences
+                .presets
+                .insert(self.preset_name.clone(), self.config.mapping.clone());
+        }
+        if state == "sensors" {
+            self.config.mapping.magnetic_input = true;
+            self.config.mapping.auto_gyro = true;
+        }
     }
 
     fn handle_capture(&mut self, context: &egui::Context) {
@@ -660,7 +719,13 @@ impl NativeApp {
                 "state": capture.options.state, "logical_width": capture.options.width, "logical_height": capture.options.height,
                 "pixels_per_point": capture.options.scale, "pixel_width": image.width(), "pixel_height": image.height(),
                 "renderer": "eframe 0.33 / egui_glow", "simulated_preview": true, "hardware_accessed": false,
-                "capture_path": "ViewportCommand::Screenshot -> Event::Screenshot", "interaction": "egui pointer input for mode/pressed/slider states"
+                "capture_path": "ViewportCommand::Screenshot -> Event::Screenshot", "interaction": match capture.options.state.as_str() {
+                    "mode" | "optical" | "presets" => "egui pointer click",
+                    "slider" => "egui pointer drag",
+                    "pressed" => "egui pointer held",
+                    "sensors" => "scroll to calibration controls",
+                    _ => "static preview",
+                }
             });
             self.spawn(context, move || {
                 Completion::CaptureSaved((|| {
@@ -731,6 +796,8 @@ impl eframe::App for NativeApp {
         let target = match capture.options.state.as_str() {
             "pressed" => self.layout.primary.map(|rect| rect.center()),
             "mode" => self.layout.modes.map(|rects| rects[1].center()),
+            "presets" => self.layout.bindings.map(|r| r.center()),
+            "optical" => self.layout.profiles.map(|rects| rects[1].center()),
             "slider" => self.layout.slider.map(|rect| {
                 pos2(
                     rect.left() + rect.width() * if frame < 3 { 0.60 } else { 0.72 },
@@ -743,7 +810,13 @@ impl eframe::App for NativeApp {
             && frame >= 1
         {
             input.events.push(egui::Event::PointerMoved(position));
-            if frame == 2 || (frame == 3 && capture.options.state == "mode") {
+            if frame == 2
+                || (frame == 3
+                    && matches!(
+                        capture.options.state.as_str(),
+                        "mode" | "optical" | "presets"
+                    ))
+            {
                 input.events.push(egui::Event::PointerButton {
                     pos: position,
                     button: egui::PointerButton::Primary,

@@ -85,6 +85,9 @@ impl Sink for RecordingSink {
             dy: 0,
             wheel: 0,
             horizontal_wheel: 0,
+        })?;
+        self.send(&OutputEvent::Gamepad {
+            state: Default::default(),
         })
     }
 

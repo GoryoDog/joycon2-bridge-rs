@@ -1,4 +1,4 @@
-use crate::{AdapterId, Button, ControllerId, OperatingMode, Side};
+use crate::{AdapterId, Button, ControllerId, OperatingMode, OutputProfile, Side};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, net::SocketAddr, path::PathBuf};
 use thiserror::Error;
@@ -39,11 +39,43 @@ pub struct ControllerSettings {
     pub gyro_bias_radians_per_second: [f64; 3],
     #[serde(default)]
     pub gyro_bias_calibrated: bool,
+    #[serde(default)]
+    pub magnetic_calibration: Option<MagneticCalibration>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MagneticCalibration {
+    pub center: [f64; 3],
+    pub radius: [f64; 3],
+    pub rms: f64,
+}
+impl MagneticCalibration {
+    pub fn valid(&self) -> bool {
+        self.center
+            .iter()
+            .all(|v| v.is_finite() && v.abs() <= 32767.0)
+            && self.radius.iter().all(|v| (16.0..=32767.0).contains(v))
+            && (0.0..=0.08).contains(&self.rms)
+    }
+    pub fn correct(&self, xyz: [i16; 3]) -> [f64; 3] {
+        std::array::from_fn(|i| (xyz[i] as f64 - self.center[i]) / self.radius[i])
+    }
+}
+
+// Existing saved RC4 mappings were explicitly keyboard and mouse configurations.
+fn legacy_profile() -> OutputProfile {
+    OutputProfile::KeyboardMouse
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MappingSettings {
+    #[serde(default = "legacy_profile")]
+    pub profile: OutputProfile,
+    pub auto_gyro: bool,
+    pub magnetic_input: bool,
+    pub auto_magnetic: bool,
     pub keys: Vec<KeyBinding>,
     pub mouse_buttons: Vec<MouseBinding>,
     pub left_stick_wasd: bool,
@@ -99,6 +131,10 @@ impl Default for OutputSettings {
 impl Default for MappingSettings {
     fn default() -> Self {
         Self {
+            profile: OutputProfile::ProController,
+            auto_gyro: false,
+            magnetic_input: false,
+            auto_magnetic: false,
             keys: vec![
                 KeyBinding {
                     side: Side::Left,
@@ -170,6 +206,7 @@ impl Default for BridgeConfig {
                     address_is_random: false,
                     gyro_bias_radians_per_second: [0.0; 3],
                     gyro_bias_calibrated: false,
+                    magnetic_calibration: None,
                 },
                 ControllerSettings {
                     id: "joycon-right".into(),
@@ -179,6 +216,7 @@ impl Default for BridgeConfig {
                     address_is_random: false,
                     gyro_bias_radians_per_second: [0.0; 3],
                     gyro_bias_calibrated: false,
+                    magnetic_calibration: None,
                 },
             ],
             mapping: MappingSettings::default(),
@@ -240,6 +278,13 @@ impl BridgeConfig {
             {
                 return fail("nonzero gyro bias requires explicit calibration provenance");
             }
+            if controller
+                .magnetic_calibration
+                .as_ref()
+                .is_some_and(|m| !m.valid())
+            {
+                return fail("invalid magnetic fit");
+            }
             if let Some(addr) = &controller.bluetooth_address {
                 let parts: Vec<_> = addr.split(':').collect();
                 if parts.len() != 6
@@ -266,6 +311,9 @@ impl BridgeConfig {
             return fail("input_timeout_ms must be between 50 and 10000");
         }
         let m = &self.mapping;
+        if m.auto_magnetic && !m.magnetic_input {
+            return fail("magnetic collection must be enabled");
+        }
         if !m.stick_deadzone.is_finite() || !(0.0..0.95).contains(&m.stick_deadzone) {
             return fail("stick_deadzone must be finite and in [0,0.95)");
         }
@@ -338,6 +386,7 @@ mod tests {
                 address_is_random: false,
                 gyro_bias_radians_per_second: [0.0; 3],
                 gyro_bias_calibrated: false,
+                magnetic_calibration: None,
             });
         }
         c.validate().unwrap();

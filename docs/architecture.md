@@ -17,7 +17,7 @@ flowchart TD
     Core --> Output["jc2-output: virtual HID session"]
     Output --> VIIPER["VIIPER native sidecar"]
     VIIPER -->|"loopback USB/IP"| Owned["Owned virtual controller and hub"]
-    Owned --> HID["Windows keyboard and mouse"]
+    Owned --> HID["Switch 2 Pro, keyboard and mouse"]
     Setup["Explicit elevated setup helper"] --> Owned
 ```
 
@@ -75,7 +75,7 @@ unknown fields. Valid button releases survive a malformed motion section.
 Motion history commits only when the full motion section validates.
 
 The current decoder is
-`unified03-2026-12-15-p0-cyclic-v1`. It retains the reviewed density mapping
+`unified04-2026-12-15-rest-v1`. It retains the reviewed density mapping
 (acceleration bit 0, gyro bit 1). A zero-length motion envelope resets only motion
 history; a valid four-byte zero-duration block retains that history. The first
 quaternion after a zero-length boundary seeds a new motion epoch without deriving
@@ -84,10 +84,11 @@ left/right regressions. The correction, source revision,
 configuration response, intervals and unconfirmed meanings are described in
 [the codec contract](research/codec.md). The engine uses reported codec sample
 intervals for gyro displacement and does not replace them with GUI frame time.
-Explicit two-second rest calibration stores a fixed bias and provenance; there
-is no continuously adapting bias that can absorb slow intentional motion.
-Phase3 common report `0x05` and magnetic-vector interpretations remain separate
-research. The engine does not fuse interval-start acceleration with an assumed
+Three-second [rest calibration](research/accuracy.md) uses interval weights.
+A manual reference is persistent. Optional automatic refinement lasts one connection.
+[Magnetic calibration](research/calibration.md) isolates common 0x05 reports from
+the packed decoder. Only the selected worker switches reports during a sweep.
+The fit is diagnostic and never changes aiming, pose or virtual IMU data. The engine does not fuse interval-start acceleration with an assumed
 end-orientation reference; no such reference is asserted by the current model.
 
 The [report analysis guide](research/joycon2-reports.md) connects the wire
@@ -100,6 +101,14 @@ evidence in AEL. Private captures remain local. Public CI uses synthetic and
 attributable public vectors.
 
 ## Timing and input ownership
+
+The [virtual Switch 2 Pro controller](research/pad.md) combines both sides,
+with the latest right-side sample in device axes. A missing or invalid gyro
+interval sends zero angular velocity. Optical mode retains the left gamepad
+and routes right optical deltas and clicks. Custom presets reuse the desktop
+mapping, leaving per-peer calibration and sampling permissions untouched.
+All streams stay attached to the owned controller. A change of profile retires
+cached inputs before accepting new data. A legacy mapping defaults to desktop output.
 
 Key and mouse-button state is aggregated across active sources. Releasing one
 source cannot release a key still owned by another. Relative movement is consumed

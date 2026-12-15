@@ -221,3 +221,16 @@ untouched third-party devices and G600 / G HUB before and after reboot.
 
 [RC4 validation](../validation.md) records CI_VERIFIED software and registered
 silent removal for this constraint. The interactive and physical cases remain NOT_RUN.
+
+## RC5 additions
+
+- `profile_routing` requires a combined pad and neutral transition to desktop,
+  left pad with right optical input, unchanged old settings, preset isolation,
+  and a real VIIPER server with a synthetic USB/IP host exercising control and IMU.
+- `bounded_sensor_calibration` requires a fixed manual reference, expiring
+  automatic bias, no learned bias during ordinary play, interrupted-window
+  rejection, isolated common input, coverage checks and preservation on failure.
+- See [comparison](../research/accuracy.md), [sensor contract](../research/calibration.md)
+  and [virtual pad protocol](../research/pad.md). Steam detection, axis signs,
+  known-angle integrals, common reports, physical mouse and driver loading require
+  separate hardware acceptance. No automatic gate promotes these to verified.

@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ConfigError, MotionError};
 
-/// Phase3 wire decoder with Integrated 03 provenance and optional P0 analysis.
-pub const DECODER_REVISION: &str = "unified03-2026-12-15-p0-cyclic-v1";
+/// Phase3 wire decoder with Integrated 04 rest and P0 diagnostics.
+pub const DECODER_REVISION: &str = "unified04-2026-12-15-rest-v1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -117,6 +117,7 @@ pub enum BiasOrigin {
     None,
     Factory,
     ExplicitRestCalibration,
+    AutomaticRestCalibration,
     UserSupplied,
 }
 

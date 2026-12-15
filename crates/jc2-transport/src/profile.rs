@@ -115,6 +115,18 @@ impl GattProfile {
         Ok(())
     }
 
+    pub(crate) fn select_for_calibration(&self, common: bool) -> ControllerCommand {
+        let id = if common {
+            5
+        } else {
+            match self.side {
+                Side::Left => 7,
+                Side::Right => 8,
+            }
+        };
+        ControllerCommand::new(3, 10, &[id, 0, 0, 0])
+    }
+
     pub fn startup_commands(&self) -> Vec<ControllerCommand> {
         vec![
             ControllerCommand::new(0x0c, 0x02, &[self.feature_flags, 0, 0, 0]),
@@ -275,5 +287,23 @@ mod tests {
         let registry = ProfileRegistry::default();
         assert!(registry.resolve("unknown", Side::Left).is_err());
         assert!(registry.resolve(RIGHT_PROFILE_ID, Side::Left).is_err());
+    }
+}
+
+#[test]
+fn magnetic_reports_require_explicit_flags_and_restore_side_input() {
+    for (side, id) in [(Side::Left, 7), (Side::Right, 8)] {
+        let mut profile = GattProfile::for_side(side);
+        assert_eq!(profile.feature_flags & 0x80, 0);
+        profile.feature_flags |= 0x80;
+        let commands = profile.startup_commands();
+        for index in [0, 2] {
+            assert_eq!(commands[index].bytes[8], 0xb7);
+        }
+        assert_eq!(
+            profile.select_for_calibration(true).bytes,
+            [3, 0x91, 1, 10, 0, 4, 0, 0, 5, 0, 0, 0]
+        );
+        assert_eq!(profile.select_for_calibration(false).bytes[8], id);
     }
 }

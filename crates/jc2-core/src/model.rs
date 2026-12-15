@@ -91,11 +91,44 @@ pub struct ControlInput {
     pub optical: Option<OpticalInput>,
 }
 
+/// Device axes, 12-bit sticks and signed IMU counts for a single logical pad.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GamepadState {
+    pub buttons: BTreeSet<Button>,
+    pub left: [u16; 2],
+    pub right: [u16; 2],
+    pub gyro: [i16; 3],
+    pub accel: [i16; 3],
+}
+impl Default for GamepadState {
+    fn default() -> Self {
+        Self {
+            buttons: BTreeSet::new(),
+            left: [2048; 2],
+            right: [2048; 2],
+            gyro: [0; 3],
+            accel: [0; 3],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputProfile {
+    #[default]
+    ProController,
+    OpticalMouse,
+    KeyboardMouse,
+}
+
 /// USB keyboard usages include modifiers 0xe0..=0xe7. Mouse deltas are consumable,
 /// not persistent state; an output must apply each event exactly once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OutputEvent {
+    Gamepad {
+        state: GamepadState,
+    },
     Keyboard {
         pressed: Vec<u8>,
     },

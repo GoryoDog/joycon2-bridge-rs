@@ -47,6 +47,11 @@ $state = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Goryo
 if ((Test-Path -LiteralPath $state) -or (Test-Path -LiteralPath 'HKLM:\SOFTWARE\GoryoDog\JoyCon2Bridge\Bindings')) {
     throw 'Bridge state already exists. Refusing the cleanup fixture.'
 }
+# Use the exact pinned executable from the package with a synthetic USB/IP host.
+$env:JC2_TEST_VIIPER = Join-Path $stage 'viiper.exe'
+& cargo test --locked -p jc2-output --test viiper_protocol native_viiper_three_stream_smoke -- --ignored --exact
+if ($LASTEXITCODE -ne 0) { throw 'Native VIIPER HID contract failed' }
+Remove-Item Env:JC2_TEST_VIIPER
 $target = Join-Path $env:RUNNER_TEMP "Bridge install $([guid]::NewGuid())"
 $quiet = @('/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES', '/SP-')
 Invoke-BridgeInstaller $exe ($quiet + @("/DIR=`"$target`""))

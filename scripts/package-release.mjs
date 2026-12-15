@@ -27,12 +27,18 @@ export const RUNTIME_DOCUMENTS = [
   'docs/design/native-ui.md',
   'docs/design/verification.md',
   'docs/research/codec.md',
+  'docs/research/pad.md',
+  'docs/research/accuracy.md',
+  'docs/research/calibration.md',
+  'docs/research/joycon2-reports.md',
+  'docs/research/report-evidence.md',
   'docs/research/codec-validation.md',
   'docs/research/native-upstream-notices.md',
   'release/VALIDATION.md',
 ];
 
 export const RUNTIME_REVIEW_ASSETS = [
+  ...['output-normal','optical-compact','presets-normal','sensors-normal','slider-scaled'].flatMap(name => [`docs/design/rc5/${name}.png`, `docs/design/rc5/${name}.json`]),
   'docs/design/screenshots/setup.png',
   'docs/design/screenshots/setup.json',
   'docs/design/screenshots/connected.png',

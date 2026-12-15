@@ -10,6 +10,7 @@ mod framing;
 mod model;
 mod motion;
 mod p0;
+mod rest;
 
 pub use error::{ConfigError, DecodeError, MotionError};
 pub use framing::decode_controls;
@@ -19,6 +20,7 @@ pub use model::{
 };
 pub use motion::parse_header;
 pub use p0::{P0Analysis, P0State};
+pub use rest::RestWindow;
 
 use jc2_core::{AdapterId, ControllerId, RawReport, Side};
 
@@ -52,6 +54,11 @@ impl Decoder {
         self.config = config;
         self.motion_state.reset();
         Ok(())
+    }
+
+    /// Current correction and source, for session snapshots and recording.
+    pub fn bias(&self) -> &BiasCalibration {
+        &self.bias
     }
 
     /// Sets an explicit fixed correction; ordinary decoding never learns bias.

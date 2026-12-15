@@ -7,7 +7,7 @@ Hardware acceptance remains separate from the numerical comparisons below.
 
 ## Revision and attribution
 
-The runtime implements revision `unified03-2026-12-15-p0-cyclic-v1`.
+The runtime implements revision `unified04-2026-12-15-rest-v1`.
 It retains the reviewed Phase2 numeric codec and density-selector correction,
 and adopts the zero-length motion boundary from the owner's Phase3 integrated
 analysis dated 2026-12-15, sections 3.2 and 9. The Phase3 research inspector is
@@ -152,7 +152,7 @@ all samples identical and returns `p0_analysis=null`.
   uncalibrated shortest rotation. It bounds the positive dominant component,
   uses monotone binary searches for the remaining binary32 values and checks
   the starting norm and both codes exactly. A coprime stride distributes the
-  search across axes. Up to 4,096 candidate tuples are inspected per pair,
+  search across axes. Up to [8,192 candidate tuples](accuracy.md) are inspected per pair,
   including tuples later rejected by the norm check.
 - A match ends the search early and provides one `starting_state_wxyz`.
   `search_complete` means the candidates were exhausted. A miss with that flag
@@ -243,10 +243,13 @@ Invalid versions, nonfinite ranges, or incompatible scales are rejected.
 
 The fixed-bias API records its origin and subtracts once. Both the original
 decoded angular rate and the corrected rate remain available. It performs no
-automatic bias learning, temperature compensation, gravity fusion, or magnetic
-fusion. Explicit rest calibration can supply a new bias through the API.
-The Phase2 research found that ordinary low-speed yaw could be absorbed by
-always-on bias learning, so that behavior is absent.
+continuous bias learning, temperature compensation, gravity fusion or magnetic
+fusion. A separate `RestWindow` computes an absolute, duration-weighted mean
+of contiguous uncorrected intervals. Explicit calibration stores the result.
+Optional automatic calibration requires a manual reference, tighter stationarity
+and a small residual. Its result expires on disconnect. Rejection leaves the
+previous correction in place. See the [criteria and held-out results](accuracy.md)
+for the slow-yaw limit and the observed tradeoff across recordings.
 
 No application orientation or magnetic vector is inferred from 0x08 alone.
 Future sensor/fusion support must add separate timed observations and evidence.
@@ -296,5 +299,7 @@ Unavailable, nonfinite, gap-recovered or potentially aliased rates yield
 
 This diagnostic retains the original interval and axes. It never substitutes
 P0 integer candidates, estimates the last instantaneous rate, or feeds
-heading corrections back into mouse motion. It creates no Steam device
-and makes no claim about Valve's internal rounding or physical axis mapping.
+heading corrections back into mouse motion. The application and
+[virtual output](pad.md) handle device publication and integer conversion
+separately. Valve's internal rounding and physical axis mapping require
+hardware verification.

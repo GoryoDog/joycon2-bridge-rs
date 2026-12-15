@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 const EXPONENTS: [u32; 3] = [31, 30, 30];
 const LENGTH_TOLERANCE: f64 = 1e-7;
-const SEARCH_BUDGET: u32 = 4096;
+const SEARCH_BUDGET: u32 = 8192;
 
 /// An internal binary32 quaternion. Preserve all four values across steps,
 /// including their sign and rounding error, instead of decoding each output.

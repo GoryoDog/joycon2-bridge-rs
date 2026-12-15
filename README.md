@@ -1,12 +1,12 @@
 # Joy-Con 2 Bridge
 
-Joy-Con 2 をキーボード・マウス入力として使う、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
+Joy-Con 2 の左右を Steam Input 向けの仮想 Switch 2 Pro コントローラーにまとめ、光学マウスやキーボードにも切り替えられる、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
 
-**このプレリリースは `0.1.0-rc.4` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
+**このプレリリースは `0.1.0-rc.5` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
 
-- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.4/joycon2-bridge-v0.1.0-rc.4-windows-x64-setup.exe)
-- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.4/joycon2-bridge-v0.1.0-rc.4-windows-x64.zip)
-- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.4)
+- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.5/joycon2-bridge-v0.1.0-rc.5-windows-x64-setup.exe)
+- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.5/joycon2-bridge-v0.1.0-rc.5-windows-x64.zip)
+- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.5)
 - [CI の実行結果](https://github.com/GoryoDog/joycon2-bridge-rs/actions)
 - [セットアップと運用](docs/setup.md)
 - [アーキテクチャ](docs/architecture.md) / [AEL の正本](.ael/system.k)
@@ -16,27 +16,30 @@ Joy-Con 2 をキーボード・マウス入力として使う、Windows 向け�
 
 実際の Rust GUI を描画したレビュー画像です。表示状態はモックで、実機接続の証拠ではありません。
 
-RC4 では Windows から削除するときに、管理対象の UB500 を標準 Bluetooth に戻し、仮想デバイスを削除できます。設定と記録は既定で保持します。**RC3 以前に切り替えたアダプタは先に手動で復元してください。** [削除手順と対象範囲](docs/setup.md#8-アンインストール)
+RC4 以降は Windows から削除するときに、管理対象の UB500 を標準 Bluetooth に戻し、仮想デバイスを削除できます。設定と記録は既定で保持します。**RC3 以前に切り替えたアダプタは先に手動で復元してください。** [削除手順と対象範囲](docs/setup.md#8-アンインストール)
 
 ## 初期版の機能
 
 | 項目 | 内容 |
 | --- | --- |
 | 接続 | アダプタを個別に選択し、各アダプタへ 1 台の Joy-Con 2 を割り当てる。再接続も各系統で独立。 |
+| 出力 | 新規設定は Switch 2 Pro。既存の割り当ては維持。Output で右だけ光学マウス、または名前付きキー・マウス設定へ切り替えられる。 |
 | 操作モード | 両手、左手のみ、一時停止。左手のみのモードで通常の右手マウスと併用できる。 |
 | キー入力 | 左スティックの WASD、ボタンから HID キーへの割り当て編集。 |
 | マウス入力 | 右スティック、ボタン、任意で光学相対移動・ジャイロ移動。感度を変更できる。 |
-| センサー | バージョン付きのデコーダ、設定値の出所表示、明示的な静止キャリブレーション。 |
+| センサー | バージョン付きのデコーダ、設定値の出所表示、3 秒の静止校正、任意の接続時補正、実験的な地磁気校正。 |
 | 終了・切断 | その入力源が保持しているキーとボタンを解放。古い入力や相対移動を再生しない。 |
 | 診断 | 接続状態、設定確認、ローカルでの生レポート記録とオフライン再生。 |
 | モック | 実機・ドライバ・OS 入力を使わずに、同じ解析・割り当て経路を試験する。 |
 | GUI | Rust / egui の明るいリキッドデザイン。動きを減らす・透明度を減らす設定を用意。 |
 
-光学・ジャイロのマウス入力は初期値では無効です。解析が確定していないフィールドを磁気方位や温度として扱わず、未確認の値は出所とともに保持します。
+[出力仕様](docs/research/pad.md) · [校正手順](docs/research/calibration.md) · [従来方式との比較](docs/research/accuracy.md) · [GUI 画面](docs/design/verification.md)
+
+初代 Switch Pro の USB プロトコルには未対応です。Steam での実機認識・軸・倍率は未検証です。光学・ジャイロのマウス入力は初期値では無効です。解析が確定していないフィールドを磁気方位や温度として扱わず、未確認の値は出所とともに保持します。
 
 ## まず画面とモックを試す
 
-インストール後にスタートメニューから開くか、ZIP を展開して `joycon2-bridge.exe` を開きます。フォルダー構成は保持してください。`Controllers` → `Connection setup` を開き、下へスクロールして `Virtual keyboard & mouse` の `Setup options` にある `Use simulated controllers` を有効にし、`Start preview` を押します。GUI のモック起動では OS に入力を送りません。実機へ切り替えるときは `Stop` を押し、`Use simulated controllers` を無効にしてから接続設定を進めます。
+インストール後にスタートメニューから開くか、ZIP を展開して `joycon2-bridge.exe` を開きます。フォルダー構成は保持してください。`Controllers` → `Connection setup` を開き、下へスクロールして `Virtual gamepad, keyboard & mouse` の `Setup options` にある `Use simulated controllers` を有効にし、`Start preview` を押します。GUI のモック起動では OS に入力を送りません。実機へ切り替えるときは `Stop` を押し、`Use simulated controllers` を無効にしてから接続設定を進めます。
 
 コマンドで確認する場合は PowerShell から次を実行できます。
 
@@ -45,7 +48,7 @@ RC4 では Windows から削除するときに、管理対象の UB500 を標準
 .\joycon2-bridge.exe doctor --json
 ```
 
-`demo` は左右各 30 レポートを解析し、キー・マウスの押下と解放をメモリ上で確認します。`doctor` は現在の構成を読み取ります。どちらもドライバをインストールしません。
+`demo` は左右各 30 レポートを解析し、ゲームパッドとキー・マウスの押下と解放をメモリ上で確認します。`doctor` は現在の構成を読み取ります。どちらもドライバをインストールしません。
 
 ## 実機セットアップの前提
 

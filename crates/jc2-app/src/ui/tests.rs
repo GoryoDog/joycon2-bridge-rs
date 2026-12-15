@@ -310,3 +310,95 @@ fn gyro_calibration_follows_only_the_same_normalized_bluetooth_peer() {
         app.config.validate().unwrap();
     }
 }
+
+#[test]
+fn output_selector_changes_only_the_draft_and_never_posts_preview_work() {
+    use jc2_core::OutputProfile;
+    for (width, height, scale) in [(1120., 780., 1.), (900., 660., 1.), (1120., 780., 1.5)] {
+        for (state, profile) in [
+            ("output", OutputProfile::ProController),
+            ("optical", OutputProfile::OpticalMouse),
+            ("presets", OutputProfile::KeyboardMouse),
+        ] {
+            let (mut app, context) = preview(state, width, height, scale);
+            let mode = app.config.mode;
+            for n in 0..20 {
+                let _ = frame(&mut app, &context, n);
+            }
+            let viewport = Rect::from_min_size(Pos2::ZERO, vec2(width, height));
+            let profiles = app.layout.profiles.unwrap();
+            assert!(profiles.iter().all(|r| viewport.contains_rect(*r)));
+            assert!(
+                app.layout
+                    .controls
+                    .iter()
+                    .all(|r| r.left() >= 31.0 && r.right() <= width - 30.0)
+            );
+            assert_eq!(
+                app.config.mapping.profile, profile,
+                "{state} {width} {scale}"
+            );
+            assert_eq!(app.mapping_dirty, state == "optical");
+            assert_eq!(app.config.mode, mode);
+            assert_eq!(app.background.receiver.try_iter().count(), 0);
+        }
+    }
+}
+
+#[test]
+fn changing_peer_invalidates_only_its_magnetic_fit() {
+    let (mut app, _) = preview("connected", 900., 660., 1.);
+    for c in &mut app.config.controllers {
+        c.magnetic_calibration = Some(jc2_core::MagneticCalibration {
+            center: [1.0; 3],
+            radius: [300.; 3],
+            rms: 0.01,
+        });
+    }
+    let previous = app.config.controllers.clone();
+    app.set_controller_peer(0, "02:00:00:00:00:01", false);
+    assert_eq!(app.config.controllers, previous);
+    app.set_controller_peer(0, "02:00:00:00:00:01", true);
+    assert!(app.config.controllers[0].magnetic_calibration.is_none());
+    assert_eq!(app.config.controllers[1], previous[1]);
+}
+
+#[test]
+fn viewing_an_imported_preset_preserves_valid_values_beyond_the_slider_range() {
+    let (mut app, context) = preview("presets", 900., 660., 1.);
+    app.config.mapping.optical_mouse = true;
+    app.config.mapping.stick_mouse_counts_per_second = 50.;
+    app.config.mapping.stick_deadzone = 0.55;
+    app.config.mapping.optical_gain = 4.0;
+    app.config.validate().unwrap();
+    let before = app.config.mapping.clone();
+    for n in 0..20 {
+        let _ = frame(&mut app, &context, n);
+    }
+    assert_eq!(before, app.config.mapping);
+    assert!(!app.mapping_dirty);
+}
+
+#[test]
+fn calibration_preview_scrolls_without_starting_jobs_or_mutating_sensor_policy() {
+    for (width, height, scale) in [(1120., 780., 1.), (900., 660., 1.), (1120., 780., 1.5)] {
+        let (mut app, context) = preview("sensors", width, height, scale);
+        let before = app.config.clone();
+        for n in 0..20 {
+            let _ = frame(&mut app, &context, n);
+        }
+        let viewport = Rect::from_min_size(Pos2::ZERO, vec2(width, height));
+        assert!(viewport.contains_rect(app.layout.primary.unwrap()));
+        assert!(app.layout.modes.unwrap()[0].top() < 180.);
+        assert!(
+            app.layout
+                .controls
+                .iter()
+                .all(|r| r.left() >= 31. && r.right() <= width - 30.)
+        );
+        assert_eq!(before.mapping, app.config.mapping);
+        assert_eq!(before.controllers, app.config.controllers);
+        assert!(!app.action_pending && !app.mapping_dirty);
+        assert_eq!(app.background.receiver.try_iter().count(), 0);
+    }
+}

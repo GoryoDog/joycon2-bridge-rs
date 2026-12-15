@@ -7,7 +7,7 @@ use std::{
 };
 
 use eframe::egui;
-use jc2_core::{BridgeConfig, ControllerId};
+use jc2_core::{BridgeConfig, ControllerId, MappingSettings};
 use jc2_transport::{
     AdapterInfo, AdapterState, BluetoothAddress, TransportEvent, TransportOptions,
 };
@@ -21,6 +21,7 @@ pub(super) struct Preferences {
     pub motion_override: Option<bool>,
     pub transparency_override: Option<bool>,
     pub scale: f32,
+    pub presets: BTreeMap<String, MappingSettings>,
 }
 
 impl Default for Preferences {
@@ -29,6 +30,7 @@ impl Default for Preferences {
             motion_override: None,
             transparency_override: None,
             scale: 1.0,
+            presets: BTreeMap::new(),
         }
     }
 }

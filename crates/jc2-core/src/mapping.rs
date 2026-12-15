@@ -1,9 +1,13 @@
-use crate::{ControlInput, ControllerId, MappingSettings, OperatingMode, OutputEvent, Side};
+use crate::{
+    ControlInput, ControllerId, GamepadState, MappingSettings, OperatingMode, OutputEvent,
+    OutputProfile, Side,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone)]
 struct Source {
     input: ControlInput,
+    imu: ([i16; 3], [i16; 3]),
     fraction_x: f64,
     fraction_y: f64,
 }
@@ -15,6 +19,7 @@ pub struct MappingEngine {
     mode: OperatingMode,
     sources: BTreeMap<ControllerId, Source>,
     watermarks: BTreeMap<ControllerId, u64>,
+    last_pad: GamepadState,
     last_keys: BTreeSet<u8>,
     last_buttons: u8,
 }
@@ -26,6 +31,7 @@ impl MappingEngine {
             mode,
             sources: BTreeMap::new(),
             watermarks: BTreeMap::new(),
+            last_pad: GamepadState::default(),
             last_keys: BTreeSet::new(),
             last_buttons: 0,
         }
@@ -44,6 +50,7 @@ impl MappingEngine {
     pub fn set_mode(&mut self, mode: OperatingMode) -> Vec<OutputEvent> {
         self.mode = mode;
         for source in self.sources.values_mut() {
+            source.imu = ([0; 3], [0; 3]);
             source.fraction_x = 0.0;
             source.fraction_y = 0.0;
         }
@@ -51,15 +58,31 @@ impl MappingEngine {
     }
 
     pub fn set_settings(&mut self, settings: MappingSettings) -> Vec<OutputEvent> {
+        let changed = self.settings.profile != settings.profile;
         self.settings = settings;
         for source in self.sources.values_mut() {
+            source.imu = ([0; 3], [0; 3]);
             source.fraction_x = 0.0;
             source.fraction_y = 0.0;
+        }
+        if changed {
+            // Never activate a key or button merely because a preset changed.
+            // Keep timestamps so queued observations cannot replay old edges.
+            self.sources.clear();
         }
         self.emit(0, 0)
     }
 
     pub fn apply(&mut self, input: ControlInput) -> Vec<OutputEvent> {
+        self.apply_sample(input, [0; 3], [0; 3])
+    }
+
+    pub fn apply_sample(
+        &mut self,
+        input: ControlInput,
+        gyro: [i16; 3],
+        accel: [i16; 3],
+    ) -> Vec<OutputEvent> {
         if self
             .watermarks
             .get(&input.controller_id)
@@ -80,14 +103,18 @@ impl MappingEngine {
             .entry(input.controller_id.clone())
             .or_insert_with(|| Source {
                 input: input.clone(),
+                imu: ([0; 3], [0; 3]),
                 fraction_x: 0.0,
                 fraction_y: 0.0,
             });
         source.input = input;
+        source.imu = (gyro, accel);
         let mut dx = 0.0;
         let mut dy = 0.0;
         if self.mode.includes(source.input.side) && source.input.side == Side::Right {
-            if self.settings.right_stick_mouse {
+            if self.settings.profile == OutputProfile::KeyboardMouse
+                && self.settings.right_stick_mouse
+            {
                 // Do not turn a stalled transport into a large catch-up movement.
                 let dt = elapsed.min(50_000) as f64 / 1_000_000.0;
                 dx += axis(source.input.stick_raw[0], self.settings.stick_deadzone)
@@ -97,7 +124,9 @@ impl MappingEngine {
                     * self.settings.stick_mouse_counts_per_second
                     * dt;
             }
-            if self.settings.optical_mouse
+            if (self.settings.profile == OutputProfile::OpticalMouse
+                || (self.settings.profile == OutputProfile::KeyboardMouse
+                    && self.settings.optical_mouse))
                 && let Some(optical) = source.input.optical
             {
                 dx += f64::from(optical.dx) * self.settings.optical_gain;
@@ -116,7 +145,11 @@ impl MappingEngine {
         yaw: f64,
         pitch: f64,
     ) -> Vec<OutputEvent> {
-        if !self.settings.gyro_mouse || !yaw.is_finite() || !pitch.is_finite() {
+        if self.settings.profile != OutputProfile::KeyboardMouse
+            || !self.settings.gyro_mouse
+            || !yaw.is_finite()
+            || !pitch.is_finite()
+        {
             return Vec::new();
         }
         let Some(source) = self.sources.get_mut(controller) else {
@@ -154,7 +187,8 @@ impl MappingEngine {
         self.emit(0, 0)
     }
 
-    fn aggregate(&self) -> (BTreeSet<u8>, u8) {
+    fn aggregate(&self) -> (BTreeSet<u8>, u8, GamepadState) {
+        let mut pad = GamepadState::default();
         let mut keys = BTreeSet::new();
         let mut mouse = 0u8;
         for source in self.sources.values() {
@@ -162,9 +196,25 @@ impl MappingEngine {
             if !self.mode.includes(input.side) {
                 continue;
             }
-            for binding in &self.settings.keys {
-                if binding.side == input.side && input.buttons.contains(&binding.button) {
-                    keys.insert(binding.usage);
+            let profile = self.settings.profile;
+            if profile == OutputProfile::ProController
+                || (profile == OutputProfile::OpticalMouse && input.side == Side::Left)
+            {
+                pad.buttons.extend(input.buttons.iter().copied());
+                match input.side {
+                    Side::Left => pad.left = input.stick_raw,
+                    Side::Right => {
+                        pad.right = input.stick_raw;
+                        (pad.gyro, pad.accel) = source.imu;
+                    }
+                }
+                continue;
+            }
+            if profile == OutputProfile::KeyboardMouse {
+                for binding in &self.settings.keys {
+                    if binding.side == input.side && input.buttons.contains(&binding.button) {
+                        keys.insert(binding.usage);
+                    }
                 }
             }
             for binding in &self.settings.mouse_buttons {
@@ -189,11 +239,11 @@ impl MappingEngine {
                 }
             }
         }
-        (keys, mouse)
+        (keys, mouse, pad)
     }
 
     fn emit(&mut self, dx: i32, dy: i32) -> Vec<OutputEvent> {
-        let (keys, buttons) = self.aggregate();
+        let (keys, buttons, pad) = self.aggregate();
         let mut events = Vec::with_capacity(2);
         if keys != self.last_keys {
             events.push(OutputEvent::Keyboard {
@@ -210,6 +260,10 @@ impl MappingEngine {
                 horizontal_wheel: 0,
             });
             self.last_buttons = buttons;
+        }
+        if self.last_pad != pad {
+            self.last_pad = pad.clone();
+            events.push(OutputEvent::Gamepad { state: pad });
         }
         events
     }
@@ -257,12 +311,18 @@ mod tests {
             optical: None,
         }
     }
+    fn desktop() -> MappingSettings {
+        MappingSettings {
+            profile: OutputProfile::KeyboardMouse,
+            ..Default::default()
+        }
+    }
     fn engine() -> MappingEngine {
-        MappingEngine::new(MappingSettings::default(), OperatingMode::BothControllers)
+        MappingEngine::new(desktop(), OperatingMode::BothControllers)
     }
     #[test]
     fn last_source_owns_release_of_shared_key() {
-        let mut settings = MappingSettings::default();
+        let mut settings = desktop();
         settings.keys.push(KeyBinding {
             side: Side::Right,
             button: Button::A,
@@ -303,7 +363,7 @@ mod tests {
         let settings = MappingSettings {
             optical_mouse: true,
             right_stick_mouse: false,
-            ..Default::default()
+            ..desktop()
         };
         let mut e = MappingEngine::new(settings, OperatingMode::BothControllers);
         let mut total = (0, 0);
@@ -394,7 +454,7 @@ mod tests {
         let settings = MappingSettings {
             optical_mouse: true,
             right_stick_mouse: false,
-            ..Default::default()
+            ..desktop()
         };
         let mut e = MappingEngine::new(settings, OperatingMode::BothControllers);
         let mut observation = input("r", Side::Right, 10, &[]);
@@ -420,7 +480,7 @@ mod tests {
         let settings = MappingSettings {
             gyro_mouse: true,
             gyro_counts_per_radian: 1.0,
-            ..Default::default()
+            ..desktop()
         };
         let mut e = MappingEngine::new(settings, OperatingMode::BothControllers);
         e.apply(input("r", Side::Right, 1, &[]));
@@ -433,5 +493,107 @@ mod tests {
             }
         }
         assert_eq!(total, 2);
+    }
+}
+
+#[cfg(test)]
+mod routing {
+    use super::*;
+    use crate::{Button, OpticalInput};
+    fn held(side: Side, n: u64) -> ControlInput {
+        let (id, button) = if side == Side::Left {
+            ("l", Button::L)
+        } else {
+            ("r", Button::R)
+        };
+        ControlInput {
+            controller_id: id.into(),
+            side,
+            received_micros: n,
+            buttons: [button].into_iter().collect(),
+            stick_raw: [1500, 4000],
+            optical: Some(OpticalInput {
+                dx: 15,
+                dy: -8,
+                surface: 255,
+            }),
+        }
+    }
+    #[test]
+    fn default_pad_merges_both_sides_and_retires_only_the_missing_source() {
+        let mut e = MappingEngine::new(MappingSettings::default(), OperatingMode::BothControllers);
+        e.apply(held(Side::Left, 1));
+        let events = e.apply_sample(held(Side::Right, 2), [1, 2, 3], [4, 5, 6]);
+        let [OutputEvent::Gamepad { state }] = events.as_slice() else {
+            panic!()
+        };
+        assert_eq!(state.buttons, [Button::L, Button::R].into_iter().collect());
+        assert_eq!(state.left, [1500, 4000]);
+        assert_eq!(state.right, state.left);
+        assert_eq!(state.gyro, [1, 2, 3]);
+        assert_eq!(state.accel, [4, 5, 6]);
+        let events = e.release_controller(&"r".into());
+        let [OutputEvent::Gamepad { state }] = events.as_slice() else {
+            panic!()
+        };
+        assert_eq!(state.right, [2048; 2]);
+        assert_eq!(state.gyro, [0; 3]);
+        assert_eq!(state.buttons, [Button::L].into_iter().collect());
+        assert_eq!(
+            e.set_mode(OperatingMode::Paused),
+            [OutputEvent::Gamepad {
+                state: GamepadState::default()
+            }]
+        );
+    }
+    #[test]
+    fn switching_profiles_neutralizes_before_optical_and_does_not_replay_motion() {
+        let mut e = MappingEngine::new(MappingSettings::default(), OperatingMode::BothControllers);
+        e.apply(held(Side::Right, 1));
+        assert_eq!(
+            e.set_settings(MappingSettings {
+                profile: OutputProfile::OpticalMouse,
+                ..Default::default()
+            }),
+            [OutputEvent::Gamepad {
+                state: GamepadState::default()
+            }]
+        );
+        assert!(e.apply(held(Side::Right, 1)).is_empty());
+        assert!(matches!(
+            e.apply(held(Side::Right, 2)).as_slice(),
+            [OutputEvent::Mouse {
+                buttons: 1,
+                dx: 15,
+                dy: -8,
+                ..
+            }]
+        ));
+        assert!(matches!(
+            e.apply(held(Side::Left, 3)).as_slice(),
+            [OutputEvent::Gamepad { .. }]
+        ));
+        assert!(matches!(
+            e.set_settings(MappingSettings::default()).as_slice(),
+            [
+                OutputEvent::Mouse {
+                    buttons: 0,
+                    dx: 0,
+                    dy: 0,
+                    ..
+                },
+                OutputEvent::Gamepad { .. }
+            ]
+        ));
+        assert!(e.release_all().is_empty());
+    }
+    #[test]
+    fn legacy_mapping_retains_keyboard_mouse() {
+        let old: MappingSettings = serde_json::from_str(r#"{"left_stick_wasd":true}"#).unwrap();
+        assert_eq!(old.profile, OutputProfile::KeyboardMouse);
+        assert_eq!(
+            MappingSettings::default().profile,
+            OutputProfile::ProController
+        );
     }
 }

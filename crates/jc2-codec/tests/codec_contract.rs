@@ -878,7 +878,7 @@ fn p0_search_distinguishes_exhaustion_from_a_budget_limit() {
     assert!(capped.samples[0].gyro_valid);
     let capped = capped.p0_analysis.unwrap();
     assert!(!capped.matched && !capped.search_complete);
-    assert_eq!(capped.states_tested, 4096);
+    assert_eq!(capped.states_tested, 8192);
     assert!(capped.starting_state_wxyz.is_none());
     let exhausted = decode(3, identity).p0_analysis.unwrap();
     assert!(!exhausted.matched && exhausted.search_complete);
@@ -1078,4 +1078,157 @@ fn steam_scale_omits_invalid_gap_and_aliased_intervals() {
     assert_eq!(valid.steam_rot_vel_device_xyz(), Some([0.0; 3]));
     valid.calibrated_angular_velocity_rad_s = Some([0.0, f64::NAN, 0.0]);
     assert_eq!(valid.steam_rot_vel_device_xyz(), None);
+}
+
+#[test]
+fn offline_p0_extends_the_budget_without_changing_motion() {
+    // Independent synthetic binary32/libm fmaf step from the normalized
+    // (0.9999586, 0.0041273315, 0.0070692278, 0.003978291) starting state.
+    let a = [0, 2156347392, 1081332608, 1078013696];
+    let b = [0, 2173573888, 1067960768, 1068568000];
+    let pair = |analyze| {
+        let mut decoder = Decoder::default();
+        decoder.set_p0_analysis(analyze);
+        decoder
+            .decode(&report(&p0_wire(1, a), Side::Right, 1250))
+            .unwrap();
+        decoder
+            .decode(&report(&p0_wire(2, b), Side::Right, 2500))
+            .unwrap()
+            .motion
+            .unwrap()
+    };
+    let mut result = pair(true);
+    let comparison = result.p0_analysis.take().unwrap();
+    assert!(comparison.matched && comparison.states_tested > 4096);
+    assert_eq!(comparison.counts_candidate, Some([12078, -18824, -13062]));
+    assert_eq!(result, pair(false));
+}
+
+#[test]
+fn rest_duration_weighting_beats_sample_mean_on_known_variable_intervals() {
+    // Alternating 1 and 3 ticks have opposite angle noise, so the true
+    // time-weighted noise is zero. The RC4 sample mean overweights short ticks.
+    let mut decoder = Decoder::default();
+    decoder
+        .set_bias(BiasCalibration {
+            radians_per_second: [0.0, 0.0, 0.02],
+            origin: BiasOrigin::ExplicitRestCalibration,
+        })
+        .unwrap();
+    let mut rest = jc2_codec::RestWindow::default();
+    decoder
+        .decode(&report(&compact(0, 1, 0.0, 2), Side::Right, 0))
+        .unwrap();
+    let mut ticks = 0;
+    let mut sum = 0.0;
+    let bias = 0.01;
+    for i in 0..1200 {
+        let count = if i % 2 == 0 { 1 } else { 3 };
+        ticks += count;
+        let angle = f64::from(ticks) * bias / 800.0 + if count == 1 { 0.000002 } else { 0.0 };
+        let frame = decoder
+            .decode(&report(
+                &compact(ticks, count, angle, 2),
+                Side::Right,
+                u64::from(ticks) * 1250,
+            ))
+            .unwrap()
+            .motion
+            .unwrap();
+        let sample = &frame.samples[0];
+        rest.push(sample);
+        sum += sample.angular_velocity_rad_s.unwrap()[2];
+        if ticks == 1600 {
+            assert!(rest.estimate().is_none());
+            assert!(rest.automatic([0.0, 0.0, bias]).is_none());
+        }
+    }
+    assert!((sum / 1200.0 - bias).abs() > 0.0005);
+    let estimate = rest.estimate().unwrap();
+    near(estimate[2], bias, 1e-9);
+    assert_eq!(rest.automatic([0.0, 0.0, bias]), Some(estimate));
+    assert_eq!(decoder.bias().radians_per_second, [0.0, 0.0, 0.02]);
+    decoder
+        .set_bias(BiasCalibration {
+            radians_per_second: estimate,
+            origin: BiasOrigin::AutomaticRestCalibration,
+        })
+        .unwrap();
+    // A held-out half degree per second after calibration must survive.
+    let turn = 0.5_f64.to_radians();
+    let frame = decoder
+        .decode(&report(
+            &compact(2404, 4, 3.0 * bias + 0.005 * (bias + turn), 2),
+            Side::Right,
+            3_005_000,
+        ))
+        .unwrap()
+        .motion
+        .unwrap();
+    near(
+        frame.samples[0].calibrated_angular_velocity_rad_s.unwrap()[2],
+        turn,
+        5e-7,
+    );
+    assert_eq!(frame.bias.origin, BiasOrigin::AutomaticRestCalibration);
+}
+
+#[test]
+fn automatic_rest_rejects_slow_yaw_and_windows_cannot_bridge_gaps() {
+    let mut decoder = Decoder::default();
+    decoder
+        .decode(&report(&compact(0, 1, 0.0, 2), Side::Right, 0))
+        .unwrap();
+    let mut sample = decoder
+        .decode(&report(&compact(4, 4, 0.0, 2), Side::Right, 5_000))
+        .unwrap()
+        .motion
+        .unwrap()
+        .samples
+        .remove(0);
+    let mut rest = jc2_codec::RestWindow::default();
+    let mut wobble = rest.clone();
+    let mut yaw = rest.clone();
+    let mut compressed = rest.clone();
+    let mut epoch = rest.clone();
+    for i in 1..=600 {
+        sample.arrival_time_host_micros = i * 5000;
+        sample.unwrapped_end_tick = i * 4;
+        sample.end_tick = (i * 4) as u16;
+        rest.push(&sample);
+        let mut changed = sample.clone();
+        changed.angular_velocity_rad_s = Some([0., 0., 0.5_f64.to_radians()]);
+        yaw.push(&changed);
+        changed = sample.clone();
+        changed.acceleration_m_s2[0] = if i % 2 == 0 { 0.2 } else { -0.2 };
+        wobble.push(&changed);
+        changed = sample.clone();
+        changed.arrival_time_host_micros = 42;
+        compressed.push(&changed);
+        changed = sample.clone();
+        changed.tick_epoch = i / 300;
+        epoch.push(&changed);
+    }
+    assert_eq!(rest.automatic([0.0; 3]), Some([0.0; 3]));
+    assert!(rest.automatic([f64::NAN; 3]).is_none());
+    assert!(yaw.automatic([0.0; 3]).is_none());
+    assert!(wobble.estimate().is_none());
+    assert!(compressed.estimate().is_none());
+    assert!(epoch.estimate().is_none());
+    for case in 0..6 {
+        let mut changed = sample.clone();
+        changed.unwrapped_end_tick += 4;
+        match case {
+            0 => changed.gyro_valid = false,
+            1 => changed.recovered_gap = true,
+            2 => changed.interval_aliased_possible = true,
+            3 => changed.unwrapped_end_tick += 1,
+            4 => changed.acceleration_m_s2 = [0.; 3],
+            _ => changed.angular_velocity_rad_s = Some([f64::NAN; 3]),
+        }
+        let mut interrupted = rest.clone();
+        interrupted.push(&changed);
+        assert!(interrupted.estimate().is_none());
+    }
 }

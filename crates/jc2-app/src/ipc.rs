@@ -27,6 +27,8 @@ pub enum EngineCommand {
     SetMode { mode: OperatingMode },
     UpdateMapping { settings: MappingSettings },
     CalibrateGyro { controller_id: ControllerId },
+    CalibrateMagnetic { controller_id: ControllerId },
+    ClearCalibration { controller_id: ControllerId },
     SetRecording { enabled: bool },
 }
 

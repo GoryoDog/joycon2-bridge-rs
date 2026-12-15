@@ -39,7 +39,7 @@ fn is_recording(file: &File) -> io::Result<bool> {
         serde_json::from_value::<jc2_core::RawReport>(header).is_ok()
     } else {
         header["event"] == "start"
-            && matches!(header["version"].as_u64(), Some(1 | 2))
+            && matches!(header["version"].as_u64(), Some(1..=3))
             && header["decoder"].is_string()
     })
 }

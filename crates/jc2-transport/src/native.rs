@@ -392,13 +392,14 @@ async fn transact<const MTU: usize>(
     timeout_ms: u64,
 ) -> Result<Vec<u8>, TransportError> {
     // Discard completed-transaction duplicates before sending the next command.
-    // Input notifications have not been enabled at this point in startup.
+    // Input is either disabled during startup or explicitly retired during
+    // a report-mode transition. Always acknowledge discarded indications.
     for _ in 0..32 {
-        if tokio::time::timeout(Duration::ZERO, listener.next())
-            .await
-            .is_err()
-        {
+        let Ok(n) = tokio::time::timeout(Duration::ZERO, listener.next()).await else {
             break;
+        };
+        if n.is_indication() {
+            client.confirm_indication().await.map_err(ble)?;
         }
     }
     tokio::time::timeout(Duration::from_millis(timeout_ms), async {
@@ -442,9 +443,14 @@ async fn initialize_and_stream(
     options: &TransportOptions,
     events: &mpsc::Sender<TransportEvent>,
 ) -> Result<(), TransportError> {
-    let profile = options
+    let mut selected = options
         .profiles
-        .resolve(&binding.profile_id, binding.side)?;
+        .resolve(&binding.profile_id, binding.side)?
+        .clone();
+    if options.magnetic_request.is_some() {
+        selected.feature_flags |= 0x80;
+    }
+    let profile = &selected;
     let services = client.services().await.map_err(ble)?;
     let expected_service = gatt_uuid(&profile.service_uuid)?;
     if !services
@@ -526,15 +532,39 @@ async fn initialize_and_stream(
         .write_descriptor(&rate, &profile.report_rate_value.to_le_bytes())
         .await
         .map_err(ble)?;
-    if let Some(uuid) = &profile.common_input_uuid {
+    let common_handle = if let Some(uuid) = &profile.common_input_uuid {
         let common = find_characteristic(client, &services, uuid).await?;
         enable_notifications(client, &common).await?;
-    }
+        Some(common.handle)
+    } else {
+        None
+    };
+    let mut collecting = false;
     enable_notifications(client, &input).await?;
     let mut streaming = false;
     let mut deadline =
         tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
     loop {
+        let requested = options
+            .magnetic_request
+            .as_ref()
+            .is_some_and(|r| r.load(std::sync::atomic::Ordering::Acquire));
+        if requested != collecting {
+            let select = profile.select_for_calibration(requested);
+            transact(
+                client,
+                &mut listener,
+                &command,
+                &responses,
+                profile,
+                &select,
+                options.command_timeout_ms,
+            )
+            .await?;
+            collecting = requested;
+            deadline =
+                tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
+        }
         let notification = tokio::time::timeout_at(deadline, listener.next())
             .await
             .map_err(|_| TransportError::Timeout("packed controller input"))?;
@@ -542,7 +572,24 @@ async fn initialize_and_stream(
         if notification.is_indication() {
             client.confirm_indication().await.map_err(ble)?;
         }
-        if notification.handle() != input.handle {
+        if options.magnetic_request.is_some() && Some(notification.handle()) == common_handle {
+            if collecting {
+                deadline =
+                    tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
+            }
+            // Common notifications never advance the packed report watchdog.
+            // Loss of an optional diagnostic is preferable to starving controls.
+            if collecting || events.capacity() > 64 {
+                let _ = events.try_send(TransportEvent::Common {
+                    controller_id: binding.controller_id.clone(),
+                    adapter_id: binding.adapter_id.clone(),
+                    received_micros,
+                    bytes: notification.as_ref().to_vec(),
+                });
+            }
+            continue;
+        }
+        if collecting || notification.handle() != input.handle {
             continue;
         }
         if !streaming {

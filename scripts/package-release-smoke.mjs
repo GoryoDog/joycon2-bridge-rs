@@ -14,6 +14,14 @@ export function assertDemo(demo) {
   assert.equal(snapshot.phase, 'stopped');
   assert.equal(Object.keys(snapshot.controllers).length, 2);
   for (const id of ['joycon-left', 'joycon-right']) assert.equal(snapshot.controllers[id].reports, 30, id);
+  const firstDesktop = demo.events.findIndex(event => event.type !== 'gamepad');
+  assert(firstDesktop > 0, 'Starts with gamepad');
+  const pad = demo.events.slice(0, firstDesktop);
+  assert(pad.some(({state}) => state.buttons.includes('L') && state.buttons.includes('R')), 'Both sides merged');
+  assert.deepEqual(pad.at(-1).state, {buttons: [], left: [2048,2048], right: [2048,2048], accel: [0,0,0], gyro: [0,0,0]});
+  for (const event of demo.events.slice(firstDesktop)) {
+    if (event.type === 'gamepad') assert.deepEqual(event.state, pad.at(-1).state, 'Shutdown repeats only neutral state');
+  }
   assert(demo.events.some((event) => event.type === 'keyboard' && event.pressed.includes(225)), 'Shift press is observable');
   assert(demo.events.some((event) => event.type === 'keyboard' && event.pressed.length === 0), 'Keyboard is released');
   assert(demo.events.some((event) => event.type === 'mouse' && event.buttons === 1), 'Mouse press is observable');

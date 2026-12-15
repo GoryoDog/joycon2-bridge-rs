@@ -1,14 +1,19 @@
 use crate::usbip::{Attachment, UsbIpAttacher};
 use crate::{OutputError, Result, Sink};
-use jc2_core::OutputEvent;
+use jc2_core::{Button, GamepadState, OutputEvent};
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::mpsc::{self, SyncSender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use viiper_client::devices::{keyboard::KeyboardInput, mouse::MouseInput};
+use tokio::{io::AsyncReadExt, sync::mpsc as requests};
+use viiper_client::devices::{
+    keyboard::{self, KeyboardInput},
+    mouse::MouseInput,
+    ns2pro,
+};
 use viiper_client::{AsyncDeviceStream, AsyncViiperClient, DeviceCreateRequest};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -62,7 +67,8 @@ impl ViiperConfig {
             format!("--usb.addr={}", self.usb_addr),
             "--api.auto-attach-local-client=false".into(),
             "--no-tray".into(),
-            "--api.device-handler-timeout=5s".into(),
+            "--update-notify=none".into(),
+            "--api.device-handler-connect-timeout=5s".into(),
             format!("--connection-timeout={}ms", self.operation_timeout_ms),
         ])
     }
@@ -81,7 +87,7 @@ struct Request {
 /// A bounded synchronous interface to the official async Rust client on its own
 /// thread. GUI runtimes cannot accidentally nest Tokio runtimes or own input timing.
 pub struct ViiperSink {
-    sender: SyncSender<Request>,
+    sender: requests::Sender<Request>,
     worker: Option<JoinHandle<()>>,
     timeout: Duration,
     closed: bool,
@@ -118,7 +124,7 @@ impl ViiperSink {
     ) -> Result<Self> {
         config.validate()?;
         let timeout = Duration::from_millis(config.operation_timeout_ms);
-        let (sender, receiver) = mpsc::sync_channel(1);
+        let (sender, receiver) = requests::channel(1);
         let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
         let worker = std::thread::Builder::new()
             .name("jc2-viiper-output".into())
@@ -140,9 +146,9 @@ impl ViiperSink {
                     let _ = runtime.block_on(state.close());
                     return;
                 }
-                run_worker(receiver, &runtime, &mut state);
+                runtime.block_on(run_worker(receiver, &mut state));
             })?;
-        match ready_receiver.recv_timeout(timeout * 6 + Duration::from_secs(6)) {
+        match ready_receiver.recv_timeout(timeout * 11 + Duration::from_secs(6)) {
             Ok(Ok(())) => Ok(Self {
                 sender,
                 worker: Some(worker),
@@ -171,8 +177,8 @@ impl ViiperSink {
         self.sender
             .try_send(Request { action, reply })
             .map_err(|error| match error {
-                mpsc::TrySendError::Full(_) => OutputError::Busy,
-                mpsc::TrySendError::Disconnected(_) => OutputError::Closed,
+                requests::error::TrySendError::Full(_) => OutputError::Busy,
+                requests::error::TrySendError::Closed(_) => OutputError::Closed,
             })?;
         receiver
             .recv_timeout(self.timeout * 4 + Duration::from_secs(1))
@@ -208,21 +214,25 @@ impl Drop for ViiperSink {
     }
 }
 
-fn run_worker(receiver: Receiver<Request>, runtime: &tokio::runtime::Runtime, state: &mut Session) {
-    while let Ok(request) = receiver.recv() {
+// Keep the reactor available to drain host feedback even between input reports.
+async fn run_worker(mut receiver: requests::Receiver<Request>, state: &mut Session) {
+    while let Some(request) = receiver.recv().await {
         let closes = matches!(request.action, Action::Close);
         let result = match request.action {
-            Action::Send(event) => runtime.block_on(state.send(&event)),
-            Action::Neutralize => runtime.block_on(state.neutralize()),
-            Action::Close => runtime.block_on(state.close()),
+            Action::Send(event) => state.send(&event).await,
+            Action::Neutralize => state.neutralize().await,
+            Action::Close => state.close().await,
         };
         let failed = result.is_err();
         let _ = request.reply.send(result);
-        if closes || failed {
+        if closes {
+            return;
+        }
+        if failed {
             break;
         }
     }
-    let _ = runtime.block_on(state.close());
+    let _ = state.close().await;
 }
 
 struct Sidecar {
@@ -296,6 +306,7 @@ struct Session {
     bus_id: Option<u32>,
     keyboard: Option<AsyncDeviceStream>,
     mouse: Option<AsyncDeviceStream>,
+    gamepad: Option<AsyncDeviceStream>,
     attachments: Vec<Attachment>,
     attacher: Box<dyn UsbIpAttacher>,
     sidecar: Option<Sidecar>,
@@ -309,6 +320,7 @@ impl Session {
             bus_id: None,
             keyboard: None,
             mouse: None,
+            gamepad: None,
             attachments: vec![],
             attacher,
             sidecar: None,
@@ -355,7 +367,7 @@ impl Session {
         .await?
         .bus_id;
         self.bus_id = Some(bus);
-        for kind in ["keyboard", "mouse"] {
+        for kind in ["keyboard", "mouse", "ns2pro"] {
             let request = DeviceCreateRequest {
                 r#type: Some(kind.into()),
                 id_vendor: None,
@@ -377,20 +389,37 @@ impl Session {
                     "VIIPER returned inconsistent device identity".into(),
                 ));
             }
-            let stream = timed(
+            if kind == "ns2pro"
+                && (!device.vid.eq_ignore_ascii_case("0x057e")
+                    || !device.pid.eq_ignore_ascii_case("0x2069"))
+            {
+                return Err(OutputError::Protocol(
+                    "Unexpected Switch 2 Pro identity".into(),
+                ));
+            }
+            let bus_device = format!("{bus}-{}", device.dev_id);
+            if self.attachments.iter().any(|a| a.bus_id == bus_device) {
+                return Err(OutputError::Protocol("VIIPER reused a device ID".into()));
+            }
+            let mut stream = timed(
                 self.timeout(),
                 "connect HID stream",
                 self.client.connect_device(bus, &device.dev_id),
             )
             .await?;
-            if kind == "keyboard" {
-                self.keyboard = Some(stream);
-            } else {
-                self.mouse = Some(stream);
+            match kind {
+                "keyboard" => {
+                    drain_feedback::<{ keyboard::OUTPUT_SIZE }>(&mut stream)?;
+                    self.keyboard = Some(stream);
+                }
+                "mouse" => self.mouse = Some(stream),
+                "ns2pro" => {
+                    drain_feedback::<{ ns2pro::OUTPUT_SIZE }>(&mut stream)?;
+                    self.gamepad = Some(stream);
+                }
+                _ => unreachable!(),
             }
-            let attachment = self
-                .attacher
-                .attach(self.config.usb_addr, &format!("{bus}-{}", device.dev_id))?;
+            let attachment = self.attacher.attach(self.config.usb_addr, &bus_device)?;
             self.attachments.push(attachment);
         }
         self.neutralize().await
@@ -398,6 +427,11 @@ impl Session {
 
     async fn send(&self, event: &OutputEvent) -> Result<()> {
         match event {
+            OutputEvent::Gamepad { state } => {
+                let input = gamepad_input(state)?;
+                let stream = self.gamepad.as_ref().ok_or(OutputError::Closed)?;
+                timed(self.timeout(), "Switch 2 Pro report", stream.send(&input)).await
+            }
             OutputEvent::Keyboard { pressed } => {
                 let input = keyboard_input(pressed)?;
                 let stream = self.keyboard.as_ref().ok_or(OutputError::Closed)?;
@@ -447,6 +481,16 @@ impl Session {
         {
             failure.get_or_insert(error);
         }
+        if let Some(stream) = &self.gamepad
+            && let Err(error) = timed(
+                self.timeout(),
+                "Switch 2 Pro neutralization",
+                stream.send(&gamepad_input(&GamepadState::default())?),
+            )
+            .await
+        {
+            failure.get_or_insert(error);
+        }
         failure.map_or(Ok(()), Err)
     }
 
@@ -454,6 +498,8 @@ impl Session {
         let mut failure = self.neutralize().await.err();
         self.keyboard.take();
         self.mouse.take();
+        self.gamepad.take();
+        tokio::task::yield_now().await;
         for attachment in self.attachments.drain(..).rev() {
             if let Err(error) = self.attacher.detach(&attachment) {
                 failure.get_or_insert(error);
@@ -483,6 +529,80 @@ async fn timed<T>(
         .await
         .map_err(|_| OutputError::Timeout(name))?
         .map_err(Into::into)
+}
+
+// VIIPER sends keyboard LEDs and gamepad rumble/LED feedback synchronously.
+// Consume complete packets to keep the TCP window open. No device commands
+// are forwarded to physical controllers.
+fn drain_feedback<const N: usize>(stream: &mut AsyncDeviceStream) -> Result<()> {
+    stream.on_output(|reader| async move {
+        let mut packet = [0; N];
+        reader
+            .lock()
+            .await
+            .read_exact(&mut packet)
+            .await
+            .map(|_| ())
+    })?;
+    Ok(())
+}
+
+// Pinned VIIPER 0.10.0 uses 24 bytes. Battery information belongs to creation
+// metadata. A zero-filled Ns2proInput would move both sticks to a corner.
+fn gamepad_input(state: &GamepadState) -> Result<ns2pro::Ns2proInput> {
+    use ns2pro::*;
+    if state
+        .left
+        .iter()
+        .chain(&state.right)
+        .any(|&value| value > STICK_MAX)
+    {
+        return Err(OutputError::InvalidConfig(
+            "Switch 2 Pro sticks must be 12-bit values".into(),
+        ));
+    }
+    let buttons = state.buttons.iter().fold(0, |mask, button| {
+        mask | match button {
+            Button::A => BUTTON_A,
+            Button::B => BUTTON_B,
+            Button::X => BUTTON_X,
+            Button::Y => BUTTON_Y,
+            Button::L => BUTTON_L,
+            Button::R => BUTTON_R,
+            Button::Zl => BUTTON_ZL,
+            Button::Zr => BUTTON_ZR,
+            Button::Minus => BUTTON_MINUS,
+            Button::Plus => BUTTON_PLUS,
+            Button::Home => BUTTON_HOME,
+            Button::Capture => BUTTON_CAPTURE,
+            Button::Chat => BUTTON_C,
+            Button::StickLeft => BUTTON_LEFT_STICK,
+            Button::StickRight => BUTTON_RIGHT_STICK,
+            Button::DpadUp => BUTTON_UP,
+            Button::DpadDown => BUTTON_DOWN,
+            Button::DpadLeft => BUTTON_LEFT,
+            Button::DpadRight => BUTTON_RIGHT,
+            Button::Sl => BUTTON_GL,
+            Button::Sr => BUTTON_GR,
+        }
+    });
+    let [lx, ly] = state.left;
+    let [rx, ry] = state.right;
+    let [accel_x, accel_y, accel_z] = state.accel;
+    let [gyro_x, gyro_y, gyro_z] = state.gyro;
+    Ok(Ns2proInput {
+        buttons,
+        lx,
+        ly,
+        rx,
+        ry,
+        accel_x,
+        accel_y,
+        accel_z,
+        gyro_x,
+        gyro_y,
+        gyro_z,
+    })
 }
 
 fn keyboard_input(pressed: &[u8]) -> Result<KeyboardInput> {
@@ -541,6 +661,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn switch2_pro_button_positions_and_stick_range_match_server() {
+        let ordered = [
+            Button::B,
+            Button::A,
+            Button::Y,
+            Button::X,
+            Button::R,
+            Button::Zr,
+            Button::Plus,
+            Button::StickRight,
+            Button::DpadDown,
+            Button::DpadRight,
+            Button::DpadLeft,
+            Button::DpadUp,
+            Button::L,
+            Button::Zl,
+            Button::Minus,
+            Button::StickLeft,
+            Button::Home,
+            Button::Capture,
+            Button::Sr,
+            Button::Sl,
+            Button::Chat,
+        ];
+        for (index, button) in ordered.into_iter().enumerate() {
+            let input = GamepadState {
+                buttons: [button].into_iter().collect(),
+                ..Default::default()
+            };
+            assert_eq!(gamepad_input(&input).unwrap().buttons, 1 << index);
+        }
+        let invalid = GamepadState {
+            right: [2048, 4096],
+            ..Default::default()
+        };
+        assert!(gamepad_input(&invalid).is_err());
+    }
+
+    #[test]
     fn modifier_usages_and_keys_use_separate_fields() {
         let input = keyboard_input(&[4, 0xe1, 4, 0xe7, 5]).unwrap();
         assert_eq!(input.modifiers, 0x82);
@@ -566,6 +725,8 @@ mod tests {
         let arguments = config.sidecar_arguments().unwrap();
         assert!(arguments.contains(&"--api.auto-attach-local-client=false".to_string()));
         assert!(arguments.contains(&"--api.addr=127.0.0.1:33422".to_string()));
+        assert!(arguments.contains(&"--api.device-handler-connect-timeout=5s".to_string()));
+        assert!(arguments.contains(&"--update-notify=none".to_string()));
         let invalid = ViiperConfig {
             api_addr: "0.0.0.0:3242".parse().unwrap(),
             ..config

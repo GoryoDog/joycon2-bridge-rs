@@ -70,6 +70,53 @@ selected adapter; discovered peers retain public/random address kind. Configurat
 changes are validated and saved explicitly. While running, mapping and mode changes
 use the authenticated local engine API. Errors remain readable inline.
 
+## Output profiles and named presets
+
+**Controllers** selects the active sides. **Output** selects what those sides
+send. Both selectors use the same 48 pt track, a maximum width of 672 pt and a
+sliding lens. Tab moves focus and the arrow keys move one selection at a time.
+The 152 × 40 pt **Apply changes** action submits the edited mapping, including
+automatic sensor options, to the live engine. Offline it saves the configuration.
+Starting the bridge also saves the current configuration.
+
+| Output selection | Behavior with both controllers active |
+| --- | --- |
+| Switch 2 Pro | New configuration default. Both sides feed one virtual gamepad intended for Steam Input. |
+| Optical mouse | Left side feeds the gamepad. The right optical sensor moves the pointer. Right-side mouse button assignments and optical sensitivity are shared with Keys & mouse. |
+| Keys & mouse | Keyboard and mouse assignments, pointer sources and movement controls are editable. Existing mappings without a profile retain this mode. |
+
+**Button mappings** expands above the movement controls. A row pairs the
+controller side and button with a keyboard usage or mouse click. The slider
+readout has a 16 pt right inset to clear the scrollbar. Opening a preset
+preserves valid imported values outside the slider's editing range.
+
+Enter a name in the 220 × 40 pt field, then choose **Save preset**. Existing
+names show **Update preset**. Names are trimmed and limited to 32 characters.
+**Load preset** replaces the working copy. **Delete** requires confirmation
+and keeps the current bindings. Presets share `ui-preferences.json` with
+appearance preferences. Writes are serialized. Preset storage and recall
+exclude device identities, calibration data and sensor permissions. Loading a
+preset preserves the current automatic calibration policy.
+
+## Motion calibration
+
+Hide connection setup to expose 32 pt actions for each controller. During real
+streaming, choose **Calibrate gyro** and keep the controller still for 3 seconds.
+The automatic check uses a saved manual reference once per connection.
+
+Enable experimental **Magnetic input** while stopped and apply the change before
+starting the bridge. **Magnetometer** requests a sweep on that side. Rotate
+through all axes while that controller's output is suspended for up to 60 seconds.
+Automatic magnetic calibration is separately opt-in while stopped. With no stored
+fit it runs on the first stream after startup. Firmware support remains unverified.
+Diagnostics can display raw XYZ and an accepted corrected vector. These values
+do not steer the pointer or supply a heading.
+
+**Clear** opens a confirmation that cancels collection and removes both stored
+calibrations for the selected controller. A change of Bluetooth address or address
+kind also invalidates both records for that side. Simulation disables the manual
+calibration and clear actions.
+
 ## Dedicated UB500 workflow
 
 Each side has its own 40 pt adapter picker. Its label includes USB port and driver
@@ -94,7 +141,7 @@ window. The reminder lasts only for the current GUI session.
 
 On Windows, **Find controller** becomes available for a uniquely selected
 WinUSB radio while the engine is idle. A blank firmware field uses the firmware
-shipped beside the executable. Virtual keyboard and mouse setup stays separate
+shipped beside the executable. Virtual output setup stays separate
 from radio selection. Simulation disables hardware setup actions.
 
 ## Verification contract

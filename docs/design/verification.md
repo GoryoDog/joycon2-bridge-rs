@@ -6,12 +6,48 @@ The implemented workspace is native Rust with egui/eframe 0.33. The evidence bel
 comes from the application's own `preview` command, using the same widgets as the
 normal GUI. No browser, HTML recreation or generated illustration is involved.
 
-## Rendered captures
+## Native capture method
 
 These are actual eframe/egui_glow frame-buffer captures produced on Linux under
 Xvfb with software OpenGL. Every image visibly identifies its simulated preview
 state. Each adjacent JSON file records the actual pixel dimensions, logical
 dimensions, scale, renderer, capture path and absence of hardware access.
+
+## Output and motion review for rc.5
+
+**MOCK_VERIFIED** on Linux with the rc.5 working tree based on
+`267ca803901996a919673c55c81cd04810517423`. All 23 native UI tests passed with
+`cargo test --locked -p jc2-app ui::`. The checks include named preset storage
+and deletion, retained sensor policy on load, imported gains outside the slider
+range, switching a profile without changing the active sides, per-peer reset
+and simulation guards. The renderer was built with `cargo build --locked -p jc2-app`.
+
+| Current capture | Logical viewport | Pixels | Scale | Reviewed interaction |
+| --- | --- | --- | --- | --- |
+| [Default output](rc5/output-normal.png) | 1120 × 780 | 1120 × 780 | 100% | Both controller roles under Switch 2 Pro |
+| [Optical mouse](rc5/optical-compact.png) | 900 × 660 | 900 × 660 | 100% | Pointer click selects optical mode, with right-side button bindings and gain |
+| [Preset editor](rc5/presets-normal.png) | 1120 × 780 | 1120 × 780 | 100% | Pointer click opens the binding editor below the named preset |
+| [Motion controls](rc5/sensors-normal.png) | 1120 × 780 | 1120 × 780 | 100% | Scrolled view of per-side actions and automatic calibration options in simulation |
+| [Slider](rc5/slider-scaled.png) | 1120 × 780 | 1680 × 1170 | 150% | Drag changes pointer speed and enlarges the lens |
+
+The review covered these five states plus connected, mode, pressed, setup and
+WinUSB confirmation at all three sizes. The preset name was vertically centered,
+movement controls gained a 32 pt column gap and the slider value now clears the
+floating scrollbar. Each saved PNG's dimensions match its JSON metadata. To
+reproduce the selected frames, run the following with an active display.
+
+```sh
+joycon2-bridge preview --state output --output output-normal.png
+joycon2-bridge preview --state optical --width 900 --height 660 --output optical-compact.png
+joycon2-bridge preview --state presets --output presets-normal.png
+joycon2-bridge preview --state sensors --output sensors-normal.png
+joycon2-bridge preview --state slider --scale 1.5 --output slider-scaled.png
+```
+
+Steam detection, virtual device routing, physical gyro accuracy and availability
+of the magnetic report remain outside this rendering check.
+
+## Earlier captures through rc.3
 
 | Capture | Logical viewport | Pixels | Scale | Reviewed interaction |
 | --- | --- | --- | --- | --- |

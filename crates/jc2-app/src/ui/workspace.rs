@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke,
     StrokeKind, Ui, pos2, vec2,
 };
-use jc2_core::{Button, KeyBinding, MouseBinding, OperatingMode, Side};
+use jc2_core::{Button, KeyBinding, MouseBinding, OperatingMode, OutputProfile, Side};
 use jc2_transport::BluetoothAddressKind;
 
 use super::{
@@ -28,7 +28,7 @@ impl NativeApp {
                 self.toolbar(ui);
                 ui.add_space(24.0);
                 egui::ScrollArea::vertical()
-                    .id_salt("controller-workspace")
+                    .id_salt(("controller-workspace", self.page as u8))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -64,12 +64,14 @@ impl NativeApp {
                         }
                         match self.page {
                             Page::Workspace => self.workspace(ui),
+                            Page::Output => self.output_page(ui),
                             Page::Diagnostics => self.diagnostics(ui),
                         }
                     });
             });
         self.appearance(context);
         self.review_adapter(context);
+        self.review_removal(context);
     }
 
     fn header(&mut self, ui: &mut Ui) {
@@ -87,25 +89,21 @@ impl NativeApp {
                 {
                     self.appearance_open = true;
                 }
-                if widgets::button(
-                    ui,
-                    "diagnostics",
-                    ButtonSpec::secondary("Diagnostics", 112.0).quiet(),
-                    effects,
-                )
-                .1
-                {
-                    self.page = Page::Diagnostics;
-                }
-                if widgets::button(
-                    ui,
-                    "workspace",
-                    ButtonSpec::secondary("Controllers", 112.0).quiet(),
-                    effects,
-                )
-                .1
-                {
-                    self.page = Page::Workspace;
+                for (page, title, width) in [
+                    (Page::Diagnostics, "Diagnostics", 112.0),
+                    (Page::Output, "Output", 88.0),
+                    (Page::Workspace, "Controllers", 112.0),
+                ] {
+                    if widgets::button(
+                        ui,
+                        title,
+                        ButtonSpec::secondary(title, width).current(page == self.page),
+                        effects,
+                    )
+                    .1
+                    {
+                        self.page = page;
+                    }
                 }
             });
         });
@@ -198,34 +196,36 @@ impl NativeApp {
         caption(
             ui,
             match mode {
-                OperatingMode::BothControllers => "Use both controllers for keyboard and mouse.",
+                OperatingMode::BothControllers => match self.config.mapping.profile {
+                    _ if self.mapping_dirty => {
+                        "Output changes are pending. Apply them to update your controls."
+                    }
+                    OutputProfile::ProController => {
+                        "Combine both controllers into one Switch 2 Pro gamepad for Steam Input."
+                    }
+                    OutputProfile::OpticalMouse => {
+                        "Use the left controller as a gamepad and the right as an optical mouse."
+                    }
+                    OutputProfile::KeyboardMouse => "Use both controllers for keyboard and mouse.",
+                },
                 OperatingMode::LeftControllerOnly => {
                     "Use the left controller. The right stays connected."
                 }
-                OperatingMode::Paused => "Desktop output is paused. Connections stay open.",
+                OperatingMode::Paused => "All output is paused. Connections stay open.",
             },
         );
         ui.add_space(24.0);
         self.controller_group(ui);
         ui.add_space(24.0);
-        ui.add_enabled_ui(!self.action_pending, |ui| {
-            self.tuning(ui);
-            ui.add_space(24.0);
-            self.mapping_editor(ui);
-        });
-        ui.add_space(16.0);
-        let enabled = !self.action_pending && (self.mapping_dirty || self.setup_dirty);
-        if widgets::button(
-            ui,
-            "apply-mapping",
-            ButtonSpec::secondary("Apply changes", 152.0).enabled(enabled),
-            effects,
-        )
-        .1
-        {
-            self.apply_mapping(ui.ctx());
-        }
+        self.sensor_options(ui);
         ui.add_space(24.0);
+        if self
+            .capture
+            .as_ref()
+            .is_some_and(|c| c.options.state == "sensors")
+        {
+            ui.scroll_to_cursor(Some(Align::BOTTOM));
+        }
     }
 
     fn controller_group(&mut self, ui: &mut Ui) {
@@ -300,6 +300,9 @@ impl NativeApp {
                 if self.setup_open {
                     ui.add_space(24.0);
                     self.output_setup(ui);
+                } else if self.config.mapping.magnetic_input {
+                    ui.add_space(8.0);
+                    caption(ui, "Rotate on all axes during magnetic calibration. Input pauses on that side for up to 60 seconds.");
                 }
             });
     }
@@ -313,6 +316,7 @@ impl NativeApp {
         {
             controller.gyro_bias_radians_per_second = [0.0; 3];
             controller.gyro_bias_calibrated = false;
+            controller.magnetic_calibration = None;
         }
         controller.bluetooth_address = (!address.is_empty()).then(|| address.to_ascii_uppercase());
         controller.address_is_random = random;
@@ -335,10 +339,11 @@ impl NativeApp {
             .as_ref()
             .map_or("Not connected", |view| match view.state.as_str() {
                 "streaming" => "Connected",
+                "calibrating" => "Calibrating…",
                 "connecting" | "initializing" | "discovering" | "opening" => "Connecting…",
                 "reconnecting" => "Reconnecting…",
                 "failed" => "Needs attention",
-                "stale" => "Waiting for input",
+                "stale" | "waiting" => "Waiting for input",
                 _ => "Not connected",
             });
         let effects = self.effects();
@@ -373,33 +378,7 @@ impl NativeApp {
         });
         ui.add_space(8.0);
         if !self.setup_open {
-            let enabled = self.running()
-                && !self.mock_mode
-                && !self.action_pending
-                && view.as_ref().is_some_and(|view| view.state == "streaming");
-            if widgets::button(
-                ui,
-                ("calibrate", &controller.id.0),
-                ButtonSpec::secondary("Calibrate gyro", 144.0)
-                    .compact()
-                    .enabled(enabled),
-                effects,
-            )
-            .1
-            {
-                self.command(
-                    ui.ctx(),
-                    EngineCommand::CalibrateGyro {
-                        controller_id: controller.id.clone(),
-                    },
-                );
-            }
-            if let Some(view) = &view
-                && view.calibration != "not calibrated"
-                && view.calibration != "Preview only"
-            {
-                caption(ui, &view.calibration);
-            }
+            self.sensor_actions(ui, &controller, view.as_ref());
             return;
         }
         let Some(adapter_index) = adapter_index else {
@@ -538,7 +517,7 @@ impl NativeApp {
             && self.scanning.is_empty();
         ui.separator();
         ui.add_space(16.0);
-        heading(ui, "Virtual keyboard & mouse");
+        heading(ui, "Virtual gamepad, keyboard & mouse");
         caption(
             ui,
             if self.config.output.managed_controller_instance.is_some() {
@@ -653,251 +632,264 @@ impl NativeApp {
             });
     }
 
-    fn tuning(&mut self, ui: &mut Ui) {
+    pub(super) fn tuning(&mut self, ui: &mut Ui) {
         let effects = self.effects();
-        heading(ui, "Make it feel right");
+        heading(ui, "Movement");
         ui.add_space(16.0);
-        ui.columns(2, |columns| {
-            columns[0].set_max_width(columns[0].available_width() - 16.0);
-            for (salt, label, value) in [
-                (
-                    "left-keys",
-                    "Left stick keyboard",
-                    &mut self.config.mapping.left_stick_wasd,
-                ),
-                (
-                    "stick-pointer",
-                    "Right stick pointer",
-                    &mut self.config.mapping.right_stick_mouse,
-                ),
-                (
-                    "gyro-pointer",
-                    "Gyro pointer",
-                    &mut self.config.mapping.gyro_mouse,
-                ),
-                (
-                    "optical-pointer",
-                    "Optical mouse",
-                    &mut self.config.mapping.optical_mouse,
-                ),
-            ] {
-                let response = widgets::switch_row(&mut columns[0], salt, label, value, effects);
-                self.layout.controls.push(response.rect);
-                if response.changed() {
-                    self.mapping_dirty = true;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 32.0;
+            ui.columns(2, |columns| {
+                for (salt, label, value) in [
+                    (
+                        "left-keys",
+                        "Left stick keyboard",
+                        &mut self.config.mapping.left_stick_wasd,
+                    ),
+                    (
+                        "stick-pointer",
+                        "Right stick pointer",
+                        &mut self.config.mapping.right_stick_mouse,
+                    ),
+                    (
+                        "gyro-pointer",
+                        "Gyro pointer",
+                        &mut self.config.mapping.gyro_mouse,
+                    ),
+                    (
+                        "optical-pointer",
+                        "Optical mouse",
+                        &mut self.config.mapping.optical_mouse,
+                    ),
+                ] {
+                    let response =
+                        widgets::switch_row(&mut columns[0], salt, label, value, effects);
+                    self.layout.controls.push(response.rect);
+                    if response.changed() {
+                        self.mapping_dirty = true;
+                    }
                 }
-            }
-            let mut speed = self.config.mapping.stick_mouse_counts_per_second / 900.0;
-            let response = widgets::slider(
-                &mut columns[1],
-                "pointer-speed",
-                &mut speed,
-                SliderSpec {
-                    label: "Pointer speed",
-                    range: 0.25..=2.5,
-                    suffix: "×",
-                },
-                effects,
-            );
-            self.layout.slider = Some(response.track);
-            self.layout.controls.push(response.track);
-            if response.changed {
-                self.config.mapping.stick_mouse_counts_per_second = speed * 900.0;
-                self.mapping_dirty = true;
-            }
-            columns[1].add_space(8.0);
-            let mut deadzone = self.config.mapping.stick_deadzone * 100.0;
-            let response = widgets::slider(
-                &mut columns[1],
-                "deadzone",
-                &mut deadzone,
-                SliderSpec {
-                    label: "Stick dead zone",
-                    range: 0.0..=40.0,
-                    suffix: "%",
-                },
-                effects,
-            );
-            self.layout.controls.push(response.track);
-            if response.changed {
-                self.config.mapping.stick_deadzone = deadzone / 100.0;
-                self.mapping_dirty = true;
-            }
-            if self.config.mapping.gyro_mouse {
-                columns[1].add_space(8.0);
-                let mut sensitivity = self.config.mapping.gyro_counts_per_radian / 900.0;
-                if widgets::slider(
+                let mut speed = self.config.mapping.stick_mouse_counts_per_second / 900.0;
+                let response = widgets::slider(
                     &mut columns[1],
-                    "gyro-sensitivity",
-                    &mut sensitivity,
+                    "pointer-speed",
+                    &mut speed,
                     SliderSpec {
-                        label: "Gyro sensitivity",
-                        range: 0.1..=3.0,
+                        label: "Pointer speed",
+                        range: 0.25..=2.5,
                         suffix: "×",
                     },
                     effects,
-                )
-                .changed
-                {
-                    self.config.mapping.gyro_counts_per_radian = sensitivity * 900.0;
-                    self.mapping_dirty = true;
-                }
-                caption(
-                    &mut columns[1],
-                    "Calibrate the controller at rest before using gyro input.",
                 );
-            }
-            if self.config.mapping.optical_mouse {
-                columns[1].add_space(8.0);
-                if widgets::slider(
-                    &mut columns[1],
-                    "optical-gain",
-                    &mut self.config.mapping.optical_gain,
-                    SliderSpec {
-                        label: "Optical sensitivity",
-                        range: 0.1..=3.0,
-                        suffix: "×",
-                    },
-                    effects,
-                )
-                .changed
-                {
+                self.layout.slider = Some(response.track);
+                self.layout.controls.push(response.track);
+                if response.changed {
+                    self.config.mapping.stick_mouse_counts_per_second = speed * 900.0;
                     self.mapping_dirty = true;
                 }
-            }
+                columns[1].add_space(8.0);
+                let mut deadzone = self.config.mapping.stick_deadzone * 100.0;
+                let response = widgets::slider(
+                    &mut columns[1],
+                    "deadzone",
+                    &mut deadzone,
+                    SliderSpec {
+                        label: "Stick dead zone",
+                        range: 0.0..=40.0,
+                        suffix: "%",
+                    },
+                    effects,
+                );
+                self.layout.controls.push(response.track);
+                if response.changed {
+                    self.config.mapping.stick_deadzone = deadzone / 100.0;
+                    self.mapping_dirty = true;
+                }
+                if self.config.mapping.gyro_mouse {
+                    columns[1].add_space(8.0);
+                    let mut sensitivity = self.config.mapping.gyro_counts_per_radian / 900.0;
+                    if widgets::slider(
+                        &mut columns[1],
+                        "gyro-sensitivity",
+                        &mut sensitivity,
+                        SliderSpec {
+                            label: "Gyro sensitivity",
+                            range: 0.1..=3.0,
+                            suffix: "×",
+                        },
+                        effects,
+                    )
+                    .changed
+                    {
+                        self.config.mapping.gyro_counts_per_radian = sensitivity * 900.0;
+                        self.mapping_dirty = true;
+                    }
+                    caption(
+                        &mut columns[1],
+                        "Calibrate the controller at rest before using gyro input.",
+                    );
+                }
+                if self.config.mapping.optical_mouse {
+                    columns[1].add_space(8.0);
+                    if widgets::slider(
+                        &mut columns[1],
+                        "optical-gain",
+                        &mut self.config.mapping.optical_gain,
+                        SliderSpec {
+                            label: "Optical sensitivity",
+                            range: 0.1..=3.0,
+                            suffix: "×",
+                        },
+                        effects,
+                    )
+                    .changed
+                    {
+                        self.mapping_dirty = true;
+                    }
+                }
+            });
         });
     }
 
-    fn mapping_editor(&mut self, ui: &mut Ui) {
+    pub(super) fn mapping_editor(&mut self, ui: &mut Ui) {
         let effects = self.effects();
-        egui::CollapsingHeader::new(RichText::new("Button mappings").size(19.0).strong())
-            .id_salt("mapping-editor")
-            .show(ui, |ui| {
-                caption(
-                    ui,
-                    "Choose a controller button and the key or mouse click it sends.",
-                );
-                ui.add_space(16.0);
-                heading(ui, "Keyboard");
-                let mut remove = None;
-                for (index, binding) in self.config.mapping.keys.iter_mut().enumerate() {
-                    ui.push_id(("key", index), |ui| {
-                        ui.horizontal(|ui| {
-                            if side_picker(ui, &mut binding.side) {
-                                self.mapping_dirty = true;
-                            }
-                            if controller_button_picker(ui, binding.side, &mut binding.button) {
-                                self.mapping_dirty = true;
-                            }
-                            let before = binding.usage;
-                            egui::ComboBox::from_id_salt("key-usage")
-                                .width(160.0)
-                                .selected_text(key_label(binding.usage))
-                                .show_ui(ui, |ui| {
-                                    for (usage, label) in key_choices() {
-                                        ui.selectable_value(&mut binding.usage, usage, label);
-                                    }
-                                });
-                            if before != binding.usage {
-                                self.mapping_dirty = true;
-                            }
-                            if widgets::button(
-                                ui,
-                                "remove",
-                                ButtonSpec::secondary("Remove", 96.0).compact().quiet(),
-                                effects,
-                            )
-                            .1
-                            {
-                                remove = Some(index);
+        let bindings =
+            egui::CollapsingHeader::new(RichText::new("Button mappings").size(19.0).strong())
+                .id_salt("mapping-editor")
+                .show(ui, |ui| {
+                    caption(
+                        ui,
+                        "Choose a controller button and the key or mouse click it sends.",
+                    );
+                    ui.add_space(16.0);
+                    heading(ui, "Keyboard");
+                    let mut remove = None;
+                    for (index, binding) in self.config.mapping.keys.iter_mut().enumerate() {
+                        ui.push_id(("key", index), |ui| {
+                            ui.horizontal(|ui| {
+                                if side_picker(ui, &mut binding.side) {
+                                    self.mapping_dirty = true;
+                                }
+                                if controller_button_picker(ui, binding.side, &mut binding.button) {
+                                    self.mapping_dirty = true;
+                                }
+                                let before = binding.usage;
+                                egui::ComboBox::from_id_salt("key-usage")
+                                    .width(160.0)
+                                    .selected_text(key_label(binding.usage))
+                                    .show_ui(ui, |ui| {
+                                        for (usage, label) in key_choices() {
+                                            ui.selectable_value(&mut binding.usage, usage, label);
+                                        }
+                                    });
+                                if before != binding.usage {
+                                    self.mapping_dirty = true;
+                                }
+                                if widgets::button(
+                                    ui,
+                                    "remove",
+                                    ButtonSpec::secondary("Remove", 96.0).compact().quiet(),
+                                    effects,
+                                )
+                                .1
+                                {
+                                    remove = Some(index);
+                                }
+                            });
+                        });
+                    }
+                    if let Some(index) = remove {
+                        self.config.mapping.keys.remove(index);
+                        self.mapping_dirty = true;
+                    }
+                    ui.add_space(8.0);
+                    if widgets::button(
+                        ui,
+                        "add-key",
+                        ButtonSpec::secondary("Add key binding", 160.0).compact(),
+                        effects,
+                    )
+                    .1
+                    {
+                        self.config.mapping.keys.push(KeyBinding {
+                            side: Side::Left,
+                            button: Button::Capture,
+                            usage: 0x29,
+                        });
+                        self.mapping_dirty = true;
+                    }
+                    ui.add_space(24.0);
+                    self.mouse_bindings(ui, false);
+                });
+        self.layout.bindings = Some(bindings.header_response.rect);
+    }
+
+    pub(super) fn mouse_bindings(&mut self, ui: &mut Ui, right_only: bool) {
+        let effects = self.effects();
+        heading(ui, "Mouse buttons");
+        let mut remove = None;
+        for (index, binding) in self.config.mapping.mouse_buttons.iter_mut().enumerate() {
+            if right_only && binding.side != Side::Right {
+                continue;
+            }
+            ui.push_id(("mouse", index), |ui| {
+                ui.horizontal(|ui| {
+                    if !right_only && side_picker(ui, &mut binding.side) {
+                        self.mapping_dirty = true;
+                    }
+                    if controller_button_picker(ui, binding.side, &mut binding.button) {
+                        self.mapping_dirty = true;
+                    }
+                    let before = binding.mask;
+                    egui::ComboBox::from_id_salt("mouse-button")
+                        .width(160.0)
+                        .selected_text(mouse_label(binding.mask))
+                        .show_ui(ui, |ui| {
+                            for (mask, label) in [
+                                (1, "Left click"),
+                                (2, "Right click"),
+                                (4, "Middle click"),
+                                (8, "Back"),
+                                (16, "Forward"),
+                            ] {
+                                ui.selectable_value(&mut binding.mask, mask, label);
                             }
                         });
-                    });
-                }
-                if let Some(index) = remove {
-                    self.config.mapping.keys.remove(index);
-                    self.mapping_dirty = true;
-                }
-                ui.add_space(8.0);
-                if widgets::button(
-                    ui,
-                    "add-key",
-                    ButtonSpec::secondary("Add key binding", 160.0).compact(),
-                    effects,
-                )
-                .1
-                {
-                    self.config.mapping.keys.push(KeyBinding {
-                        side: Side::Left,
-                        button: Button::Capture,
-                        usage: 0x29,
-                    });
-                    self.mapping_dirty = true;
-                }
-                ui.add_space(24.0);
-                heading(ui, "Mouse buttons");
-                let mut remove = None;
-                for (index, binding) in self.config.mapping.mouse_buttons.iter_mut().enumerate() {
-                    ui.push_id(("mouse", index), |ui| {
-                        ui.horizontal(|ui| {
-                            if side_picker(ui, &mut binding.side) {
-                                self.mapping_dirty = true;
-                            }
-                            if controller_button_picker(ui, binding.side, &mut binding.button) {
-                                self.mapping_dirty = true;
-                            }
-                            let before = binding.mask;
-                            egui::ComboBox::from_id_salt("mouse-button")
-                                .width(160.0)
-                                .selected_text(mouse_label(binding.mask))
-                                .show_ui(ui, |ui| {
-                                    for (mask, label) in [
-                                        (1, "Left click"),
-                                        (2, "Right click"),
-                                        (4, "Middle click"),
-                                        (8, "Back"),
-                                        (16, "Forward"),
-                                    ] {
-                                        ui.selectable_value(&mut binding.mask, mask, label);
-                                    }
-                                });
-                            if before != binding.mask {
-                                self.mapping_dirty = true;
-                            }
-                            if widgets::button(
-                                ui,
-                                "remove",
-                                ButtonSpec::secondary("Remove", 96.0).compact().quiet(),
-                                effects,
-                            )
-                            .1
-                            {
-                                remove = Some(index);
-                            }
-                        });
-                    });
-                }
-                if let Some(index) = remove {
-                    self.config.mapping.mouse_buttons.remove(index);
-                    self.mapping_dirty = true;
-                }
-                ui.add_space(8.0);
-                if widgets::button(
-                    ui,
-                    "add-mouse",
-                    ButtonSpec::secondary("Add mouse binding", 184.0).compact(),
-                    effects,
-                )
-                .1
-                {
-                    self.config.mapping.mouse_buttons.push(MouseBinding {
-                        side: Side::Right,
-                        button: Button::A,
-                        mask: 1,
-                    });
-                    self.mapping_dirty = true;
-                }
+                    if before != binding.mask {
+                        self.mapping_dirty = true;
+                    }
+                    if widgets::button(
+                        ui,
+                        "remove",
+                        ButtonSpec::secondary("Remove", 96.0).compact().quiet(),
+                        effects,
+                    )
+                    .1
+                    {
+                        remove = Some(index);
+                    }
+                });
             });
+        }
+        if let Some(index) = remove {
+            self.config.mapping.mouse_buttons.remove(index);
+            self.mapping_dirty = true;
+        }
+        ui.add_space(8.0);
+        if widgets::button(
+            ui,
+            "add-mouse",
+            ButtonSpec::secondary("Add mouse binding", 184.0).compact(),
+            effects,
+        )
+        .1
+        {
+            self.config.mapping.mouse_buttons.push(MouseBinding {
+                side: Side::Right,
+                button: Button::A,
+                mask: 1,
+            });
+            self.mapping_dirty = true;
+        }
     }
 
     fn diagnostics(&mut self, ui: &mut Ui) {
@@ -947,6 +939,19 @@ impl NativeApp {
                     }
                 });
             ui.add_space(24.0);
+            for (id, view) in &snapshot.controllers {
+                if let Some([x, y, z]) = view.magnetic_raw {
+                    ui.label(format!(
+                        "{id} · magnetic candidate (counts)    {x}    {y}    {z}"
+                    ));
+                    if let Some([x, y, z]) = view.magnetic_corrected {
+                        caption(
+                            ui,
+                            format!("Calibrated vector (unitless)    {x:.3}    {y:.3}    {z:.3}"),
+                        );
+                    }
+                }
+            }
             let mut recording = snapshot.recording;
             ui.add_enabled_ui(snapshot.running && !self.action_pending, |ui| {
                 if widgets::switch_row(
