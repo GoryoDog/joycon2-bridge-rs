@@ -1,5 +1,24 @@
 # Validation record
 
+## Published v0.1.0-rc.4
+
+[Release 482717239](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.4)
+was published 2026-12-15 14:22 JST from `f2808ac341275a0a101c4867ad71d38ce6dfae7c`.
+[All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49469163370).
+The application and installer are unsigned.
+
+| Gate | CI_VERIFIED evidence |
+| --- | --- |
+| [Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49469163370/job/152284902317) | 118 workspace tests, 2 extractor tests, 17 Node tests, formatting, Clippy, mock CLI and extraction. Strict AEL passed with 53 entities, 208/208 symbols and 81/81 anchors resolved, zero warnings or errors. |
+| [Windows Server 2022](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49469163370/job/152284902608) | 124 workspace tests, 2 extractor tests, 17 Node tests, formatting, Clippy, static CRT and PE checks, valid upstream catalog and filter signatures. Inno Setup 6.7.1 installed the runtime. Installed CLI processed 60 simulated reports and released all input. |
+| Registered uninstall | Silent tests invoked the actual Installed Apps registration in an isolated account. Malformed ledger with purge requested returned helper code 11, leaving the app, ledger and settings available. After removing that synthetic fixture, default uninstall returned 0 and preserved the config hash. Reinstall followed by explicit purge returned 0, removed config and preserved an unrelated file. Windows Rust tests exercised recognized recordings, hardlinks, private access, unowned directories and ledger deletion. |
+| [Source](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49469163370/job/152288295409) and [publication](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49469163370/job/152288825306) | [Independent audit](validation/rc4-artifact-audit.json) checked the public tag, all four sizes and hashes against workflow payloads and regenerated checksums, 46 runtime ZIP members and all 126 tracked Git blobs in the source archive. |
+| Test correction | [Initial run](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49468340974) failed to reopen a hard-coded uninstaller path. The corrected test waits for descendant processes, verifies registration removal and resolves the registered path at each invocation. No failed candidate was published. |
+
+Interactive Japanese and English dialogs, actual UAC, physical UB500 transitions,
+WinUSB recovery across reboot, live virtual device removal and G600 / G HUB
+coexistence remain **NOT_RUN**. CI installed no drivers.
+
 ## Published v0.1.0-rc.3
 
 Published 2026-12-15 13:25 JST. [Release 482675613](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.3)

@@ -60,3 +60,6 @@ See [validation](validation.md) for the hardware boundary.
 | JC2-016 | Virtual device ownership and removal | Output worker | NOT_RUN |
 | JC2-017 | Private profile purge | Storage worker | NOT_RUN |
 | JC2-018 | Installed Apps choices, orchestration, CI, AEL and release | Integrator | NOT_RUN |
+
+JC2-015 through JC2-018 are published in [RC4](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.4).
+See [validation](validation.md) for the tested commit, CI and hardware limits.

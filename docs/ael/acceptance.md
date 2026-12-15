@@ -218,3 +218,6 @@ the installed uninstaller against a disposable account and synthetic state.
 HW10 remains NOT_RUN. Verify both languages, cancellation, original ports,
 parking of the second Bluetooth radio, reboot and retry, exact removal,
 untouched third-party devices and G600 / G HUB before and after reboot.
+
+[RC4 validation](../validation.md) records CI_VERIFIED software and registered
+silent removal for this constraint. The interactive and physical cases remain NOT_RUN.

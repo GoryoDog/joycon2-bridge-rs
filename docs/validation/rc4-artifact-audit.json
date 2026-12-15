@@ -1,0 +1,28 @@
+{
+  "tag": "v0.1.0-rc.4",
+  "commit": "f2808ac341275a0a101c4867ad71d38ce6dfae7c",
+  "release_id": 482717239,
+  "workflow": "https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49469163370",
+  "assets": {
+    "joycon2-bridge-v0.1.0-rc.4-corresponding-source.tar.gz": {
+      "bytes": 82771178,
+      "sha256": "c6a35275745dba69d7f60e7af000b9bcf01ac89d53fcdd6ccc8f4c916f4b183a"
+    },
+    "joycon2-bridge-v0.1.0-rc.4-windows-x64-setup.exe": {
+      "bytes": 9591558,
+      "sha256": "8068edcece9d6c2fd66747ac758f314e214826ac17a4a5b3b21cbcf2a32f6ca2"
+    },
+    "joycon2-bridge-v0.1.0-rc.4-windows-x64.zip": {
+      "bytes": 10525581,
+      "sha256": "3c53ff7db93967d95119dffb132b8b8b292078f89779501574d09b77f27178f6"
+    },
+    "SHA256SUMS": {
+      "bytes": 345,
+      "sha256": "d040f64bbecb6d2ffaa8eaf402875e7977afbbb93d9bd753f146fcb48dfef16b"
+    }
+  },
+  "app_sha256": "d720abdb46ff35b58bd01fe95eefeee3e03827e11a9a1d057271d8553e23cdfe",
+  "zip_members": 46,
+  "tracked_source_blobs": 126,
+  "hardware": "NOT_RUN"
+}
