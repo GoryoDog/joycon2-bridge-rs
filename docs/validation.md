@@ -1,5 +1,21 @@
 # Validation record
 
+## Published v0.1.0-rc.14
+
+[RC14](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.14) was published from `373043290da1ff6087e17c9a37a277f6e480bb44`.
+[All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49599826897). CI_VERIFIED workspace totals were
+[186 on Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49599826897/job/152739745114) and
+[177 on Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49599826897/job/152739744257). The recording regression
+test selects the JSONL file even with Windows directory metadata present.
+The [artifact audit](validation/rc14-artifact-audit.json) matched 179 Git
+blobs in the source archive, checked 69 ZIP members and verified the tag
+and four public digests against the builds and regenerated checksums.
+
+RC13 passed both platform jobs but [publication](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49596963945/job/152736559328)
+returned HTTP 403. RC14 includes those changes. Hardware acceptance remains
+NOT_RUN for both revisions, including recovery, sustained 5 ms input, gyro
+repeatability and concurrent common reports. See the [trial guide](trial.md).
+
 ## Published v0.1.0-rc.12
 
 [RC12](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.12) was published from `69cb68dd38fa84e1f520af3c49cc68f805322888`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49586242294).
