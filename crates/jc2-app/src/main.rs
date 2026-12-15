@@ -63,6 +63,9 @@ enum Command {
         mock: bool,
         #[arg(long)]
         run_for_ms: Option<u64>,
+        /// One hour on both dedicated UB500s with temporary v26 RAM firmware.
+        #[arg(long,conflicts_with_all=["mock","run_for_ms"])]
+        trial: bool,
     },
     /// Run a deterministic complete input-to-HID simulation without hardware.
     Demo {
@@ -270,12 +273,17 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
                 Err("This build does not contain the native GUI".into())
             }
         }
-        Command::Engine { mock, run_for_ms } => {
+        Command::Engine {
+            mock,
+            run_for_ms,
+            trial,
+        } => {
             let state = runtime::run_engine(runtime::EngineOptions {
                 config_path,
                 state_dir,
                 mock,
                 run_for_ms,
+                trial,
             })?;
             print_json(&state)?;
             if state.phase == "failed" || !state.neutralized {

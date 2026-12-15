@@ -116,6 +116,7 @@ pub fn launch_engine(
     config: &Path,
     state_dir: &Path,
     mock: bool,
+    trial: bool,
 ) -> Result<std::process::Child, String> {
     ensure_private_directory(state_dir).map_err(|e| e.to_string())?;
     let output =
@@ -128,6 +129,9 @@ pub fn launch_engine(
         .arg("--state-dir")
         .arg(state_dir)
         .arg("engine");
+    if trial {
+        command.arg("--trial");
+    }
     if mock {
         command.arg("--mock");
     }

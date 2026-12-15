@@ -121,12 +121,13 @@ pub fn launch(
             "optical",
             "sensors",
             "diagnostics",
+            "trial",
             "output",
         ]
         .contains(&options.state.as_str())
         {
             return Err(
-                "preview state must be setup, winusb, warning, oem, scanning, connected, mode, pressed, slider, presets, optical, sensors, diagnostics or output".into(),
+                "preview state must be setup, winusb, warning, oem, scanning, connected, mode, pressed, slider, presets, optical, sensors, diagnostics, trial or output".into(),
             );
         }
         if !options.width.is_finite()
@@ -373,6 +374,12 @@ impl NativeApp {
             self.command(context, EngineCommand::Stop);
             return;
         }
+        self.launch(context, false);
+    }
+    fn launch(&mut self, context: &egui::Context, trial: bool) {
+        if self.preview() || self.running() {
+            return;
+        }
         self.action_pending = true;
         self.message = None;
         let config = self.config.clone();
@@ -382,7 +389,7 @@ impl NativeApp {
         self.spawn(context, move || {
             Completion::Started((|| {
                 storage::save_config(&path, &config)?;
-                let mut child = storage::launch_engine(&path, &state, mock)?;
+                let mut child = storage::launch_engine(&path, &state, mock, trial)?;
                 for _ in 0..50 {
                     if ipc::request(&state, EngineCommand::Status).is_ok_and(|reply| {
                         reply.ok && reply.snapshot.is_some_and(|snapshot| snapshot.running)
@@ -696,6 +703,11 @@ impl NativeApp {
                     last_error: None,
                 },
             );
+        }
+        if state == "trial" {
+            self.page = Page::Diagnostics;
+            self.snapshot = None;
+            return;
         }
         if state == "diagnostics" {
             self.page = Page::Diagnostics;

@@ -26,6 +26,8 @@ pub struct ViiperConfig {
     pub operation_timeout_ms: u64,
     /// Explicit compatibility path for the previous VIIPER pad protocol.
     pub legacy_pro: bool,
+    #[serde(skip)]
+    pub trial: bool,
 }
 
 impl Default for ViiperConfig {
@@ -37,6 +39,7 @@ impl Default for ViiperConfig {
             ownership_ledger: PathBuf::from("driver-ownership.json"),
             operation_timeout_ms: 2_000,
             legacy_pro: false,
+            trial: false,
         }
     }
 }
@@ -429,7 +432,9 @@ impl Session {
             self.attachments.push(attachment);
         }
         if !self.config.legacy_pro {
-            let pair = self.pair.insert(crate::joycon::Pair::start(bus)?);
+            let pair = self
+                .pair
+                .insert(crate::joycon::Pair::start(bus, self.config.trial)?);
             for (endpoint, id) in &pair.endpoints {
                 if self.attachments.iter().any(|a| a.bus_id == *id) {
                     return Err(OutputError::Protocol("duplicate virtual device ID".into()));

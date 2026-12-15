@@ -27,7 +27,7 @@ pub(crate) struct Pair {
 }
 
 impl Pair {
-    pub fn start(bus: u32) -> Result<Self> {
+    pub fn start(bus: u32, trial: bool) -> Result<Self> {
         if bus == 0 || bus > 65535 {
             return Err(OutputError::Protocol("invalid virtual bus".into()));
         }
@@ -70,8 +70,8 @@ impl Pair {
                         // Each host closes independently during reverse detach.
                         let pair = async {
                             tokio::join!(
-                                serve(l, Side::Left, bus, 3, left),
-                                serve(r, Side::Right, bus, 4, right)
+                                serve(l, Side::Left, bus, 3, left, trial),
+                                serve(r, Side::Right, bus, 4, right, trial)
                             );
                         };
                         tokio::select! { _=rx=>{}, _=pair=>{} }
@@ -117,7 +117,14 @@ impl Drop for Pair {
     }
 }
 
-async fn serve(listener: TcpListener, side: Side, bus: u32, dev: u32, samples: Shared) {
+async fn serve(
+    listener: TcpListener,
+    side: Side,
+    bus: u32,
+    dev: u32,
+    samples: Shared,
+    trial: bool,
+) {
     while let Ok((mut s, peer)) = listener.accept().await {
         if !peer.ip().is_loopback() {
             continue;
@@ -128,7 +135,7 @@ async fn serve(listener: TcpListener, side: Side, bus: u32, dev: u32, samples: S
             tokio::time::timeout(Duration::from_secs(3), import(&mut s, &h, bus, dev)).await,
             Ok(Ok(()))
         ) {
-            let _ = exchange(s, &mut h, &samples, (bus << 16) | dev).await;
+            let _ = exchange(s, &mut h, &samples, (bus << 16) | dev, trial).await;
             break;
         }
     }
@@ -271,12 +278,18 @@ async fn reply(
     w.write_all(&response).await
 }
 
-async fn exchange(s: TcpStream, h: &mut Hid, samples: &Shared, devid: u32) -> io::Result<()> {
+async fn exchange(
+    s: TcpStream,
+    h: &mut Hid,
+    samples: &Shared,
+    devid: u32,
+    trial: bool,
+) -> io::Result<()> {
     let (mut r, mut w) = s.into_split();
     let start = Instant::now();
     let timer = || (start.elapsed().as_millis() / 5) as u8;
     let mut queue: VecDeque<(u32, usize)> = VecDeque::new();
-    let mut clock = tokio::time::interval(Duration::from_millis(8));
+    let mut clock = tokio::time::interval(Duration::from_millis(if trial { 5 } else { 8 }));
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         let mut header = [0; 48];

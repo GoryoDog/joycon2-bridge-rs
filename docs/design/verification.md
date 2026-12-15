@@ -177,3 +177,7 @@ and the decision to start after the final scanner has released its USB lease.
 ## RC11 input rate
 
 The simulated diagnostics preview shows 120.0 Hz and 132.5 Hz alongside equal 7.50 ms BLE intervals. These are layout fixtures. The native rendering test checks those labels and values at normal, compact and 150 percent scale. The sensor view identifies manual collection as the only magnetic calibration that pauses input.
+
+RC12 adds the idle trial preview. Render with `preview --state trial` at default,
+900 × 660 and 1.5× scale. Confirm that the RAM notice, action and local log path
+remain readable. Follow [trial.md](../trial.md) separately for hardware acceptance.

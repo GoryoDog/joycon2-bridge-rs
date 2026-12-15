@@ -10,6 +10,7 @@ pub mod mock;
 mod native;
 mod packet_pool;
 pub mod profile;
+pub mod trial;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -113,6 +114,8 @@ pub struct TransportOptions {
     /// only during a dedicated calibration. Never persist this live handle.
     #[serde(skip)]
     pub magnetic_request: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    #[serde(skip)]
+    pub trial: Option<std::sync::Arc<trial::Probe>>,
 }
 
 impl Default for TransportOptions {
@@ -127,6 +130,7 @@ impl Default for TransportOptions {
             input_timeout_ms: 3_000,
             profiles: ProfileRegistry::default(),
             magnetic_request: None,
+            trial: None,
         }
     }
 }

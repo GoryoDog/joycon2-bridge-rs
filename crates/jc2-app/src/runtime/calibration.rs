@@ -180,6 +180,9 @@ impl Processor {
     }
 
     pub(super) fn start_auto(&mut self, id: &ControllerId, now: u64) {
+        if self.trial.is_some() {
+            return;
+        }
         if self.snapshot.mock {
             return;
         }

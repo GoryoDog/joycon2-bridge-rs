@@ -187,3 +187,9 @@ Apple's material guidance informs the separation of interactive controls from
 content: <https://developer.apple.com/design/human-interface-guidelines/materials>.
 The palette and spring numbers are owner-provided design choices, not measurements
 of Apple's private implementation. No Apple assets or private APIs are used.
+
+## RC12 diagnostics
+
+While idle, Diagnostics offers Start 200 Hz trial with the two-radio RAM disclosure
+and result path. The engine owns the clock and updates the phase and motion prompt.
+Stop remains the toolbar action. Preview state trial cannot launch an engine.

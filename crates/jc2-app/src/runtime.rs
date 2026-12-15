@@ -1,5 +1,6 @@
 mod calibration;
 mod magnetic;
+mod trial;
 use crate::{
     ipc::{self, EngineCommand, Message, Reply},
     storage,
@@ -198,6 +199,7 @@ struct MotionExport {
 /// Shared by real acquisition, explicit mock mode and offline replay. Tests can
 /// inject a sink without opening USB, installing a driver or emitting OS input.
 pub struct Processor {
+    trial: Option<trial::Trial>,
     pub config: BridgeConfig,
     pub snapshot: EngineSnapshot,
     decoders: BTreeMap<ControllerId, Decoder>,
@@ -250,6 +252,7 @@ impl Processor {
             .collect();
         Ok(Self {
             sessions,
+            trial: None,
             config,
             snapshot,
             decoders,
@@ -318,6 +321,9 @@ impl Processor {
         let decoded = match self.decoders.entry(id.clone()).or_default().decode(&report) {
             Ok(value) => value,
             Err(error) => {
+                if let Some(t) = &mut self.trial {
+                    t.reset(&id);
+                }
                 self.reset_window(&id);
                 self.snapshot.note(format!("{id}: {error}"));
                 return Ok(());
@@ -364,6 +370,9 @@ impl Processor {
                 .optical
                 .is_none_or(|o| o.dx == 0 && o.dy == 0);
         if decoded.motion.is_none() || !quiet {
+            if let Some(t) = &mut self.trial {
+                t.reset(&id);
+            }
             self.reset_window(&id);
         }
         let mut gyro = [0; 3];
@@ -424,6 +433,9 @@ impl Processor {
                 view.accel_m_s2 = Some(last.acceleration_m_s2);
             }
             for sample in motion.samples {
+                if quiet && let Some(t) = &mut self.trial {
+                    t.motion(&id, &sample);
+                }
                 if quiet
                     && let Some(job) = self.calibration.get_mut(&id)
                     && report.received_micros >= job.started
@@ -448,6 +460,12 @@ impl Processor {
     }
 
     pub fn event(&mut self, event: TransportEvent, now: u64) -> Result<(), String> {
+        if let Some(t) = &mut self.trial {
+            t.observe(&event, &self.snapshot, now)?;
+            if matches!(event, TransportEvent::Common { .. }) {
+                return Ok(());
+            }
+        }
         match event {
             TransportEvent::Common {
                 controller_id,
@@ -674,6 +692,9 @@ impl Processor {
         now: u64,
         state_dir: &Path,
     ) -> Result<bool, String> {
+        if self.trial.is_some() && !matches!(command, EngineCommand::Stop | EngineCommand::Status) {
+            return Err("Stop the trial before changing settings or recording.".into());
+        }
         match command {
             EngineCommand::Status => {}
             EngineCommand::Stop => return Ok(true),
@@ -843,6 +864,7 @@ impl Processor {
 }
 
 pub struct EngineOptions {
+    pub trial: bool,
     pub config_path: PathBuf,
     pub state_dir: PathBuf,
     pub mock: bool,
@@ -948,6 +970,17 @@ fn mock_scenario(side: Side, duration_ms: u64) -> jc2_transport::mock::MockScena
 pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
     let _lock = storage::lock_idle_engine(&options.state_dir)?;
     let config = storage::load_config(&options.config_path)?;
+    if options.trial
+        && (options.mock
+            || options.run_for_ms.is_some()
+            || config.mode != OperatingMode::BothControllers
+            || !config.missing_setup().is_empty()
+            || config.controllers.len() != 2
+            || config.controllers[0].side == config.controllers[1].side
+            || binding(&config, 0, false)?.0.device_id == binding(&config, 1, false)?.0.device_id)
+    {
+        return Err("Trial requires a configured pair and two different dedicated UB500s".into());
+    }
     let sink: Box<dyn Sink> = if options.mock {
         Box::new(RecordingSink::default())
     } else {
@@ -980,11 +1013,15 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
                 ownership_ledger: ledger,
                 operation_timeout_ms: 1500,
                 legacy_pro: false,
+                trial: options.trial,
             })
             .map_err(|e| e.to_string())?,
         )
     };
     let mut processor = Processor::new(config, sink, options.mock)?;
+    if options.trial {
+        processor.trial = Some(trial::Trial::new(&options.state_dir, &processor.snapshot)?);
+    }
     let shared = Arc::new(Mutex::new(processor.snapshot.clone()));
     let (commands, requests) = mpsc::channel::<Message>();
     let _server = ipc::Server::start(&options.state_dir, shared.clone(), commands)?;
@@ -996,7 +1033,10 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
     let started = (|| -> Result<(), String> {
         for index in 0..processor.config.controllers.len() {
             let (binding, mut transport) = binding(&processor.config, index, options.mock)?;
-            if processor.config.mapping.magnetic_input {
+            if let Some(t) = &processor.trial {
+                transport.trial = Some(t.probe(&binding.controller_id));
+                transport.magnetic_request = Some(Arc::default());
+            } else if processor.config.mapping.magnetic_input {
                 transport.magnetic_request =
                     Some(processor.sessions[&binding.controller_id].signal.clone());
             }
@@ -1067,6 +1107,15 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
                 failure = Some(error);
                 stopping = true;
             }
+            if let Some(t) = &mut processor.trial {
+                match t.tick(&mut processor.snapshot, jc2_transport::host_micros()) {
+                    Ok(done) => stopping |= done,
+                    Err(e) => {
+                        failure = Some(e);
+                        stopping = true;
+                    }
+                }
+            }
             if let Err(error) = processor.persist(&options.config_path) {
                 failure = Some(format!("Configuration save failed: {error}"));
                 stopping = true;
@@ -1096,6 +1145,7 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
     if let Ok(mut state) = shared.lock() {
         *state = processor.snapshot.clone();
     }
+    receiver.close();
     for worker in &workers {
         worker.request_stop();
     }
@@ -1109,6 +1159,12 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
         if let Err(error) = worker.join() {
             failure.get_or_insert_with(|| error.to_string());
         }
+    }
+    if let Some(t) = &mut processor.trial
+        && let Err(e) = t.finish(&processor.snapshot, failure.is_some())
+    {
+        processor.snapshot.note(e.clone());
+        failure.get_or_insert(e);
     }
     if let Some(error) = failure {
         processor.snapshot.note(error);
@@ -1984,5 +2040,131 @@ mod tests {
             storage::load_config(&valid).unwrap().mode,
             OperatingMode::LeftControllerOnly
         );
+    }
+    #[test]
+    fn integrated_trial_crosses_all_phases_without_changing_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = BridgeConfig::default();
+        c.mapping.auto_gyro = true;
+        c.mapping.magnetic_input = true;
+        c.mapping.auto_magnetic = true;
+        let before = serde_json::to_value(&c).unwrap();
+        let mut p = Processor::new(c, Box::new(RecordingSink::default()), true).unwrap();
+        p.trial = Some(trial::Trial::new(dir.path(), &p.snapshot).unwrap());
+        let left: ControllerId = "joycon-left".into();
+        let right: ControllerId = "joycon-right".into();
+        let l = p.trial.as_ref().unwrap().probe(&left);
+        let r = p.trial.as_ref().unwrap().probe(&right);
+        use std::sync::atomic::Ordering::Relaxed;
+        let start = 5_000_000;
+        p.event(
+            TransportEvent::Report(frame(Side::Left, start - 1, false)),
+            start,
+        )
+        .unwrap();
+        assert!(
+            !p.trial
+                .as_mut()
+                .unwrap()
+                .tick(&mut p.snapshot, start)
+                .unwrap()
+        );
+        assert!(!l.keep.load(Relaxed));
+        p.event(
+            TransportEvent::Report(frame(Side::Right, start, false)),
+            start,
+        )
+        .unwrap();
+        for sec in 0..=3600u64 {
+            let now = start + sec * 1_000_000;
+            if sec == 301 {
+                p.event(
+                    TransportEvent::State {
+                        adapter_id: "adapter-left".into(),
+                        controller_id: Some(left.clone()),
+                        state: AdapterState::Disconnected,
+                        detail: Some("synthetic loss".into()),
+                        mock: true,
+                    },
+                    now,
+                )
+                .unwrap();
+                p.event(
+                    TransportEvent::Report(frame(Side::Left, now + 1, false)),
+                    now + 1,
+                )
+                .unwrap();
+            }
+            if sec == 601 {
+                for n in 1..4 {
+                    let mut bytes = vec![0; 63];
+                    bytes[25] = n;
+                    p.event(
+                        TransportEvent::Common {
+                            adapter_id: "adapter-left".into(),
+                            controller_id: left.clone(),
+                            received_micros: now,
+                            bytes,
+                        },
+                        now,
+                    )
+                    .unwrap();
+                }
+            }
+            let done = p
+                .trial
+                .as_mut()
+                .unwrap()
+                .tick(&mut p.snapshot, now)
+                .unwrap();
+            assert_eq!(done, sec == 3600);
+            if sec == 0 {
+                assert!(l.keep.load(Relaxed));
+                assert!(!r.keep.load(Relaxed));
+                l.sent.store(100, Relaxed);
+            }
+            if sec == 300 {
+                assert!(!l.keep.load(Relaxed));
+                assert!(r.keep.load(Relaxed));
+            }
+            if sec == 600 {
+                assert!(l.keep.load(Relaxed));
+                assert!(l.fallback.load(Relaxed));
+            }
+            if sec == 601 {
+                assert!(!l.fallback.load(Relaxed));
+                assert_eq!(p.snapshot.controllers[&left].reports, 2);
+            }
+            if sec == 960 {
+                assert!(p.snapshot.phase.contains("rotate"));
+            }
+            if sec == 1200 {
+                assert!(!r.fallback.load(Relaxed));
+            }
+        }
+        p.trial
+            .as_mut()
+            .unwrap()
+            .finish(&p.snapshot, false)
+            .unwrap();
+        assert!(
+            p.sessions
+                .values()
+                .all(|s| !s.signal.load(Relaxed) && s.background.is_none())
+        );
+        assert_eq!(serde_json::to_value(&p.config).unwrap(), before);
+        let data = std::fs::read_to_string(
+            std::fs::read_dir(dir.path())
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path(),
+        )
+        .unwrap();
+        assert_eq!(data.matches("\"checkpoint\":1800").count(), 2);
+        assert_eq!(data.matches("\"checkpoint\":3600").count(), 2);
+        assert!(data.contains("synthetic loss"));
+        assert!(!p.snapshot.hardware_verified);
     }
 }

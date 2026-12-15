@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::time::Duration;
 
 use bt_hci::controller::ExternalController;
@@ -179,6 +180,19 @@ pub(crate) async fn run_adapter(
             }
         }
     }
+    if let Some(probe) = &options.trial
+        && probe.active.load(SeqCst)
+    {
+        let result = async {
+            let t = open_adapter(&binding.device_id).await?;
+            hci::restore(&t).await
+        }
+        .await;
+        if result.is_ok() {
+            probe.active.store(false, SeqCst);
+            probe.restored.fetch_add(1, SeqCst);
+        }
+    }
     if !failed {
         let _ = state(&events, &binding, AdapterState::Stopped, None).await;
     }
@@ -275,11 +289,18 @@ async fn run_session(
         .await?;
         Ok::<_, TransportError>(transport)
     };
-    let transport = tokio::select! {
-        biased;
-        _ = cancelled(shutdown) => return Ok(()),
-        result = bootstrap => result?,
+    let transport = if options.trial.is_some() {
+        bootstrap.await?
+    } else {
+        tokio::select! {
+            biased;
+            _ = cancelled(shutdown) => return Ok(()),
+            result = bootstrap => result?,
+        }
     };
+    if *shutdown.borrow() {
+        return Ok(());
+    }
     let controller = ExternalController::<_, 8>::new(transport);
     let mut resources: HostResources<PacketPool521, 1, 3> = HostResources::new();
     // Use the dongle's actual public Bluetooth address. No synthesized shared
@@ -380,9 +401,29 @@ async fn run_session(
             }
             link_parameters(events, binding, &connection).await?;
             state(events, binding, AdapterState::Discovering, None).await?;
+            let first_input = tokio::sync::Notify::new();
+            let retry_interval = async {
+                first_input.notified().await;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if connection.params().conn_interval.as_micros() != 5000 {
+                    // The v26 trace requests six units again during streaming.
+                    // Keep servicing incoming notifications throughout the update.
+                    if let Err(e) = connection
+                        .update_connection_params(&stack, &requested_params(options))
+                        .await
+                    {
+                        let _ = events.try_send(TransportEvent::Diagnostic {
+                            adapter_id: binding.adapter_id.clone(),
+                            message: format!("Trial connection update rejected: {e:?}"),
+                        });
+                    }
+                }
+                std::future::pending::<()>().await
+            };
             tokio::select! {
+                _=retry_interval, if options.trial.is_some()=>unreachable!(),
                 result = client.task() => Err(ble(result.err().map_or_else(|| "GATT task ended".into(), |error| format!("{error:?}")))),
-                result = initialize_and_stream(&client, binding, options, events) => result,
+                result = initialize_and_stream(&client, binding, options, events,&first_input) => result,
             }
         };
         tokio::select! {
@@ -540,6 +581,7 @@ async fn initialize_and_stream(
     binding: &AdapterBinding,
     options: &TransportOptions,
     events: &mpsc::Sender<TransportEvent>,
+    first_input: &tokio::sync::Notify,
 ) -> Result<(), TransportError> {
     let mut selected = options
         .profiles
@@ -646,14 +688,110 @@ async fn initialize_and_stream(
         .write_descriptor(&rate, &profile.report_rate_value.to_le_bytes())
         .await
         .map_err(ble)?;
-    let common_handle =
+    let common = async {
         if let (Some(_), Some(uuid)) = (&options.magnetic_request, &profile.common_input_uuid) {
-            let common = find_characteristic(client, &services, uuid).await?;
-            enable_notifications(client, &common).await?;
-            Some(common.handle)
+            let ch = find_characteristic(client, &services, uuid).await?;
+            if let Err(e) = enable_notifications(client, &ch).await {
+                if let Some(probe) = &options.trial {
+                    probe.read_errors.fetch_add(1, Relaxed);
+                } else {
+                    return Err(e);
+                }
+            }
+            Ok::<_, TransportError>(Some(ch))
         } else {
-            None
+            Ok(None)
+        }
+    };
+    let (common, output) = if let Some(probe) = &options.trial {
+        let common = match tokio::time::timeout(Duration::from_secs(2), common).await {
+            Ok(Ok(ch)) => ch,
+            _ => {
+                probe.read_errors.fetch_add(1, Relaxed);
+                None
+            }
         };
+        let uuid = match binding.side {
+            Side::Left => "289326cb-a471-485d-a8f4-240c14f18241",
+            Side::Right => "fa19b0fb-cd1f-46a7-84a1-bbb09e00c149",
+        };
+        let output = tokio::time::timeout(
+            Duration::from_secs(2),
+            find_characteristic(client, &services, uuid),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .filter(|ch| ch.props.any(&[CharacteristicProp::WriteWithoutResponse]));
+        if output.is_none() {
+            probe.write_errors.fetch_add(1, Relaxed);
+        }
+        (common, output)
+    } else {
+        (common.await?, None)
+    };
+    let common_handle = common.as_ref().map(|c| c.handle);
+    // Pin the optional GATT tasks across notification arrivals. Never consume
+    // listener entries here or reset the side watchdog from a read response.
+    let auxiliary = async {
+        let Some(probe) = &options.trial else {
+            return std::future::pending::<()>().await;
+        };
+        let keep = async {
+            let Some(ch) = output else { return };
+            let mut clock = tokio::time::interval(Duration::from_millis(20));
+            clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut tid = 0u8;
+            loop {
+                clock.tick().await;
+                if !probe.keep.load(Relaxed) {
+                    continue;
+                }
+                let packet = crate::trial::idle(tid);
+                if !matches!(
+                    tokio::time::timeout(
+                        Duration::from_millis(100),
+                        client.write_characteristic_without_response(&ch, &packet)
+                    )
+                    .await,
+                    Ok(Ok(()))
+                ) {
+                    probe.write_errors.fetch_add(1, Relaxed);
+                    break;
+                }
+                probe.sent.fetch_add(1, Relaxed);
+                tid = tid.wrapping_add(1);
+            }
+        };
+        let read = async {
+            let Some(ch) = common.as_ref() else { return };
+            let mut bytes = [0u8; 128];
+            loop {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                if !probe.fallback.load(Relaxed) {
+                    continue;
+                }
+                match tokio::time::timeout(
+                    Duration::from_millis(400),
+                    client.read_characteristic(ch, &mut bytes),
+                )
+                .await
+                {
+                    Ok(Ok(n)) if n > 0 => {
+                        *probe.latest.lock().unwrap() = Some((host_micros(), bytes[..n].to_vec()));
+                        probe.reads.fetch_add(1, Relaxed);
+                    }
+                    _ => {
+                        probe.read_errors.fetch_add(1, Relaxed);
+                        break;
+                    }
+                }
+            }
+        };
+        tokio::join!(keep, read);
+        std::future::pending::<()>().await
+    };
+    tokio::pin!(auxiliary);
     let mut collecting = false;
     enable_notifications(client, &input).await?;
     // One best-effort write per connection, polled alongside the reader only
@@ -722,6 +860,7 @@ async fn initialize_and_stream(
                     "packed controller input"
                 }));
             }
+            _ = &mut auxiliary, if streaming && options.trial.is_some() => unreachable!(),
             result = &mut light, if streaming && light_pending => {
                 light_pending = false;
                 if result.is_err() {
@@ -739,6 +878,9 @@ async fn initialize_and_stream(
             client.confirm_indication().await.map_err(ble)?;
         }
         if options.magnetic_request.is_some() && Some(notification.handle()) == common_handle {
+            if let Some(probe) = &options.trial {
+                probe.notifications.fetch_add(1, Relaxed);
+            }
             if collecting {
                 deadline =
                     tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
@@ -778,6 +920,7 @@ async fn initialize_and_stream(
         if !streaming {
             state(events, binding, AdapterState::Streaming, None).await?;
             streaming = true;
+            first_input.notify_one();
         }
         deadline = tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
         // Do not stall the GATT reader behind a GUI or output consumer. A full

@@ -18,6 +18,7 @@ embedded-io = { version = "0.7", features = ["std"] }
 embedded-io-async = "0.7"
 nusb = { version = "=0.2.9", features = ["tokio"] }
 serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
 trouble-host = { version = "=0.8.0", default-features = false, features = ["central", "gatt", "scan", "connection-params-update", "gatt-client-notification-queue-size-32", "connection-event-queue-size-8"] }

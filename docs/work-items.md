@@ -164,3 +164,9 @@ streaming, indicator behavior and recovery remain NOT_RUN for RC9.
 | JC2-R11-HW | Sustained simultaneous radio input and optional common notifications | Hardware | NOT_RUN |
 
 [RC11](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.11) is PUBLISHED_PRERELEASE at `4a721ee`. See the [validation record](validation.md) for the simulated comparison and outstanding hardware checks.
+
+## RC12 · 2026-12-16
+
+Integrator owns transport, output, GUI, runtime, AEL, tests and packaging for the
+[one-hour P0–P2 session](trial.md). MOCK_VERIFIED for the v26 wire layout and
+accelerated phase schedule. Physical dual-radio acceptance remains NOT_RUN.

@@ -151,7 +151,7 @@ ael.Component("codec") {
 
 ael.Component("transport") {
     title = "Controller transport adapters"
-    statement = "The transport crate owns USB and Bluetooth communication, cancellable discovery, independent saved-peer recovery scans with bounded connection attempts, and deterministic mock observations. After established input stalls, rearm notifications once per gap before reopening the affected link. Physical Joy-Con 2 input selects report 0x07 on the left and 0x08 on the right. Streaming and player light requests require a 63-byte notification on the matching side characteristic."
+    statement = "The transport crate owns USB and Bluetooth communication, cancellable discovery, independent saved-peer recovery scans with bounded connection attempts, and deterministic mock observations. After established input stalls, rearm notifications once per gap before reopening the affected link. Physical Joy-Con 2 input selects report 0x07 on the left and 0x08 on the right. Streaming and player light requests require a 63-byte notification on the matching side characteristic. Only the explicit dual-radio trial may activate the pinned v26 volatile selector, with payload and readback checks and restoration on shutdown. Compare keepalive by side, separate concurrent common notifications from fallback reads, and evaluate calibration without changing input modes or saved coefficients."
     runtime = "in_process_rust_crate"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Uses canonical device identities and connection events." }
@@ -353,7 +353,7 @@ impl.Bind(ref.component("core").operation("retire_source")) { code = [impl.symbo
 impl.Bind(ref.invariant("source_owned_key_release")) { verified_by = [impl.symbol("last_source_owns_release_of_shared_key", "crates/jc2-core/src/mapping.rs")] }
 impl.Bind(ref.component("app")) {
     code = [impl.symbol("Processor", "crates/jc2-app/src/runtime.rs"), impl.symbol("ensure_private_directory", "crates/jc2-app/src/windows_privacy.rs")]
-    verified_by = [impl.symbol("link_parameters_do_not_imply_input_and_recovery_clears_the_old_error", "crates/jc2-app/src/runtime.rs"), impl.symbol("full_mock_pipeline_decodes_both_controllers_and_releases_output", "crates/jc2-app/src/runtime.rs"), impl.symbol("command_output_failure_latches_terminal_state", "crates/jc2-app/src/runtime.rs"), impl.symbol("recording_flush_failure_still_finalizes_lifecycle", "crates/jc2-app/src/runtime.rs"), impl.symbol("failed_save_stays_dirty_and_shutdown_persists_last_command", "crates/jc2-app/src/runtime.rs")]
+    verified_by = [impl.symbol("integrated_trial_crosses_all_phases_without_changing_profile", "crates/jc2-app/src/runtime.rs"), impl.symbol("link_parameters_do_not_imply_input_and_recovery_clears_the_old_error", "crates/jc2-app/src/runtime.rs"), impl.symbol("full_mock_pipeline_decodes_both_controllers_and_releases_output", "crates/jc2-app/src/runtime.rs"), impl.symbol("command_output_failure_latches_terminal_state", "crates/jc2-app/src/runtime.rs"), impl.symbol("recording_flush_failure_still_finalizes_lifecycle", "crates/jc2-app/src/runtime.rs"), impl.symbol("failed_save_stays_dirty_and_shutdown_persists_last_command", "crates/jc2-app/src/runtime.rs")]
 }
 impl.Bind(ref.component("app").operation("process_report")) {
     code = [impl.symbol("Processor::report", "crates/jc2-app/src/runtime.rs")]
@@ -555,6 +555,8 @@ impl.Bind(ref.component("transport")) {
         impl.symbol("right_startup_preserves_framing_and_selects_the_right_input", "crates/jc2-transport/src/profile.rs")
         impl.symbol("side_input_matches_its_characteristic_at_startup_and_after_calibration", "crates/jc2-transport/src/profile.rs")
         impl.symbol("negative_selector_waits_for_real_input_without_masking_other_failures", "crates/jc2-transport/src/native.rs")
+        impl.symbol("v26_matches_owner_wire_layout_and_restores_selector", "crates/jc2-transport/src/hci.rs")
+        impl.symbol("mismatch_never_writes_a_selector", "crates/jc2-transport/src/hci.rs")
         impl.symbol("ub500_cold_boot_and_warm_reopen_use_the_wire_order", "crates/jc2-transport/src/hci.rs")
         impl.symbol("reversed_or_unrecognized_rom_never_receives_vendor_commands", "crates/jc2-transport/src/hci.rs")
         impl.symbol("unnamed_advertisements_distinguish_side_and_host_target", "crates/jc2-transport/src/native.rs")

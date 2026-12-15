@@ -45,6 +45,8 @@ RC10 以降では通常の入力が 3 秒途絶えると、接続を維持した
 
 **Diagnostics → BLE interval** は Bluetooth の接続間隔です。7.50 ms は毎秒約 133.3 回の通信機会に相当します。RC11 の **Input rate** は有効な左右別の操作レポートを受信した頻度です。受信時刻の差が 1 秒以上になるたびに区間内の受信間隔数を経過秒数で割ります。停止や再接続で区間をリセットし、計測待ちは「—」です。地磁気用の共通通知・IMU の個別標本・仮想 USB 出力は数えません。
 
+RC12 で 200 Hz を試す場合は [P0〜P2 統合試験](trial.md) を参照してください。通常起動の設定は維持されます。
+
 起動直後に入力が止まるときは、停止して **Controllers → Motion calibration → Magnetic input · experimental** をオフにし、**Apply changes** を押してから再開します。ジャイロ入力は使えます。RC11 では自動地磁気校正をオンにしても通常の入力形式を維持します。
 
 RC8 で接続直後にランプが消えて `controller rejected command 0x03 (status 0x02)` が出た場合は、RC9 以降に上書きします。WinUSB や VIIPER の再設定は不要です。設定が保存済みなら `Start` を押し、Joy-Con 2 を起こします。入力を受信すると各 Joy-Con 2 にプレイヤー1のランプを点灯するよう要求します。`Diagnostics` で左右の `State` が `streaming` になり、`Reports` が増えることを確認してください。通信間隔と MTU の表示だけでは入力開始を確認できません。入力が始まらない場合は `Stop` 後の `last-run.json` で各側の `last_error` と `messages` を確認します。

@@ -124,6 +124,154 @@ impl LocalVersion {
     }
 }
 
+// Fixed owner-provided UB500-Joycon2 v26 layout. No external payload or
+// address options. Keep the vendor binaries unchanged on disk.
+use std::sync::atomic::Ordering::SeqCst;
+const SLOT: u32 = 0x801206a8;
+const STOCK: u32 = 0x800445b9;
+const ENTRY: u32 = 0x80111605;
+const SHIM: [u8; 28] = [
+    0xfd, 0x63, 0x05, 0x62, 0x05, 0xb2, 0x40, 0xea, 0, 0x65, 0x06, 0x72, 0x01, 0x61, 0x04, 0x6a,
+    0x05, 0x97, 0, 0xef, 0x03, 0x63, 0, 0x65, 0xb9, 0x45, 0x04, 0x80,
+];
+
+fn mismatch() -> TransportError {
+    TransportError::Firmware("v26 UB500 identity, firmware or RAM verification failed. Stop and unplug/reinsert the dedicated adapter.".into())
+}
+fn warm(v: &LocalVersion) -> bool {
+    (v.manufacturer, v.hci_revision, v.lmp_subversion) == (0x5d, 0xdfc6, 0xd922)
+}
+
+async fn word<T: Transport>(t: &T, address: u32, d: Duration) -> Result<u32, TransportError>
+where
+    T::Error: std::fmt::Debug,
+{
+    let mut p = [0x20; 5];
+    p[1..].copy_from_slice(&address.to_le_bytes());
+    let data = command(t, 0xfc61, &p, d).await?;
+    Ok(u32::from_le_bytes(data.try_into().map_err(|_| mismatch())?))
+}
+async fn selector<T: Transport>(t: &T, enable: bool, d: Duration) -> Result<(), TransportError>
+where
+    T::Error: std::fmt::Debug,
+{
+    for (i, expected) in SHIM.as_chunks::<4>().0.iter().enumerate() {
+        if word(t, ENTRY - 1 + i as u32 * 4, d).await?.to_le_bytes() != *expected {
+            return Err(mismatch());
+        }
+    }
+    let actual = word(t, SLOT, d).await?;
+    let target = if enable { ENTRY } else { STOCK };
+    if actual == target {
+        return Ok(());
+    }
+    if !matches!(actual, STOCK | ENTRY) {
+        return Err(mismatch());
+    }
+    let mut p = [0x20; 9];
+    p[1..5].copy_from_slice(&SLOT.to_le_bytes());
+    p[5..].copy_from_slice(&target.to_le_bytes());
+    command(t, 0xfc62, &p, d).await?;
+    if word(t, SLOT, d).await? != target {
+        return Err(mismatch());
+    }
+    Ok(())
+}
+pub(crate) async fn restore<T: Transport>(t: &T) -> Result<(), TransportError>
+where
+    T::Error: std::fmt::Debug,
+{
+    let d = Duration::from_secs(2);
+    let v = LocalVersion::parse(&command(t, READ_LOCAL_VERSION, &[], d).await?)?;
+    if !warm(&v) {
+        return Err(mismatch());
+    }
+    selector(t, false, d).await
+}
+
+fn trial_payload(mut image: firmware::FirmwareImage) -> Result<Vec<u8>, TransportError> {
+    use sha2::{Digest, Sha256};
+    if image.version != 0xdfc6d922
+        || image.payload.len() != 30210
+        || format!("{:x}", Sha256::digest(&image.payload))
+            != "3c9b7008d0c0ba640beddbc195d1c141446c2cdb369ee905ae9522f98e1e20a4"
+    {
+        return Err(mismatch());
+    }
+    image.payload.extend_from_slice(&[0, 0]);
+    image.payload.extend_from_slice(&SHIM);
+    Ok(image.payload)
+}
+
+async fn v26<T: Transport>(
+    t: &T,
+    options: &TransportOptions,
+    mut v: LocalVersion,
+    probe: &crate::trial::Probe,
+    d: Duration,
+) -> Result<String, TransportError>
+where
+    T::Error: std::fmt::Debug,
+{
+    let directory = options.firmware_directory.as_deref().ok_or_else(mismatch)?;
+    let payload = trial_payload(firmware::load(directory, 1)?)?;
+    let mut reuse = false;
+    if warm(&v) {
+        match word(t, SLOT, d).await? {
+            ENTRY => reuse = true,
+            STOCK => {
+                // FC66 intentionally has no completion event.
+                tokio::time::timeout(
+                    d,
+                    t.write(&RawCommand {
+                        opcode: 0xfc66,
+                        params: &[],
+                    }),
+                )
+                .await
+                .map_err(|_| mismatch())?
+                .map_err(|_| mismatch())?;
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                command(t, RESET, &[], d).await?;
+                v = LocalVersion::parse(&command(t, READ_LOCAL_VERSION, &[], d).await?)?;
+            }
+            _ => return Err(mismatch()),
+        }
+    }
+    if !reuse {
+        if (
+            v.manufacturer,
+            v.hci_version,
+            v.hci_revision,
+            v.lmp_subversion,
+        ) != (0x5d, 10, 11, 0x8761)
+            || command(t, READ_ROM_VERSION, &[], d).await? != [1]
+        {
+            return Err(mismatch());
+        }
+        // v26 marks the last full block, without a trailing empty transfer.
+        for (i, part) in payload.as_chunks::<252>().0.iter().enumerate() {
+            let mut p = vec![i as u8 | if i == 119 { 0x80 } else { 0 }];
+            p.extend_from_slice(part);
+            let ack = command(t, DOWNLOAD_FIRMWARE, &p, d).await?;
+            if ack.len() != 1 || ack[0] & 127 != i as u8 {
+                return Err(mismatch());
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        command(t, RESET, &[], d).await?;
+        if !warm(&LocalVersion::parse(
+            &command(t, READ_LOCAL_VERSION, &[], d).await?,
+        )?) {
+            return Err(mismatch());
+        }
+    }
+    probe.active.store(true, SeqCst);
+    selector(t, true, d).await?;
+    probe.armed.fetch_add(1, SeqCst);
+    Ok("UB500 v26 RAM verified. Awaiting actual link interval.".into())
+}
+
 pub(crate) async fn initialize_realtek<T: Transport>(
     transport: &T,
     options: &TransportOptions,
@@ -143,6 +291,11 @@ where
         return Err(TransportError::Firmware(format!(
             "Expected Realtek UB500 ({identity})"
         )));
+    }
+    if let Some(probe) = &options.trial {
+        return v26(transport, options, version, probe, timeout)
+            .await
+            .map_err(|e| TransportError::Firmware(e.to_string()));
     }
     // btrtl.c: IC_INFO(lmp_subversion, hci_revision, hci_version, bus).
     // Read Local Version returns version first, then the LE revision.
@@ -397,5 +550,69 @@ mod tests {
             )));
             assert_eq!(hci.writes.lock().unwrap().len(), 2);
         }
+    }
+    #[tokio::test(start_paused = true)]
+    async fn v26_matches_owner_wire_layout_and_restores_selector() {
+        let opts = TransportOptions {
+            trial: Some(Default::default()),
+            firmware_directory: Some(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release/firmware"),
+            ),
+            ..Default::default()
+        };
+        let warm = [10, 198, 223, 10, 93, 0, 34, 217];
+        let mut replies = vec![
+            complete(RESET, 0, &[]),
+            complete(READ_LOCAL_VERSION, 0, &warm),
+            complete(0xfc61, 0, &STOCK.to_le_bytes()),
+            complete(RESET, 0, &[]),
+            complete(READ_LOCAL_VERSION, 0, &[10, 11, 0, 10, 93, 0, 97, 135]),
+            complete(READ_ROM_VERSION, 0, &[1]),
+        ];
+        for n in 0..120 {
+            replies.push(complete(0xfc20, 0, &[n]));
+        }
+        replies.push(complete(RESET, 0, &[]));
+        for (from, to) in [(STOCK, ENTRY), (ENTRY, STOCK)] {
+            replies.push(complete(READ_LOCAL_VERSION, 0, &warm));
+            for part in SHIM.as_chunks::<4>().0 {
+                replies.push(complete(0xfc61, 0, part));
+            }
+            replies.extend([
+                complete(0xfc61, 0, &from.to_le_bytes()),
+                complete(0xfc62, 0, &[]),
+                complete(0xfc61, 0, &to.to_le_bytes()),
+            ]);
+        }
+        let t = ScriptedHci::new(replies);
+        initialize_realtek(&t, &opts).await.unwrap();
+        restore(&t).await.unwrap();
+        let w = t.writes.lock().unwrap();
+        assert_eq!(w[3], [0x66, 0xfc, 0]);
+        let blocks: Vec<_> = w.iter().filter(|p| p.starts_with(&[0x20, 0xfc])).collect();
+        assert_eq!(blocks.len(), 120);
+        assert_eq!(blocks[119][3], 0xf7);
+        let tail = &blocks[119][226..];
+        assert_eq!(
+            tail.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+            "0000fd63056205b240ea006506720161046a059700ef03630065b9450480"
+        );
+        let writes: Vec<_> = w.iter().filter(|p| p.starts_with(&[0x62, 0xfc])).collect();
+        assert_eq!(writes.len(), 2);
+        assert_eq!(&writes[0][3..], &[32, 168, 6, 18, 128, 5, 22, 17, 128]);
+        assert_eq!(&writes[1][3..], &[32, 168, 6, 18, 128, 185, 69, 4, 128]);
+    }
+    #[tokio::test]
+    async fn mismatch_never_writes_a_selector() {
+        let t = ScriptedHci::new(vec![complete(0xfc61, 0, &[0; 4])]);
+        assert!(selector(&t, true, Duration::from_secs(1)).await.is_err());
+        assert_eq!(t.writes.lock().unwrap().len(), 1);
+        let mut image = firmware::load(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release/firmware"),
+            1,
+        )
+        .unwrap();
+        image.payload[20] ^= 1;
+        assert!(trial_payload(image).is_err());
     }
 }

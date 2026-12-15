@@ -1,0 +1,40 @@
+//! Live counters are local to one dedicated radio, surviving reconnections.
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+#[derive(Debug, Default)]
+pub struct Probe {
+    pub keep: AtomicBool,
+    pub fallback: AtomicBool,
+    pub sent: AtomicU64,
+    pub write_errors: AtomicU64,
+    pub notifications: AtomicU64,
+    pub reads: AtomicU64,
+    pub latest: std::sync::Mutex<Option<(u64, Vec<u8>)>>,
+    pub read_errors: AtomicU64,
+    pub active: AtomicBool,
+    pub armed: AtomicU64,
+    pub restored: AtomicU64,
+}
+impl Probe {
+    pub fn counts(&self) -> [u64; 5] {
+        [
+            &self.sent,
+            &self.write_errors,
+            &self.notifications,
+            &self.reads,
+            &self.read_errors,
+        ]
+        .map(|x| x.load(Relaxed))
+    }
+}
+pub(crate) fn idle(tid: u8) -> [u8; 42] {
+    let mut packet = [0; 42];
+    packet[1] = 0x50 | (tid & 15);
+    packet[4..6].copy_from_slice(&[0x10, 0x1e]);
+    packet
+}
+
+#[test]
+fn idle_has_no_active_amplitude() {
+    assert_eq!(&idle(17)[..7], &[0, 81, 0, 0, 16, 30, 0]);
+    assert!(idle(15)[7..].iter().all(|x| *x == 0));
+}

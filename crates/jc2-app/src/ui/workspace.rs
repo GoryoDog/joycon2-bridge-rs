@@ -1000,10 +1000,49 @@ impl NativeApp {
     fn diagnostics(&mut self, ui: &mut Ui) {
         let effects = self.effects();
         heading(ui, "Diagnostics");
-        caption(
-            ui,
-            "Connection details and local recording for troubleshooting.",
-        );
+        if !self.running() {
+            caption(
+                ui,
+                "60-minute P0–P2 test. Temporarily loads v26 into both UB500s’ RAM. Follow the motion prompts at 15 minutes. Results stay local.",
+            );
+            ui.add_space(8.0);
+            let ready = self.loaded
+                && self.status_known
+                && !self.action_pending
+                && !self.mock_mode
+                && self.scanning.is_empty()
+                && self.config.missing_setup().is_empty()
+                && self.radios_ready()
+                && self.config.mode == jc2_core::OperatingMode::BothControllers;
+            if widgets::button(
+                ui,
+                "trial",
+                ButtonSpec::primary("Start 200 Hz trial").enabled(ready),
+                effects,
+            )
+            .1
+            {
+                self.launch(ui.ctx(), true);
+            }
+            if !ready {
+                caption(
+                    ui,
+                    "Select Both controllers, complete setup and stop scanning to start.",
+                );
+            }
+            caption(
+                ui,
+                format!(
+                    "Results: {}",
+                    self.state_dir.join("trial-*.jsonl").display()
+                ),
+            );
+        } else {
+            caption(
+                ui,
+                "Connection details and local recording for troubleshooting.",
+            );
+        }
         ui.add_space(24.0);
         if let Some(snapshot) = self.snapshot.clone() {
             ui.label(format!("Engine: {}", snapshot.phase));

@@ -511,6 +511,11 @@
           "signature_hash": "9592787b2b76129302851c7d22e05888cb1201ea0a4e273729ebeb20a1b5d2b1",
           "body_hash": "edaeee1c9b8e758f7ee396f079002fa022f33630bf9537e690e87e13a074afd1"
         },
+        "crates::jc2-app::src::runtime::tests::integrated_trial_crosses_all_phases_without_changing_profile": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "9c45f65efae30eeeaa78805e059c6fb106076e8b26c30bc5ffdb5834f7ddedf3",
+          "body_hash": "9b4c03d0db8c71818912bf0a00e0300d23874fe7c68c310fd4a3b3ffb578e27d"
+        },
         "crates::jc2-app::src::runtime::tests::link_parameters_do_not_imply_input_and_recovery_clears_the_old_error": {
           "file": "crates/jc2-app/src/runtime.rs",
           "signature_hash": "8e9c1a13864785f13825620366747909b466318949ab99e7003d35e680156f36",
@@ -633,6 +638,11 @@
           "signature_hash": "0a1ba957b9f09455be777034655fce28774bbbf2adb7694013ed9109e8765693",
           "body_hash": "9d3a7837d4bd208e2f490e5fb59af6fba0d369588f326812f75fa9564a804aff"
         },
+        "crates::jc2-transport::src::hci::tests::mismatch_never_writes_a_selector": {
+          "file": "crates/jc2-transport/src/hci.rs",
+          "signature_hash": "4209e2d8a41a08723321d64a3f017d2ea7aff6266ee0efc278252de84f4a5c60",
+          "body_hash": "a2fdf2d96bcac79413f1bc0c66d1e5a5e7156b1f1c77445f0cc51cec88633596"
+        },
         "crates::jc2-transport::src::hci::tests::reversed_or_unrecognized_rom_never_receives_vendor_commands": {
           "file": "crates/jc2-transport/src/hci.rs",
           "signature_hash": "4de71aac14be80b125926efd08d1ff3dbddfe7df70d5d68c7acfbf7993517311",
@@ -642,6 +652,11 @@
           "file": "crates/jc2-transport/src/hci.rs",
           "signature_hash": "5fb4da591820a69e2ef376b08f5d6594ea61646dd3759fc2226208c53a4cdb4c",
           "body_hash": "c0dbdf4201d03f83c964bec40b9869aee428882900147d89ea03262471fdf528"
+        },
+        "crates::jc2-transport::src::hci::tests::v26_matches_owner_wire_layout_and_restores_selector": {
+          "file": "crates/jc2-transport/src/hci.rs",
+          "signature_hash": "2d1a845ffc9d51759bbb8889d24c52cb5d1c91f4bdd1f716ba341d640bef24e6",
+          "body_hash": "a53f6fc4de59400d00a004777b99484a6c781e3dbd33a33005cb2a790fd8a2a2"
         },
         "crates::jc2-transport::src::lib::tests::lease_prevents_duplicate_owners_but_allows_independent_adapters": {
           "file": "crates/jc2-transport/src/lib.rs",
