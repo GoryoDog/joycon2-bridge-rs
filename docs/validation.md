@@ -1,5 +1,19 @@
 # Validation record
 
+## Published v0.1.0-rc.12
+
+[RC12](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.12) was published from `69cb68dd38fa84e1f520af3c49cc68f805322888`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49586242294).
+
+| Gate | CI_VERIFIED evidence |
+| --- | --- |
+| [Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49586242294/job/152690881981) | 169 workspace tests, two extractor tests, 17 Node tests, CLI smoke and driver bundle check passed. AEL resolved all 130 verifier anchors. |
+| [Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49586242294/job/152690883108) | 178 workspace tests, two extractor tests, 17 Node tests, driver bundle check, simulated USB/IP host with native VIIPER and installer lifecycle passed. |
+| [Source](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49586242294/job/152697771111) and [publication](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49586242294/job/152698794256) | The [artifact audit](validation/rc12-artifact-audit.json) matched 176 tracked files to Git, checked 69 runtime ZIP members and verified the tag and all four published hashes against the workflow archives and regenerated checksums. |
+
+MOCK_VERIFIED locally with a separate test harness on the release processor. Over 3,600 seconds of simulated time, feed 63-byte frames every 5 ms including both endpoints. Omit left frames 72,000 through 72,499 after injecting a disconnect, then resume at 72,500. The processor accepted all 719,501 supplied left and 720,001 right reports. The 5 ms and 170–230 Hz criteria held in 3,597 left and 3,600 right one-second windows. Injecting 3,000 synthetic read results on the left and 180,001 common notifications on the right produced two candidate magnetic fits with no mode-change request. No valid physical gyro samples were provided. Both bias estimates remained empty.
+
+HARDWARE_VERIFIED is still pending. See [the trial guide](trial.md) for real link, notification, calibration and restore checks.
+
 ## Published v0.1.0-rc.11
 
 [RC11](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.11) was published on 2026-12-15 at 18:45 JST from `4a721eec5c1a89873ba9e030371ea0d4c663ca23`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49509585359).
