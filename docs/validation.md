@@ -1,5 +1,16 @@
 # Validation record
 
+## Published v0.1.0-rc.17
+
+[RC17](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.17) was published from `87394be76925ed652dda40f009215a8705a1b89e`.
+[All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49623374294). CI_VERIFIED workspace totals were
+[210 on Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49623374294/job/152824440932) and
+[200 on Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49623374294/job/152824440297). The [artifact audit](validation/rc17-artifact-audit.json)
+matched 191 source blobs and 69 ZIP members and verified the tag and four
+public digests against builds and regenerated checksums. Physical host wake,
+0x05-only 400 Hz input, Steam operation, calibration and restoration remain
+NOT_RUN. Follow the [trial guide](trial.md#soak05).
+
 ## Published v0.1.0-rc.16
 
 [RC16](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.16) was published from `450438ff6947ce97b404d361797ed7b0d1a5eb25`.
