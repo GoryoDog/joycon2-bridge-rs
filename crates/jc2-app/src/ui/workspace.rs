@@ -313,7 +313,7 @@ impl NativeApp {
                     self.output_setup(ui);
                 } else if self.config.mapping.magnetic_input {
                     ui.add_space(8.0);
-                    caption(ui, "Rotate on all axes during magnetic calibration. Input pauses on that side for up to 60 seconds.");
+                    caption(ui, "Rotate on all axes. Only manual magnetic calibration pauses that side for up to 60 seconds.");
                 }
             });
     }
@@ -1021,10 +1021,17 @@ impl NativeApp {
             );
             ui.add_space(16.0);
             egui::Grid::new("controller-diagnostics")
-                .num_columns(5)
+                .num_columns(6)
                 .spacing(vec2(24.0, 12.0))
                 .show(ui, |ui| {
-                    for label in ["Controller", "State", "Reports", "Interval", "MTU"] {
+                    for label in [
+                        "Controller",
+                        "State",
+                        "Reports",
+                        "Input rate",
+                        "BLE interval",
+                        "MTU",
+                    ] {
                         ui.label(RichText::new(label).strong());
                     }
                     ui.end_row();
@@ -1032,6 +1039,10 @@ impl NativeApp {
                         ui.label(&id.0);
                         ui.label(&view.state);
                         ui.label(view.reports.to_string());
+                        ui.label(
+                            view.report_rate_hz
+                                .map_or_else(|| "—".into(), |hz| format!("{hz:.1} Hz")),
+                        );
                         ui.label(view.connection_interval_us.map_or_else(
                             || "—".into(),
                             |value| format!("{:.2} ms", value as f64 / 1000.0),

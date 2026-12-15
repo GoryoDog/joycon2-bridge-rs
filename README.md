@@ -2,11 +2,11 @@
 
 Joy-Con 2 の左右を Steam Input 向けの初代 Joy-Con 互換の仮想デバイス 2 台として出力し、光学マウスやキーボードにも切り替えられる、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
 
-**このプレリリースは `0.1.0-rc.10` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
+**このプレリリースは `0.1.0-rc.11` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
 
-- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.10/joycon2-bridge-v0.1.0-rc.10-windows-x64-setup.exe)
-- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.10/joycon2-bridge-v0.1.0-rc.10-windows-x64.zip)
-- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.10)
+- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.11/joycon2-bridge-v0.1.0-rc.11-windows-x64-setup.exe)
+- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.11/joycon2-bridge-v0.1.0-rc.11-windows-x64.zip)
+- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.11)
 - [CI の実行結果](https://github.com/GoryoDog/joycon2-bridge-rs/actions)
 - [セットアップと運用](docs/setup.md)
 - [アーキテクチャ](docs/architecture.md) / [AEL の正本](.ael/system.k)
@@ -14,7 +14,7 @@ Joy-Con 2 の左右を Steam Input 向けの初代 Joy-Con 互換の仮想デバ
 
 ![Native GUI with explicitly simulated controller state](docs/design/ub500/scanning-normal.png)
 
-スキャン待機画面（シミュレーション）です。接続後に片方が切れると、その側だけ自動で再スキャンします。RC10 では入力が止まった側の通知再開を先に試します。接続の確認には `Diagnostics` の `Reports` が左右とも増えているかを見ます。
+スキャン待機画面（シミュレーション）です。接続後に片方が切れると、その側だけ自動で再スキャンします。RC11 は自動地磁気校正中も通常入力を維持します。`Diagnostics` に左右別の実測受信頻度（Input rate）と Bluetooth 接続間隔（BLE interval）を表示します。
 
 RC4 以降は Windows から削除するときに、管理対象の UB500 を元の Bluetooth ドライバーに戻し、仮想デバイスを削除できます。設定と記録は既定で保持します。**RC3 以前に切り替えたアダプタは先に手動で復元してください。** [削除手順と対象範囲](docs/setup.md#8-アンインストール)
 

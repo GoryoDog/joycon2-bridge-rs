@@ -11,7 +11,10 @@ pub(super) struct CalibrationJob {
 #[derive(Default)]
 pub(super) struct Session {
     pub signal: Arc<AtomicBool>,
+    /// Only manual collection can suspend packed input and signal the radio.
     pub sweep: Option<magnetic::Sweep>,
+    pub background: Option<magnetic::Sweep>,
+    pub rate_epoch: Option<(u64, u64)>,
     pub magnetic_attempted: bool,
     pub gyro_attempted: bool,
     pub last_common: Option<u64>,
@@ -92,6 +95,7 @@ impl Processor {
         s.magnetic_attempted = true;
         self.boundary(id, now, false)?;
         let s = self.sessions.get_mut(id).unwrap();
+        s.background = None;
         s.sweep = Some(magnetic::Sweep::start(now));
         s.signal.store(true, Ordering::Release);
         let v = self.snapshot.controllers.get_mut(id).unwrap();
@@ -103,7 +107,7 @@ impl Processor {
     pub(super) fn end_sweep(&mut self, id: &ControllerId, status: String) {
         let s = self.sessions.get_mut(id).unwrap();
         s.signal.store(false, Ordering::Release);
-        if s.sweep.take().is_some() {
+        if s.sweep.take().or(s.background.take()).is_some() {
             let v = self.snapshot.controllers.get_mut(id).unwrap();
             v.magnetic_status = status;
             if v.state == "calibrating" {
@@ -123,7 +127,10 @@ impl Processor {
             .get_mut(id)
             .ok_or("unknown common report source")?;
         if s.last_common.is_some_and(|t| now <= t)
-            || s.sweep.as_ref().is_some_and(|j| now <= j.started)
+            || s.sweep
+                .as_ref()
+                .or(s.background.as_ref())
+                .is_some_and(|j| now <= j.started)
         {
             return Ok(());
         }
@@ -158,7 +165,7 @@ impl Processor {
                 view.magnetic_corrected = Some(corrected);
             }
         }
-        if let Some(sweep) = s.sweep.as_mut() {
+        if let Some(sweep) = s.sweep.as_mut().or(s.background.as_mut()) {
             let Some(m) = sweep.push(now, raw) else {
                 view.magnetic_status = format!("Rotate on all axes · {} samples", sweep.count());
                 return Ok(());
@@ -172,9 +179,9 @@ impl Processor {
         Ok(())
     }
 
-    pub(super) fn start_auto(&mut self, id: &ControllerId, now: u64) -> Result<(), String> {
+    pub(super) fn start_auto(&mut self, id: &ControllerId, now: u64) {
         if self.snapshot.mock {
-            return Ok(());
+            return;
         }
         let c = self
             .config
@@ -184,13 +191,22 @@ impl Processor {
             .unwrap();
         let s = self.sessions.get_mut(id).unwrap();
         if s.sweep.is_some() || self.calibration.contains_key(id) {
-            return Ok(());
+            return;
         }
-        if self.config.mapping.auto_magnetic
+        if self.config.mapping.magnetic_input
+            && self.config.mapping.auto_magnetic
             && !s.magnetic_attempted
             && c.magnetic_calibration.is_none()
         {
-            return self.start_sweep(id, now);
+            // Opt-in background calibration can only consume 0x05 data
+            // delivered alongside normal input. Never issue a selector here.
+            s.magnetic_attempted = true;
+            s.background = Some(magnetic::Sweep::start(now));
+            self.snapshot
+                .controllers
+                .get_mut(id)
+                .unwrap()
+                .magnetic_status = "Auto · waiting for concurrent magnetic samples".into();
         }
         if self.config.mapping.auto_gyro && !s.gyro_attempted {
             s.gyro_attempted = true;
@@ -209,7 +225,6 @@ impl Processor {
                 view.calibration = "Auto · rest flat for 3 s".into();
             }
         }
-        Ok(())
     }
 
     pub(super) fn clear_calibration(&mut self, id: &ControllerId) -> Result<(), String> {
@@ -243,6 +258,7 @@ impl Processor {
             .filter(|(_, s)| {
                 s.sweep
                     .as_ref()
+                    .or(s.background.as_ref())
                     .is_some_and(|s| now.saturating_sub(s.started) >= 60_000_000)
             })
             .map(|(id, _)| id.clone())

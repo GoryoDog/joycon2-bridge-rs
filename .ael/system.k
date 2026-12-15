@@ -336,7 +336,7 @@ ael.Operation(ref.component("app"), "process_report") {
     effects = ["io", "blocking", "allocates"]
     calls = [ref.component("codec").operation("decode_report"), ref.component("core").operation("map_input"), ref.component("output").operation("send")]
     pre = ["The selected transport supplies explicit framing, stable controller identity, ordered connection transitions, and receive timestamps."]
-    post = ["Motion diagnostics remain visible; malformed motion alone does not discard an otherwise valid button release."]
+    post = ["The measured input rate uses accepted side reports per active time window independently of the BLE interval. Motion diagnostics remain visible and malformed motion alone does not discard an otherwise valid button release."]
     errors = { OutputFailure = "The processor exposes output failure and requests neutralization rather than incrementing a successful output count." }
 }
 
@@ -357,7 +357,7 @@ impl.Bind(ref.component("app")) {
 }
 impl.Bind(ref.component("app").operation("process_report")) {
     code = [impl.symbol("Processor::report", "crates/jc2-app/src/runtime.rs")]
-    verified_by = [impl.symbol("malformed_motion_does_not_drop_a_valid_key_release", "crates/jc2-app/src/runtime.rs"), impl.symbol("delayed_queue_cannot_replay_old_presses_or_relative_motion", "crates/jc2-app/src/runtime.rs")]
+    verified_by = [impl.symbol("report_rate_counts_only_accepted_intervals_and_resets_at_boundaries", "crates/jc2-app/src/runtime.rs"), impl.symbol("malformed_motion_does_not_drop_a_valid_key_release", "crates/jc2-app/src/runtime.rs"), impl.symbol("delayed_queue_cannot_replay_old_presses_or_relative_motion", "crates/jc2-app/src/runtime.rs")]
 }
 impl.Bind(ref.interface("engine_control_protocol")) { code = [impl.symbol("Request", "crates/jc2-app/src/ipc.rs"), impl.symbol("Endpoint", "crates/jc2-app/src/ipc.rs")] }
 impl.Bind(ref.constraint("authenticated_local_ui_control")) {
@@ -368,6 +368,7 @@ impl.Bind(ref.constraint("native_accessible_visuals")) {
     verified_by = [
         impl.symbol("workspace_layout_preserves_primary_mode_and_controller_controls_at_required_sizes", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("native_capture_events_drive_mode_press_and_slider_without_engine_work", "crates/jc2-app/src/ui/tests.rs")
+        impl.symbol("diagnostics_distinguishes_actual_input_rate_from_connection_interval", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("opening_native_gui_does_not_claim_connected_hardware", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("keyboard_mode_moves_one_segment_per_key_and_switch_and_slider_are_operable", "crates/jc2-app/src/ui/widgets.rs")
         impl.symbol("foreground_and_primary_action_meet_normal_text_contrast", "crates/jc2-app/src/ui/widgets.rs")
@@ -669,7 +670,7 @@ impl.Bind(ref.constraint("profile_routing")) {
 
 ael.Constraint("bounded_sensor_calibration") {
     title = "Per-peer calibration and isolated common reports"
-    statement = "Three-second stationary calibration uses physical interval weights. Automatic gyro needs explicit consent and an existing manual reference and expires on disconnect. Magnetic collection requires separate opt-in, pauses the selected side, checks three-axis coverage and residuals and exits within sixty seconds. No magnetic vector alters gyro or controls. Failure preserves prior coefficients. Calibration never writes device firmware."
+    statement = "Three-second stationary calibration uses physical interval weights. Automatic gyro needs explicit consent and an existing manual reference and expires on disconnect. Magnetic collection requires separate opt-in, checks three-axis coverage and residuals and exits within sixty seconds. Only a manual sweep can pause a side and request a report mode change. Automatic fitting uses concurrent common notifications without stopping controls. No magnetic vector alters gyro or controls. Failure preserves prior coefficients. Calibration never writes device firmware."
     category = "policy"
     scope = [ref.component("app"), ref.component("transport"), ref.component("codec"), ref.component("core")]
 }
@@ -680,6 +681,7 @@ impl.Bind(ref.constraint("bounded_sensor_calibration")) {
         impl.symbol("rest_duration_weighting_beats_sample_mean_on_known_variable_intervals", "crates/jc2-codec/tests/codec_contract.rs")
         impl.symbol("automatic_rest_rejects_slow_yaw_and_windows_cannot_bridge_gaps", "crates/jc2-codec/tests/codec_contract.rs")
         impl.symbol("automatic_bias_is_session_only_and_manual_calibration_is_persistent", "crates/jc2-app/src/runtime.rs")
+        impl.symbol("automatic_magnetic_fit_never_requests_a_mode_change_or_blocks_either_side", "crates/jc2-app/src/runtime.rs")
         impl.symbol("common_sweep_pauses_only_its_source_and_keeps_prior_fit_on_timeout", "crates/jc2-app/src/runtime.rs")
         impl.symbol("swept_ellipsoid_recovers_offset_and_rejects_partial_or_disturbed_data", "crates/jc2-app/src/runtime/magnetic.rs")
         impl.symbol("common_payload_is_not_an_id_prefixed_control_report", "crates/jc2-app/src/runtime/magnetic.rs")

@@ -154,3 +154,11 @@ streaming, indicator behavior and recovery remain NOT_RUN for RC9.
 | JC2-R10-HW | Sustained dual radio run, driver enumeration, Steam pairing and motion, G600 | Hardware | NOT_RUN |
 
 [RC10](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.10) is PUBLISHED_PRERELEASE at `9bbc8e2`. The [validation record](validation.md) covers release checks and identifies the physical tests still needed.
+
+## RC11 input continuity
+
+| ID | Work | Owner | Status |
+| --- | --- | --- | --- |
+| JC2-R11-1 | Isolate passive automatic fitting from manual report mode changes | Integrator | MOCK_VERIFIED |
+| JC2-R11-2 | Measure accepted input per side and show BLE interval separately | Integrator | MOCK_VERIFIED / NATIVE_RENDER_REVIEWED |
+| JC2-R11-HW | Sustained simultaneous radio input and optional common notifications | Hardware | NOT_RUN |

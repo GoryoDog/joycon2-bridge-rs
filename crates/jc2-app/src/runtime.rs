@@ -30,6 +30,8 @@ pub struct ControllerView {
     pub side: Side,
     pub state: String,
     pub reports: u64,
+    #[serde(default)]
+    pub report_rate_hz: Option<f64>,
     pub motion_samples: u64,
     pub motion_errors: u64,
     pub last_received_micros: u64,
@@ -60,6 +62,7 @@ impl ControllerView {
             side,
             state: "waiting".into(),
             reports: 0,
+            report_rate_hz: None,
             motion_samples: 0,
             motion_errors: 0,
             last_received_micros: 0,
@@ -301,12 +304,6 @@ impl Processor {
         {
             return Ok(());
         }
-        // An automatic magnetic sweep owns the first frame as well. Never
-        // leak a one-frame press or record it as normal input on replay.
-        self.start_auto(&report.controller_id, report.received_micros)?;
-        if self.sessions[&report.controller_id].sweep.is_some() {
-            return Ok(());
-        }
         self.report_watermarks
             .insert(report.controller_id.clone(), report.received_micros);
         if let Some(writer) = &mut self.recording {
@@ -326,6 +323,7 @@ impl Processor {
                 return Ok(());
             }
         };
+        self.start_auto(&id, report.received_micros);
         let view = self
             .snapshot
             .controllers
@@ -333,6 +331,21 @@ impl Processor {
             .or_insert_with(|| ControllerView::new(report.side));
         view.state = "streaming".into();
         view.reports += 1;
+        // Count intervals, not the first sample. Exclude setup, reconnect
+        // and stale time. Common reports and motion subsamples never enter.
+        let now = report.received_micros;
+        let epoch = &mut self.sessions.get_mut(&id).unwrap().rate_epoch;
+        if now.saturating_sub(view.last_received_micros) > self.config.input_timeout_ms * 1000 {
+            *epoch = None;
+            view.report_rate_hz = None;
+        }
+        let (start, count) = *epoch.get_or_insert((now, view.reports));
+        let elapsed = now.saturating_sub(start);
+        if elapsed >= 1_000_000 {
+            view.report_rate_hz =
+                Some((view.reports - count) as f64 * 1_000_000.0 / elapsed as f64);
+            *epoch = Some((now, view.reports));
+        }
         view.last_received_micros = report.received_micros;
         view.buttons = decoded.controls.buttons.iter().copied().collect();
         view.stick_raw = decoded.controls.stick_raw;
@@ -599,6 +612,8 @@ impl Processor {
             .or_insert(now);
         self.calibration.remove(id);
         let view = self.snapshot.controllers.get_mut(id).unwrap();
+        self.sessions.get_mut(id).unwrap().rate_epoch = None;
+        view.report_rate_hz = None;
         view.buttons.clear();
         view.magnetic_raw = None;
         view.magnetic_corrected = None;
@@ -1538,14 +1553,96 @@ mod tests {
         assert_eq!(p.decoders[&id].bias().origin, BiasOrigin::None);
     }
     #[test]
+    fn report_rate_counts_only_accepted_intervals_and_resets_at_boundaries() {
+        let mut p = Processor::new(
+            BridgeConfig::default(),
+            Box::new(RecordingSink::default()),
+            false,
+        )
+        .unwrap();
+        let id = ControllerId::from("joycon-left");
+        for n in 0..=100 {
+            let t = 6_000_000 + n * 10_000;
+            p.report(frame(Side::Left, t, false)).unwrap();
+            p.report(frame(Side::Left, t, true)).unwrap();
+            if n < 100 {
+                assert_eq!(p.snapshot.controllers[&id].report_rate_hz, None);
+            }
+        }
+        assert_eq!(p.snapshot.controllers[&id].report_rate_hz, Some(100.0));
+        assert_eq!(p.snapshot.controllers[&id].reports, 101);
+        p.tick(7_500_001).unwrap();
+        assert_eq!(p.snapshot.controllers[&id].report_rate_hz, None);
+        for n in 0..=134 {
+            p.report(frame(Side::Left, 10_000_000 + n * 7500, false))
+                .unwrap();
+        }
+        assert!((p.snapshot.controllers[&id].report_rate_hz.unwrap() - 133.3333).abs() < 0.001);
+        p.boundary(&id, 11_100_000, true).unwrap();
+        assert_eq!(p.snapshot.controllers[&id].report_rate_hz, None);
+    }
+
+    #[test]
+    fn automatic_magnetic_fit_never_requests_a_mode_change_or_blocks_either_side() {
+        use std::sync::atomic::Ordering;
+        let mut config = BridgeConfig::default();
+        config.mapping.magnetic_input = true;
+        config.mapping.auto_magnetic = true;
+        config.mapping.auto_gyro = true;
+        let sink = RecordingSink::default();
+        let mut p = Processor::new(config, Box::new(sink.clone()), false).unwrap();
+        let left = ControllerId::from("joycon-left");
+        let right = ControllerId::from("joycon-right");
+        for n in 0..360 {
+            let t = 1 + n * 20_000;
+            for side in [Side::Left, Side::Right] {
+                let sample = frame(side, t, n == 0);
+                let id = sample.controller_id.clone();
+                p.report(sample).unwrap();
+                assert!(!p.sessions[&id].signal.load(Ordering::Acquire));
+                assert_eq!(p.snapshot.controllers[&id].reports, n + 1);
+                assert_eq!(p.snapshot.controllers[&id].state, "streaming");
+            }
+            if n == 0 {
+                assert!(
+                    matches!(sink.events().last(),Some(OutputEvent::Gamepad{state}) if !state.buttons.is_empty())
+                );
+            }
+            let z = 2. * (n as f64 + 0.5) / 360. - 1.;
+            let r = (1. - z * z).sqrt();
+            let (sin, cos) = (n as f64 * 2.39996323).sin_cos();
+            let mut data = [0; 63];
+            for (b, v) in data[25..31]
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip([r * cos, r * sin, z])
+            {
+                b.copy_from_slice(&((v * 300.).round() as i16).to_le_bytes());
+            }
+            p.common(&right, t + 1, &data).unwrap();
+        }
+        assert!(p.config.controllers[1].magnetic_calibration.is_some());
+        assert!(p.config.controllers[0].magnetic_calibration.is_none());
+        assert!(p.sessions[&left].background.is_some());
+        p.check_calibration(60_000_002).unwrap();
+        assert!(p.sessions[&left].background.is_none());
+        assert_eq!(p.snapshot.controllers[&left].state, "streaming");
+        assert!(p.sessions[&left].gyro_attempted);
+        assert!(
+            matches!(sink.events().last(),Some(OutputEvent::Gamepad{state}) if state.buttons.is_empty())
+        );
+    }
+
+    #[test]
     fn common_sweep_pauses_only_its_source_and_keeps_prior_fit_on_timeout() {
         use std::sync::atomic::Ordering;
         let id = ControllerId::from("joycon-right");
         let mut config = BridgeConfig::default();
         config.mapping.magnetic_input = true;
-        config.mapping.auto_magnetic = true;
         let sink = RecordingSink::default();
         let mut p = Processor::new(config, Box::new(sink.clone()), false).unwrap();
+        p.start_sweep(&id, 0).unwrap();
         p.report(frame(Side::Right, 1, true)).unwrap();
         let signal = p.sessions[&id].signal.clone();
         assert!(signal.load(Ordering::Acquire));

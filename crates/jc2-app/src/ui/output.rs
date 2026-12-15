@@ -350,11 +350,11 @@ impl NativeApp {
                     self.mapping_dirty |= cols[1].add_enabled_ui(idle, |ui| {
                         widgets::switch_row(ui, "auto-magnetic", "Auto magnetic calibration", &mut mapping.auto_magnetic, effects).changed()
                     }).inner;
-                    caption(&mut cols[1], "Auto runs once on the first stream after startup if no fit is saved.");
+                    caption(&mut cols[1], "Auto uses available magnetic samples without pausing input.");
                 }
             });
             if self.config.mapping.magnetic_input && self.setup_open {
-                caption(ui, "Rotate on all axes during magnetic calibration. Input pauses on that side for up to 60 seconds.");
+                caption(ui, "Rotate on all axes. Only manual magnetic calibration pauses that side for up to 60 seconds.");
             }
             if self.setup_open {
                 caption(ui, "Hide setup to see sensor controls. Start with real controllers to calibrate.");

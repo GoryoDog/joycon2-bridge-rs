@@ -710,7 +710,9 @@ async fn initialize_and_stream(
                     deadline = tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
                     continue;
                 }
-                return Err(TransportError::Timeout(if watch.rearmed {
+                return Err(TransportError::Timeout(if collecting {
+                    "common input during manual magnetic calibration"
+                } else if watch.rearmed {
                     "packed controller input after restarting notifications"
                 } else if waiting_for_default && !streaming {
                     "no side input after 0x03/0x0a returned 0x02"

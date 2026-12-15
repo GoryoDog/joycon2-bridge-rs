@@ -120,12 +120,13 @@ pub fn launch(
             "presets",
             "optical",
             "sensors",
+            "diagnostics",
             "output",
         ]
         .contains(&options.state.as_str())
         {
             return Err(
-                "preview state must be setup, winusb, warning, oem, scanning, connected, mode, pressed, slider, presets, optical, sensors or output".into(),
+                "preview state must be setup, winusb, warning, oem, scanning, connected, mode, pressed, slider, presets, optical, sensors, diagnostics or output".into(),
             );
         }
         if !options.width.is_finite()
@@ -675,6 +676,7 @@ impl NativeApp {
                     side: controller.side,
                     state: "streaming".into(),
                     reports: 0,
+                    report_rate_hz: None,
                     motion_samples: 0,
                     motion_errors: 0,
                     last_received_micros: 0,
@@ -694,6 +696,23 @@ impl NativeApp {
                     last_error: None,
                 },
             );
+        }
+        if state == "diagnostics" {
+            self.page = Page::Diagnostics;
+            for view in snapshot.controllers.values_mut() {
+                view.connection_interval_us = Some(7500);
+                view.att_mtu = Some(512);
+                view.report_rate_hz = Some(if view.side == jc2_core::Side::Left {
+                    120.0
+                } else {
+                    132.5
+                });
+                view.reports = if view.side == jc2_core::Side::Left {
+                    1200
+                } else {
+                    1325
+                };
+            }
         }
         self.snapshot = Some(snapshot);
         if matches!(state, "slider" | "presets" | "optical" | "output") {

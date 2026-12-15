@@ -173,3 +173,7 @@ and the decision to start after the final scanner has released its USB lease.
 ## RC10 paired motion
 
 [Joy-Con pair and Paired gyro](rc10/output-normal.png) shows the right preference in the simulated 1120 × 780 native preview. Also reviewed compact and scaled output, setup, connected, mode, pressed and slider states. The three motion choices fit on a single row. Pointer tests exercise all three choices before Apply. No physical device or Steam session was used.
+
+## RC11 input rate
+
+The simulated diagnostics preview shows 120.0 Hz and 132.5 Hz alongside equal 7.50 ms BLE intervals. These are layout fixtures. The native rendering test checks those labels and values at normal, compact and 150 percent scale. The sensor view identifies manual collection as the only magnetic calibration that pauses input.

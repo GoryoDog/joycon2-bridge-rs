@@ -589,3 +589,23 @@ fn paired_gyro_selector_stages_each_choice_without_changing_profile() {
         assert!(app.mapping_dirty && !app.action_pending);
     }
 }
+
+#[test]
+fn diagnostics_distinguishes_actual_input_rate_from_connection_interval() {
+    for (width, height, scale) in [(1120., 780., 1.), (900., 660., 1.), (1120., 780., 1.5)] {
+        let (mut app, context) = preview("diagnostics", width, height, scale);
+        for i in 0..4 {
+            let _ = frame(&mut app, &context, i);
+        }
+        let output = frame(&mut app, &context, 4);
+        for label in [
+            "Input rate",
+            "BLE interval",
+            "120.0 Hz",
+            "132.5 Hz",
+            "7.50 ms",
+        ] {
+            assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text()==label && shape.clip_rect.contains_rect(t.visual_bounding_rect()))),"{label} at {width} / {scale}");
+        }
+    }
+}

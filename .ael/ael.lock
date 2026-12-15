@@ -46,10 +46,15 @@
           "signature_hash": "49b76023148a3e947cd2e3a0ba21a6cc661b860814dce7023d3ff2f9c1cba7ec",
           "body_hash": "246e12f3bc291ba1dd61b03ebfe287b7df646dbdc800f745e250b723c4fb66e4"
         },
+        "crates::jc2-app::src::runtime::tests::automatic_magnetic_fit_never_requests_a_mode_change_or_blocks_either_side": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "eb0fa5e862884ce83f22c782b33636f358db3a9a7777689008ba17144ee7fd46",
+          "body_hash": "52d5a60ae4a945e74bb4f887871144d011006f414da50a425d965a8587c2742d"
+        },
         "crates::jc2-app::src::runtime::tests::common_sweep_pauses_only_its_source_and_keeps_prior_fit_on_timeout": {
           "file": "crates/jc2-app/src/runtime.rs",
           "signature_hash": "c9d2a1d7941e0dd570adb6ce805ad65f0d9c17fbf6d62b3e6280edb233eca8aa",
-          "body_hash": "a444826e7f3a9adac91e5f79599e9494f368888f058a6a0b96a9148402c78cfa"
+          "body_hash": "7e667855e4493075d860617048ac5feda851b84d803d44e1c8f887d3d1dc6012"
         },
         "crates::jc2-app::src::ui::output::tests::confirmed_clear_is_inert_in_simulation_and_resets_only_one_real_peer_offline": {
           "file": "crates/jc2-app/src/ui/output.rs",
@@ -266,6 +271,11 @@
           "file": "crates/jc2-app/src/ui/motion.rs",
           "signature_hash": "374263489f05df69b3fd147d3ae187adbb78725a37882a5ec4ddfc71ae7268d8",
           "body_hash": "fe3e8bfa99fa6ff0bd0f0c70dabad0090dd6a056106f5cf68a080f855ce904dd"
+        },
+        "crates::jc2-app::src::ui::tests::diagnostics_distinguishes_actual_input_rate_from_connection_interval": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "1f578ba83f2ae363ce3dab9a3cda23325eb2cf5a0b7499e6bbc0b58564957e12",
+          "body_hash": "8fd71f781d362fc1b0e4fdb8c061be0a7c656fc246bce34e067cccf6cc25b033"
         },
         "crates::jc2-app::src::ui::tests::native_capture_events_drive_mode_press_and_slider_without_engine_work": {
           "file": "crates/jc2-app/src/ui/tests.rs",
@@ -757,6 +767,11 @@
           "file": "crates/jc2-app/src/runtime.rs",
           "signature_hash": "9bc4cf9e9515abbc0fd8472977fe89874bfa92c3383d31c0f1afdcabe74b08f6",
           "body_hash": "de3fdbbdde913fed8f549fbb9dccde5dce4fd5be95ea8bd3fad5e4bb0c8a8664"
+        },
+        "crates::jc2-app::src::runtime::tests::report_rate_counts_only_accepted_intervals_and_resets_at_boundaries": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "10a23109ed7649c34edc7d33d3e0ca1e669e535391fa5b4f1757268b77944c8a",
+          "body_hash": "e7f1c9ac274dbb4d0fc31a491ed2660638bf001e89b34e2fe31b8f0a3a10eb03"
         }
       }
     },

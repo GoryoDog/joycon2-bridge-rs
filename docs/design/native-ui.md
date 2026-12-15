@@ -108,7 +108,10 @@ Enable experimental **Magnetic input** while stopped and apply the change before
 starting the bridge. **Magnetometer** requests a sweep on that side. Rotate
 through all axes while that controller's output is suspended for up to 60 seconds.
 Automatic magnetic calibration is separately opt-in while stopped. With no stored
-fit it runs on the first stream after startup. Firmware support remains unverified.
+fit it listens for concurrent common data on the first stream after startup.
+It never switches the input mode. Firmware support remains unverified.
+The six-column Diagnostics grid separates measured Input rate in Hz from
+BLE interval in ms. An em dash marks a rate window still collecting data.
 Diagnostics can display raw XYZ and an accepted corrected vector. These values
 do not steer the pointer or supply a heading.
 
