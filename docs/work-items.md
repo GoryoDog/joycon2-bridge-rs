@@ -216,3 +216,21 @@ smoke and compact wake prompt checks passed. CI is required for publication.
 ## RC16
 
 Button and SYNC windows, pairing readback, challenge verification and an opt-in v28 rate control before the 05 comparison. Local Linux workspace 192 passed, packaging 17 passed, extractor 2 passed, mock smoke passed. Windows hardware NOT_RUN. See docs/trial.md.
+
+## Optical stick controls
+
+Integrator owns core mapping, model and settings, output button conversion,
+native binding selectors, AEL and verification for this change on 450438ff.
+
+Optical mouse uses right up/down for scroll, left/right for Back/Forward and
+press for middle click unless already customized. Direction bindings on either
+side replace that stick's WASD or pointer fallback in Keys & mouse. Optical mode
+keeps the left gamepad. Tilt must dominate the other axis for 24 ms at 45% of
+nominal range or the configured dead zone if higher. Press cancels pending and
+held tilt until release within 25% of center. Wheel repeat starts at 300 ms
+and continues every 90 ms on fresh reports.
+
+MOCK_VERIFIED with cargo test --workspace --all-targets --locked (197 passed,
+two ignored), cargo fmt --all -- --check and workspace Clippy with warnings
+denied on Linux and x86_64-pc-windows-msvc. Node packaging tests passed (17).
+Physical stick travel, Windows mouse delivery and click wobble are NOT_RUN.

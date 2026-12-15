@@ -664,7 +664,7 @@ impl.Bind(ref.constraint("uninstall_recovery")) {
 
 ael.Constraint("profile_routing") {
     title = "Explicit routing and neutral profile transitions"
-    statement = "New and saved Pro profiles expose left and right Joy-Con interfaces. In paired mode both receive the preferred IMU (right by default) with surviving-side fallback or independent IMUs by choice. Buttons and sticks retain physical ownership. Optical mode keeps left pad input and routes the right optical sensor and mouse buttons. Legacy mappings retain keyboard and mouse. Applying profiles releases held sources before accepting fresh observations. Named presets do not enable sensor learning."
+    statement = "New and saved Pro profiles expose left and right Joy-Con interfaces. In paired mode both receive the preferred IMU (right by default) with surviving-side fallback or independent IMUs by choice. Buttons and sticks retain physical ownership. Optical mode keeps left pad input and routes the right optical sensor and mouse buttons. Right stick defaults to vertical scrolling, horizontal back/forward and middle click with tilt suppression through recentering. Both sticks support four discrete direction bindings. Legacy mappings retain keyboard and mouse. Applying profiles releases held sources before accepting fresh observations. Named presets do not enable sensor learning."
     category = "policy"
     scope = [ref.component("app"), ref.component("core"), ref.component("output")]
 }
@@ -674,6 +674,9 @@ impl.Bind(ref.constraint("profile_routing")) {
         impl.symbol("saved_pro_migrates_and_motion_priority_never_swaps_controls", "crates/jc2-core/src/mapping.rs")
         impl.symbol("default_pad_merges_both_sides_and_retires_only_the_missing_source", "crates/jc2-core/src/mapping.rs")
         impl.symbol("switching_profiles_neutralizes_before_optical_and_does_not_replay_motion", "crates/jc2-core/src/mapping.rs")
+        impl.symbol("optical_stick_scrolls_by_time_and_navigates_once", "crates/jc2-core/src/mapping.rs")
+        impl.symbol("stick_click_blocks_wobble_until_neutral", "crates/jc2-core/src/mapping.rs")
+        impl.symbol("custom_directions_replace_analog_fallbacks", "crates/jc2-core/src/mapping.rs")
         impl.symbol("legacy_mapping_retains_keyboard_mouse", "crates/jc2-core/src/mapping.rs")
         impl.symbol("joycon_pair_imports_distinct_devices_and_routes_input_and_neutral", "crates/jc2-output/tests/viiper_protocol.rs")
         impl.symbol("switch2_pro_stream_preserves_controls_imu_and_neutral_on_close", "crates/jc2-output/tests/viiper_protocol.rs")

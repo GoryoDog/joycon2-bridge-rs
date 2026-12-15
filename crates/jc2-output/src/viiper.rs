@@ -631,6 +631,7 @@ fn gamepad_input(state: &GamepadState) -> Result<ns2pro::Ns2proInput> {
             Button::DpadRight => BUTTON_RIGHT,
             Button::Sl => BUTTON_GL,
             Button::Sr => BUTTON_GR,
+            Button::StickUp | Button::StickDown | Button::StickWest | Button::StickEast => 0,
         }
     });
     let [lx, ly] = state.left;

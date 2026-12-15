@@ -356,6 +356,21 @@
           "signature_hash": "00e59524405b60367946c8a5d7bcdc8f31e66356cfe0c60c47357462f7987300",
           "body_hash": "6a3313ec44185e5cde08f3ae35736daca2a6eab9b93bf5bf9dc5b023cec6fe97"
         },
+        "crates::jc2-core::src::mapping::tests::custom_directions_replace_analog_fallbacks": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "3a892e1ad899178b224de292f3406af2a3212fa12621c4da4408c8439ec0b47c",
+          "body_hash": "d8bd406a79c813a2c99522b02bf5c36ec76337687d0904db24e5703c7ed35186"
+        },
+        "crates::jc2-core::src::mapping::tests::optical_stick_scrolls_by_time_and_navigates_once": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "bccb7f9e1baf6c2425bd3dae664fd7ccc572571d8ae0f554d9ac5e82189a27f9",
+          "body_hash": "6ae67f782da478841162fd0782eb9954585e14eda16b50f0fd54aa3751ce00d0"
+        },
+        "crates::jc2-core::src::mapping::tests::stick_click_blocks_wobble_until_neutral": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "4dfb3f767c6324cddf41a335156ecf3f209f226481e17f2615ee012a09c8af73",
+          "body_hash": "0c62e99031877d31753a34f6b6c7aa67df9bc0b0e1b7c755f9aee661b76f7dd4"
+        },
         "crates::jc2-output::tests::viiper_protocol::joycon_pair_imports_distinct_devices_and_routes_input_and_neutral": {
           "file": "crates/jc2-output/tests/viiper_protocol.rs",
           "signature_hash": "6ebf3ff0c2dc4efea16939a36eb6a21227274ad63a9edabe331fbc3f854babc5",

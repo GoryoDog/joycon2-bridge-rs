@@ -103,7 +103,7 @@ impl NativeApp {
                     self.mapping_dirty |= gain.changed;
                     self.layout.controls.push(gain.track);
                     ui.add_space(8.0);
-                    caption(ui, "Right-side mouse bindings are shared with Keys & mouse.");
+                    caption(ui, "Default right stick: scroll up/down, back/forward, click for middle.");
                     self.mouse_bindings(ui, true);
                 }
                 OutputProfile::KeyboardMouse => {
@@ -126,6 +126,7 @@ impl NativeApp {
         };
         let active = &self.config.mapping;
         let mapping = MappingSettings {
+            optical_bindings: active.optical_bindings.clone(),
             gyro_source: active.gyro_source,
             auto_gyro: active.auto_gyro,
             magnetic_input: active.magnetic_input,
