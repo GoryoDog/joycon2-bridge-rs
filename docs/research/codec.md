@@ -1,5 +1,10 @@
 # Reviewed Joy-Con 2 codec contract
 
+See the [Japanese decoding guide and synthetic replay](joycon2-reports.md),
+[33 research findings and counterexamples](report-evidence.md), and
+[tracking issue #1](https://github.com/GoryoDog/joycon2-bridge-rs/issues/1).
+These research notes leave the runtime revision and hardware acceptance unchanged.
+
 ## Revision and attribution
 
 The runtime implements revision `phase3-2026-12-15-zero-length-reset`.

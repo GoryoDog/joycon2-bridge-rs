@@ -18,6 +18,12 @@ Owner authorization: 2026-12-15, initial Windows bridge, CI and release deployme
 Workers do not change another owner's files without a handoff. The integrator alone
 updates this record, shared APIs, manifests, the dependency lock and publication.
 
+## Follow-up research
+
+| ID | Work | Owner | Status |
+| --- | --- | --- | --- |
+| JC2-009 | [Input report algorithms](research/joycon2-reports.md) and [evidence register](research/report-evidence.md) | Integrator | Documented. Open investigations in [#1](https://github.com/GoryoDog/joycon2-bridge-rs/issues/1). Hardware acceptance remains NOT_RUN. |
+
 ## Published result
 
 [Public prerelease v0.1.0-rc.2](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.2)

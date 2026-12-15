@@ -90,6 +90,10 @@ Phase3 common report `0x05` and magnetic-vector interpretations remain separate
 research. The engine does not fuse interval-start acceleration with an assumed
 end-orientation reference; no such reference is asserted by the current model.
 
+The [report analysis guide](research/joycon2-reports.md) connects the wire
+layout to the Rust implementation. The [evidence register](research/report-evidence.md)
+tracks which sensor interpretations still require independent observations.
+
 To revise the interpretation, change the versioned codec/profile, add independent
 expected vectors, run the conformance and replay tests, and record the new
 evidence in AEL. Private captures remain local. Public CI uses synthetic and
