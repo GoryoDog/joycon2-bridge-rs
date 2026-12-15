@@ -19,7 +19,7 @@
 
 ### 通信と計算の根拠
 
-[公開コマンド表](https://github.com/ndeadly/switch2_controller_research/blob/master/commands.md)と[共通レポート表](https://github.com/ndeadly/switch2_controller_research/blob/master/hid_reports.md)に基づく実験です。既定は機能フラグ 0x37、入力モード 0x09。許可がある場合だけ 0x0C/02 と 0x0C/04 の bit 7 を立てます。対象ごとの 0x03/0A で収集中に 0x05 を選択し、終了時に左 0x07、右 0x08 に戻す要求を出します。これらの通知設定と本体内のセンサー融合の有無は別の問題です。
+[公開コマンド表](https://github.com/ndeadly/switch2_controller_research/blob/master/commands.md)と[共通レポート表](https://github.com/ndeadly/switch2_controller_research/blob/master/hid_reports.md)に基づく実験です。既定は機能フラグ 0x37、入力モードは左 0x07、右 0x08。0x09 は Pro コントローラー用で、Joy-Con 2 の初期化には使用しません。許可がある場合だけ 0x0C/02 と 0x0C/04 の bit 7 を立てます。対象ごとの 0x03/0A で収集中に 0x05 を選択し、終了時に左 0x07、右 0x08 に戻す要求を出します。これらの通知設定と本体内のセンサー融合の有無は別の問題です。
 
 共通特性から受けた 60 または 63 バイトの GATT ペイロードの 0x19 から符号付き 16 bit リトルエンディアンを 3 個読みます。全ゼロ、飽和、短縮を除外します。先頭値が 05 でも削りません。側別の姿勢から生成した等価磁場は使用しません。
 

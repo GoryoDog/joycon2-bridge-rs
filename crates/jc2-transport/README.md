@@ -70,6 +70,12 @@ bytes so Trouble requests ATT MTU 517 **before** discovery/startup. Only packed
 left/right characteristics are emitted as `RawReport` with `RawGatt` framing.
 The common input characteristic is not mislabeled as a packed report.
 
+For the v2 left and v13 right profiles, [Select Input Report](https://github.com/ndeadly/switch2_controller_research/blob/a3306b473acff0d6844fb1e288883a3940df0baf/commands.md#subcommand-0x0a---select-input-report)
+uses the physical [report IDs](https://github.com/ndeadly/switch2_controller_research/blob/a3306b473acff0d6844fb1e288883a3940df0baf/hid_reports.md#input-report-0x07)
+0x07 (L) or 0x08 (R). The old 0x09 payload selects a Pro Controller 2 format.
+The same side ID restores packed input after opt-in calibration. The 0x09/07
+player LED command belongs to a separate command namespace.
+
 `received_micros` is the host timestamp when this process consumes the GATT
 notification, using one monotonic epoch shared by adapter threads. It is not a
 sensor sample time or a measured radio latency. No 200 Hz or dual-controller rate
@@ -90,7 +96,7 @@ still require hardware characterization.
 - Normal transfer boundary/index behavior, Linux `btrtl.c` (GPL-2.0):
   <https://github.com/torvalds/linux/blob/master/drivers/bluetooth/btrtl.c>
 - The user-supplied normal `12_Bumble_JoyCon2_7p5ms_MTU.py` baseline establishes the
-  right startup sequence. Private device addresses and captures are not included.
+  right MTU and framing baseline. RC9 corrects the physical input selector. Private device addresses and captures are not included.
 - Public Switch2Native sources establish left generic-command UUID and the normal
   motion-configuration command; the repository's research provenance pins that
   GPL-3.0-only reference. No later firmware experiment is incorporated.

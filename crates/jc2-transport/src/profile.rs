@@ -1,6 +1,6 @@
 //! Normal GATT startup profiles. UUIDs are discovered; ATT handles are not fixed.
 //!
-//! The right profile follows the user's successful normal v12 MTU experiment.
+//! Use the v12 MTU and command framing with the report ID of the actual side.
 //! The left command characteristic is corroborated by the pinned Switch2Native
 //! source; its raw-HCI hardware acceptance is still NOT_RUN. No proprietary
 //! pairing/key-exchange or controller firmware modification is performed here.
@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::TransportError;
 
-pub const LEFT_PROFILE_ID: &str = "joycon2-left-gatt-v1";
-pub const RIGHT_PROFILE_ID: &str = "joycon2-right-gatt-v12";
+pub const LEFT_PROFILE_ID: &str = "joycon2-left-gatt-v2";
+pub const RIGHT_PROFILE_ID: &str = "joycon2-right-gatt-v13";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResponseCharacteristic {
@@ -38,6 +38,14 @@ pub struct GattProfile {
     /// Opaque vendor descriptor value, not a duration or a promise of report Hz.
     pub report_rate_value: u16,
     pub request_motion_configuration: bool,
+}
+
+// Input IDs on the physical BLE link are independent of the virtual pad.
+fn packed_id(side: Side) -> u8 {
+    match side {
+        Side::Left => 0x07,
+        Side::Right => 0x08,
+    }
 }
 
 impl GattProfile {
@@ -80,13 +88,19 @@ impl GattProfile {
             responses,
             report_rate_descriptor_uuid: "679d5510-5a24-4dee-9557-95df80486ecb".into(),
             feature_flags: 0x37,
-            input_mode: 0x09,
+            input_mode: packed_id(side),
             report_rate_value: 0x0085,
             request_motion_configuration: true,
         }
     }
 
     pub fn validate(&self) -> Result<(), TransportError> {
+        if self.input_mode != packed_id(self.side) {
+            return Err(TransportError::Configuration(format!(
+                "report 0x{:02x} is not the packed input for {:?} Joy-Con 2",
+                self.input_mode, self.side
+            )));
+        }
         if self.id.is_empty()
             || self.responses.is_empty()
             || self.responses.len() > 4
@@ -116,15 +130,18 @@ impl GattProfile {
     }
 
     pub(crate) fn select_for_calibration(&self, common: bool) -> ControllerCommand {
-        let id = if common {
-            5
-        } else {
-            match self.side {
-                Side::Left => 7,
-                Side::Right => 8,
-            }
-        };
-        ControllerCommand::new(3, 10, &[id, 0, 0, 0])
+        let id = if common { 0x05 } else { self.input_mode };
+        ControllerCommand::new(0x03, 0x0a, &[id, 0, 0, 0])
+    }
+
+    pub(crate) fn player_one_light(&self) -> Vec<u8> {
+        // Both halves represent the same logical player. This is the LED
+        // command family (0x09/07), independent of the report selector.
+        self.frame_command(&ControllerCommand::new(
+            0x09,
+            0x07,
+            &[1, 0, 0, 0, 0, 0, 0, 0],
+        ))
     }
 
     pub fn startup_commands(&self) -> Vec<ControllerCommand> {
@@ -132,7 +149,7 @@ impl GattProfile {
             ControllerCommand::new(0x0c, 0x02, &[self.feature_flags, 0, 0, 0]),
             ControllerCommand::new(0x11, 0x01, &[]),
             ControllerCommand::new(0x0c, 0x04, &[self.feature_flags, 0, 0, 0]),
-            ControllerCommand::new(0x03, 0x0a, &[self.input_mode, 0, 0, 0]),
+            self.select_for_calibration(false),
         ]
     }
 
@@ -221,10 +238,11 @@ pub(crate) fn response_payload(
         return None;
     }
     if body[1] != 1 {
-        return Some(Err(TransportError::Bluetooth(format!(
-            "controller rejected command 0x{expected_command:02x} (status 0x{:02x})",
-            body[1]
-        ))));
+        return Some(Err(TransportError::CommandRejected {
+            command: expected_command,
+            subcommand: expected_subcommand,
+            status: body[1],
+        }));
     }
     Some(Ok(&body[8..]))
 }
@@ -234,7 +252,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normal_right_startup_reproduces_documented_wire_bytes() {
+    fn right_startup_preserves_framing_and_selects_the_right_input() {
         let profile = GattProfile::for_side(Side::Right);
         let commands = profile.startup_commands();
         assert_eq!(
@@ -244,13 +262,41 @@ mod tests {
         assert_eq!(commands[1].bytes, [0x11, 0x91, 1, 1, 0, 0, 0, 0]);
         assert_eq!(
             commands[3].bytes,
-            [3, 0x91, 1, 0x0a, 0, 4, 0, 0, 9, 0, 0, 0]
+            [3, 0x91, 1, 0x0a, 0, 4, 0, 0, 8, 0, 0, 0]
         );
         let wire = profile.frame_command(&commands[0]);
         assert_eq!(&wire[..17], &[0; 17]);
         assert_eq!(&wire[17..], commands[0].bytes);
         assert_eq!(profile.report_rate_value.to_le_bytes(), [0x85, 0]);
         assert_eq!(GattProfile::for_side(Side::Left).command_prefix_bytes, 0);
+    }
+
+    #[test]
+    fn side_input_matches_its_characteristic_at_startup_and_after_calibration() {
+        for (side, id, prefix, uuid) in [
+            (Side::Left, 7, 0, "cc1bbbb5-7354-4d32-a716-a81cb241a32a"),
+            (Side::Right, 8, 17, "d5a9e01e-2ffc-4cca-b20c-8b67142bf442"),
+        ] {
+            let mut profile = GattProfile::for_side(side);
+            assert_eq!(profile.input_uuid, uuid);
+            let mut expected = vec![0; prefix];
+            expected.extend([3, 0x91, 1, 10, 0, 4, 0, 0, id, 0, 0, 0]);
+            assert_eq!(
+                profile.frame_command(&profile.startup_commands()[3]),
+                expected
+            );
+            assert_eq!(
+                profile.frame_command(&profile.select_for_calibration(false)),
+                expected
+            );
+            let mut light = vec![0; prefix];
+            light.extend([9, 0x91, 1, 7, 0, 8, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+            assert_eq!(profile.player_one_light(), light);
+            profile.input_mode = 9;
+            assert!(profile.validate().is_err());
+            profile.input_mode = if id == 7 { 8 } else { 7 };
+            assert!(profile.validate().is_err());
+        }
     }
 
     #[test]

@@ -486,6 +486,11 @@
           "signature_hash": "9592787b2b76129302851c7d22e05888cb1201ea0a4e273729ebeb20a1b5d2b1",
           "body_hash": "edaeee1c9b8e758f7ee396f079002fa022f33630bf9537e690e87e13a074afd1"
         },
+        "crates::jc2-app::src::runtime::tests::link_parameters_do_not_imply_input_and_recovery_clears_the_old_error": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "8e9c1a13864785f13825620366747909b466318949ab99e7003d35e680156f36",
+          "body_hash": "e04cfdbb977eb1bbfc3a085ed7480b7c3e23f976231e0e3c728c32bf518ec511"
+        },
         "crates::jc2-app::src::runtime::tests::recording_flush_failure_still_finalizes_lifecycle": {
           "file": "crates/jc2-app/src/runtime.rs",
           "signature_hash": "3c3ae4f472daab2200de74bab8423eefcab1caf458e4718f16540e502012efa9",
@@ -628,6 +633,11 @@
           "signature_hash": "543de92afa40fef994ec819eafcd9ff903ece6a59a65239ee182452ad3062f18",
           "body_hash": "45c009d4d260fc905bb8d80923f68d7b71b6cbc4a1eefdaaf1d0815f43cd808d"
         },
+        "crates::jc2-transport::src::native::tests::negative_selector_waits_for_real_input_without_masking_other_failures": {
+          "file": "crates/jc2-transport/src/native.rs",
+          "signature_hash": "55564c429af7afc7763b597f31c3a72609edd24efd56d70d379fb8f0ce22871c",
+          "body_hash": "ab778de237e6cd5e8c161ffc008f64f4f4f48de131fffffdf96e3003a25f7cf9"
+        },
         "crates::jc2-transport::src::native::tests::recovery_waits_for_the_recorded_connectable_address_and_kind": {
           "file": "crates/jc2-transport/src/native.rs",
           "signature_hash": "a2bd1e48942a7fd7337baf8fa4f4dd064ab582111718338e5826badf44fbbe17",
@@ -637,6 +647,16 @@
           "file": "crates/jc2-transport/src/native.rs",
           "signature_hash": "0ed873bf30f2a4b9e5dcc7dec6dbf9590257ed0c5245a517866e2fc227743727",
           "body_hash": "10aa33510ba5893050330a3f70875f72f200b16c8cdbcbdbd32c849cc595a57b"
+        },
+        "crates::jc2-transport::src::profile::tests::right_startup_preserves_framing_and_selects_the_right_input": {
+          "file": "crates/jc2-transport/src/profile.rs",
+          "signature_hash": "2cef0028354ab559a4260baef734af5d5d9b976c31d44c0321b1930afba5c2de",
+          "body_hash": "a1fec0c993a5a86f05f5d18826d9dfa5cdfd2f856a7eaf0bdfa652a93fdd604f"
+        },
+        "crates::jc2-transport::src::profile::tests::side_input_matches_its_characteristic_at_startup_and_after_calibration": {
+          "file": "crates/jc2-transport/src/profile.rs",
+          "signature_hash": "53f0f8ca31522ce2b8f22ffdb9c758a1ae2d681a55605bb24b0dd8b6ae4bf565",
+          "body_hash": "89627ea970428f38cdf9a41979f71bfca0209153de2436a78707b82b258391b0"
         }
       }
     },

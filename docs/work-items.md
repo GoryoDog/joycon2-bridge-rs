@@ -131,3 +131,13 @@ extractor tests passed. [Screen review](design/verification.md#rc8-continuous-di
 Hardware acceptance remains NOT_RUN.
 
 [RC8](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.8) is PUBLISHED_PRERELEASE at `e674c41`. Windows and Linux checks and the release artifact audit are CI_VERIFIED. See the [validation record](validation.md) for coverage and outstanding hardware checks.
+
+## RC9 · Joy-Con 2 startup report selection
+
+Integrator owns transport, runtime diagnostics, AEL, docs and release from
+caab03c. RC8 could negotiate a link but abort on 0x03/0x0a before any input.
+The new profiles use the side-specific input ID and request the first player
+light only after receiving packed data. MOCK_VERIFIED on Linux with 155
+workspace tests, two extractor tests and the separate VIIPER and driver
+bundle checks. No user logs or device identifiers are distributed. Physical
+streaming, indicator behavior and recovery remain NOT_RUN for RC9.

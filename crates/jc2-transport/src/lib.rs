@@ -234,6 +234,14 @@ pub enum TransportError {
     Firmware(String),
     #[error("Bluetooth operation failed: {0}")]
     Bluetooth(String),
+    #[error(
+        "controller rejected command 0x{command:02x}/0x{subcommand:02x} (response 0x{status:02x})"
+    )]
+    CommandRejected {
+        command: u8,
+        subcommand: u8,
+        status: u8,
+    },
     #[error("operation timed out: {0}")]
     Timeout(&'static str),
     #[error("input consumer stopped or remained blocked; acquisition was stopped")]
@@ -250,6 +258,7 @@ impl TransportError {
                 | Self::Usb(_)
                 | Self::Hci(_)
                 | Self::Bluetooth(_)
+                | Self::CommandRejected { .. }
                 | Self::Timeout(_)
         )
     }

@@ -229,3 +229,18 @@ for its configured peer. It disables scanning before initiating the connection,
 renegotiating MTU and reinitializing GATT. Recovery runs independently of GUI
 polling and the other radio. Engine stop cancels the wait. Unsupported firmware
 and configuration errors remain terminal.
+
+## Input startup and player light
+
+Physical report selection (0x03/0x0a) uses the UUID-matched side ID during startup
+and on return from common input. The controller may already provide its power-on
+default. Only an explicit 0x02 response to that startup selector permits waiting
+for this default. The bridge records the response, keeps the first-input timeout,
+and requires a 63-byte notification on the configured side handle. An ACK or
+a common report cannot mark the side streaming. A timeout restarts recovery.
+Other startup failures and calibration selection remain strict.
+
+After the first matching packet the worker schedules one write without response
+for player 1 on each half. Polling this write alongside input keeps the reader
+active. Neither an LED reply nor a write error can disconnect the input stream.
+The virtual controller report format and driver provisioning are unchanged.

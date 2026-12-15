@@ -486,7 +486,31 @@ async fn transact<const MTU: usize>(
         }
     })
     .await
-    .map_err(|_| TransportError::Timeout("Joy-Con command acknowledgement"))?
+    .map_err(|_| {
+        TransportError::Bluetooth(format!(
+            "timed out waiting for Joy-Con command 0x{:02x}/0x{:02x}",
+            command.id, command.bytes[3]
+        ))
+    })?
+}
+
+// The side-specific report is the power-on default. Only a negative
+// response to its explicit startup selection can fall back to observing it.
+// A missing ACK, a different command and calibration transitions stay strict.
+fn startup_response(response: Result<Vec<u8>, TransportError>) -> Result<bool, TransportError> {
+    match response {
+        Ok(_) => Ok(false),
+        Err(TransportError::CommandRejected {
+            command: 0x03,
+            subcommand: 0x0a,
+            status: 0x02,
+        }) => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+fn is_packed_input(handle: u16, input_handle: u16, len: usize, collecting: bool) -> bool {
+    !collecting && handle == input_handle && len == 63
 }
 
 async fn initialize_and_stream(
@@ -529,8 +553,9 @@ async fn initialize_and_stream(
         .write_characteristic(&control, &[1, 0])
         .await
         .map_err(ble)?;
+    let mut waiting_for_default = false;
     for startup in profile.startup_commands() {
-        transact(
+        let response = transact(
             client,
             &mut listener,
             &command,
@@ -539,7 +564,22 @@ async fn initialize_and_stream(
             &startup,
             options.command_timeout_ms,
         )
-        .await?;
+        .await;
+        if startup_response(response)? {
+            waiting_for_default = true;
+            let message = format!(
+                "{:?}: 0x03/0x0a returned 0x02 for report 0x{:02x}. Waiting for the default 63-byte input.",
+                binding.side, profile.input_mode
+            );
+            emit(
+                events,
+                TransportEvent::Diagnostic {
+                    adapter_id: binding.adapter_id.clone(),
+                    message,
+                },
+            )
+            .await?;
+        }
     }
     if profile.request_motion_configuration {
         match transact(
@@ -593,6 +633,19 @@ async fn initialize_and_stream(
     };
     let mut collecting = false;
     enable_notifications(client, &input).await?;
+    // One best-effort write per connection, polled alongside the reader only
+    // after the first complete side report. Never drain input to wait for an LED ACK.
+    let light = async {
+        let bytes = profile.player_one_light();
+        client
+            .write_characteristic_without_response(&command, &bytes)
+            .await
+    };
+    tokio::pin!(light);
+    let mut light_pending = command
+        .props
+        .any(&[CharacteristicProp::WriteWithoutResponse]);
+    let mut reported_bad_length = false;
     let mut streaming = false;
     let mut deadline =
         tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
@@ -617,9 +670,29 @@ async fn initialize_and_stream(
             deadline =
                 tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
         }
-        let notification = tokio::time::timeout_at(deadline, listener.next())
-            .await
-            .map_err(|_| TransportError::Timeout("packed controller input"))?;
+        let notification = tokio::select! {
+            biased;
+            _ = tokio::time::sleep_until(deadline) => {
+                return Err(TransportError::Timeout(if waiting_for_default && !streaming {
+                    "no side input after 0x03/0x0a returned 0x02"
+                } else if !streaming {
+                    "first 63-byte Joy-Con 2 input"
+                } else {
+                    "packed controller input"
+                }));
+            }
+            result = &mut light, if streaming && light_pending => {
+                light_pending = false;
+                if result.is_err() {
+                    let _ = events.try_send(TransportEvent::Diagnostic {
+                        adapter_id: binding.adapter_id.clone(),
+                        message: format!("{:?}: could not write player light", binding.side),
+                    });
+                }
+                continue;
+            }
+            value = listener.next() => value,
+        };
         let received_micros = host_micros();
         if notification.is_indication() {
             client.confirm_indication().await.map_err(ble)?;
@@ -641,7 +714,18 @@ async fn initialize_and_stream(
             }
             continue;
         }
-        if collecting || notification.handle() != input.handle {
+        let len = notification.as_ref().len();
+        if !is_packed_input(notification.handle(), input.handle, len, collecting) {
+            if !collecting && notification.handle() == input.handle && !reported_bad_length {
+                reported_bad_length = true;
+                let _ = events.try_send(TransportEvent::Diagnostic {
+                    adapter_id: binding.adapter_id.clone(),
+                    message: format!(
+                        "{:?}: expected 63 bytes on the side input, received {len}",
+                        binding.side
+                    ),
+                });
+            }
             continue;
         }
         if !streaming {
@@ -859,6 +943,32 @@ pub(crate) async fn run_scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn negative_selector_waits_for_real_input_without_masking_other_failures() {
+        for prefix in [0, 15] {
+            let parse = |id, sub, status| {
+                let mut bytes = vec![0; prefix];
+                bytes.extend([id, status, 1, sub, 0x10, 0x78, 0, 0]);
+                response_payload(&bytes, prefix, id, sub)
+                    .unwrap()
+                    .map(<[u8]>::to_vec)
+            };
+            assert!(startup_response(parse(3, 10, 2)).unwrap());
+            assert!(!startup_response(parse(3, 10, 1)).unwrap());
+            for (id, sub, status) in [(3, 10, 3), (3, 9, 2), (12, 2, 2), (17, 1, 2)] {
+                assert!(startup_response(parse(id, sub, status)).is_err());
+            }
+            assert!(startup_response(Err(TransportError::Timeout("ack"))).is_err());
+        }
+        // Neither ACKs, common notifications, nor truncated data prove a stream.
+        assert!(!is_packed_input(0x24, 0x0e, 8, false));
+        assert!(!is_packed_input(0x0a, 0x0e, 63, false));
+        assert!(!is_packed_input(0x0e, 0x0e, 62, false));
+        assert!(!is_packed_input(0x0e, 0x0e, 64, false));
+        assert!(!is_packed_input(0x0e, 0x0e, 63, true));
+        assert!(is_packed_input(0x0e, 0x0e, 63, false));
+    }
 
     #[test]
     fn advertisement_name_parser_checks_field_boundaries() {

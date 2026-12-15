@@ -488,6 +488,9 @@ impl Processor {
                     view.state = format!("{state:?}").to_lowercase();
                     if let Some(detail) = detail {
                         view.last_error = Some(detail);
+                    } else if state == AdapterState::Streaming {
+                        // Do not show an earlier disconnect as the current failure.
+                        view.last_error = None;
                     }
                 }
                 if matches!(
@@ -1362,6 +1365,54 @@ mod tests {
             bytes,
         }
     }
+    #[test]
+    fn link_parameters_do_not_imply_input_and_recovery_clears_the_old_error() {
+        let mut p = Processor::new(
+            BridgeConfig::default(),
+            Box::new(RecordingSink::default()),
+            false,
+        )
+        .unwrap();
+        for side in [Side::Left, Side::Right] {
+            let sample = frame(side, 101, true);
+            let id = sample.controller_id.clone();
+            let adapter_id = sample.adapter_id.clone();
+            let change = |state, detail| TransportEvent::State {
+                controller_id: Some(id.clone()),
+                adapter_id: adapter_id.clone(),
+                state,
+                detail,
+                mock: false,
+            };
+            p.event(
+                change(AdapterState::Disconnected, Some("startup failed".into())),
+                1,
+            )
+            .unwrap();
+            p.event(change(AdapterState::Discovering, None), 2).unwrap();
+            p.event(
+                TransportEvent::LinkParameters {
+                    controller_id: id.clone(),
+                    adapter_id: adapter_id.clone(),
+                    interval_us: 7500,
+                    peripheral_latency: 0,
+                    supervision_timeout_ms: 8000,
+                    att_mtu: 512,
+                },
+                3,
+            )
+            .unwrap();
+            let view = &p.snapshot.controllers[&id];
+            assert_eq!((view.reports, view.state.as_str()), (0, "discovering"));
+            assert!(view.last_error.is_some());
+            p.event(change(AdapterState::Streaming, None), 100).unwrap();
+            p.event(TransportEvent::Report(sample), 102).unwrap();
+            let view = &p.snapshot.controllers[&id];
+            assert_eq!((view.reports, view.state.as_str()), (1, "streaming"));
+            assert!(view.last_error.is_none());
+        }
+    }
+
     #[test]
     fn rescan_releases_only_the_disconnected_side_until_new_input() {
         let mut p = Processor::new(

@@ -41,6 +41,8 @@ CLI だけでも確認できます。
 
 接続後に片側が切れると、その側の押下を解除し、`Scanning to reconnect…` の表示で待機します。Joy-Con 2 がスリープしている場合は起こしてください。元の個体が接続可能な状態で再び見つかると、自動で接続を試みます。もう片側は引き続き使えます。エンジン起動後は GUI を閉じても待機を続け、`Stop` で終了します。
 
+RC8 で接続直後にランプが消えて `controller rejected command 0x03 (status 0x02)` が出た場合は、RC9 以降に上書きします。WinUSB や VIIPER の再設定は不要です。設定が保存済みなら `Start` を押し、Joy-Con 2 を起こします。入力を受信すると各 Joy-Con 2 にプレイヤー1のランプを点灯するよう要求します。`Diagnostics` で左右の `State` が `streaming` になり、`Reports` が増えることを確認してください。通信間隔と MTU の表示だけでは入力開始を確認できません。入力が始まらない場合は `Stop` 後の `last-run.json` で各側の `last_error` と `messages` を確認します。
+
 RC7 の `this HCI revision is outside the established RTL8761BU profile` には RC8 以降で上書きしてください。初期化で止まる場合は表示された manufacturer・HCI・revision・LMP の各値と、対象の USB ポートを確認します。
 
 複数台を接続してデバイスマネージャーに警告が出た場合は、`Refresh adapters` を押してください。現在接続中の対象は USB 通信が始まっていなくても一覧に表示し、Windows の問題コードがあれば `Code 10` などと表示します。ポートとインスタンス ID で個体を照合してください。標準 Bluetooth の個体は、起動失敗の警告があっても確認画面へ進めます。無効化、再起動待ち、ドライバ不明の場合はボタン横の理由を確認します。別の側に割り当て済みの機器は、元の側で `No adapter` を選んでから割り当て直してください。
