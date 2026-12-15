@@ -1,5 +1,30 @@
 # Validation record
 
+## Published v0.1.0-rc.5
+
+[Release 482752268](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.5) was published 2026-12-15 15:06 JST
+from `a3ee9110e961fb8db9ac0e216afc4fe5217d917a`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49475193031).
+The application and installer are unsigned.
+
+| Gate | CI_VERIFIED evidence |
+| --- | --- |
+| [Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49475193031/job/152304950671) | 138 workspace tests, 2 extractor tests and 17 Node tests passed. Formatting, Clippy, mock CLI and driver extraction passed. Strict AEL checked 55 entities, 223/223 public source symbols and 98/98 verifier anchors with no errors or warnings. |
+| [Windows Server 2022](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49475193031/job/152304950385) | 144 workspace tests, 2 extractor tests and 17 Node tests passed. Formatting, Clippy, native GUI build, PE imports and upstream catalog and filter signature checks passed. The packaged and installed CLI processed 60 reports, merged L/R and released the pad before desktop input. |
+| Native VIIPER | The separately gated test ran successfully on Windows with the packaged executable. It opened three streams and a synthetic USB/IP host. The host checked Switch 2 Pro identity, button, stick and IMU bytes and neutral state. No Windows driver was loaded. |
+| Installed Apps | A malformed test ledger blocked destructive cleanup with helper code 11. Retention and explicit purge both returned 0. The retained config hash matched and explicit purge preserved an unrelated file. |
+| [Source](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49475193031/job/152308450669) and [publication](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49475193031/job/152308950896) | [Independent audit](validation/rc5-artifact-audit.json) matched the tag and commit, checked the four public asset digests and lengths against workflow artifacts and regenerated checksums, verified all 61 runtime members and compared all 147 tracked source blobs with Git. |
+
+The integrator separately reran [both offline comparisons](research/accuracy.md)
+against the release revision. The 71,317 endpoint matches and the 14 quiet
+interval results reproduced. A synthetic v3 CLI replay checked the merged pad
+with a recorded bias, signed optical movement, unchanged legacy bindings,
+raw common XYZ and unchanged configuration files. [Native previews](design/verification.md)
+used simulated input.
+
+Hardware acceptance remains **NOT_RUN** for physical UB500 radios, actual
+motion and magnetic accuracy, optical tracking, Steam recognition and motion
+axes, G600 / G HUB coexistence, UAC and driver installation or recovery.
+
 ## Published v0.1.0-rc.4
 
 [Release 482717239](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.4)

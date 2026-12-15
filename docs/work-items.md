@@ -73,3 +73,7 @@ See [validation](validation.md) for the tested commit, CI and hardware limits.
 | JC2-R5-3 | Profile and calibration controls, previews and named presets | UI | MOCK_VERIFIED + native render review |
 | JC2-R5-4 | Routing, magnetic worker, calibration lifecycle, AEL and packaging | Integrator | IMPLEMENTED |
 | JC2-R5-HW | Physical L/R, firmware, optical tracking, Steam Input and G600 | Hardware | NOT_RUN |
+
+[RC5 validation](validation.md) records CI_VERIFIED software,
+PUBLISHED_PRERELEASE and the artifact audit for `a3ee911`.
+Hardware acceptance remains NOT_RUN.

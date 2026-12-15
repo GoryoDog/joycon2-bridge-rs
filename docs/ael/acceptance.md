@@ -234,3 +234,7 @@ silent removal for this constraint. The interactive and physical cases remain NO
   and [virtual pad protocol](../research/pad.md). Steam detection, axis signs,
   known-angle integrals, common reports, physical mouse and driver loading require
   separate hardware acceptance. No automatic gate promotes these to verified.
+
+[RC5 validation](../validation.md) records CI_VERIFIED software,
+PUBLISHED_PRERELEASE and the artifact audit for `a3ee911`.
+Hardware acceptance remains NOT_RUN.
