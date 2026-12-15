@@ -135,26 +135,33 @@ where
     command(transport, RESET, &[], timeout).await?;
     let version =
         LocalVersion::parse(&command(transport, READ_LOCAL_VERSION, &[], timeout).await?)?;
+    let identity = format!(
+        "manufacturer 0x{:04x}, HCI 0x{:02x}, revision 0x{:04x}, LMP 0x{:04x}",
+        version.manufacturer, version.hci_version, version.hci_revision, version.lmp_subversion
+    );
     if version.manufacturer != 0x005d {
-        return Err(TransportError::Firmware(
-            "USB ID matched UB500 but HCI manufacturer is not Realtek".into(),
-        ));
+        return Err(TransportError::Firmware(format!(
+            "Expected Realtek UB500 ({identity})"
+        )));
     }
-    if version.hci_version != 0x0b {
-        return Err(TransportError::Firmware(
-            "this HCI revision is outside the established RTL8761BU profile".into(),
-        ));
-    }
-    if version.lmp_subversion != 0x8761 {
-        // A normal downloaded image changes this version field. Do not force a
-        // drop-firmware command or overwrite a controller that is already running.
+    // btrtl.c: IC_INFO(lmp_subversion, hci_revision, hci_version, bus).
+    // Read Local Version returns version first, then the LE revision.
+    if version.lmp_subversion != 0x8761 && (0x0a..=0x0e).contains(&version.hci_version) {
+        // Patched firmware can advertise a newer Bluetooth core version.
+        // Do not send any vendor download commands to a running controller.
         return Ok(format!(
-            "Realtek firmware already running (HCI revision {:04x}, LMP {:04x}); no download performed",
-            version.hci_revision, version.lmp_subversion
+            "Realtek firmware already running ({identity}); no download performed"
         ));
     }
-    if version.hci_revision != 0x000a {
-        return Err(TransportError::Firmware("unsupported RTL8761 ROM/HCI revision; only the established RTL8761BU profile is enabled".into()));
+    if (
+        version.hci_version,
+        version.hci_revision,
+        version.lmp_subversion,
+    ) != (0x0a, 0x000b, 0x8761)
+    {
+        return Err(TransportError::Firmware(format!(
+            "Unsupported RTL8761BU profile ({identity}). No firmware was sent."
+        )));
     }
     let directory = options.firmware_directory.as_deref().ok_or_else(|| TransportError::Firmware(
         "cold RTL8761BU requires a configured firmware directory containing unmodified rtl8761bu_fw.bin (and optional rtl8761bu_config.bin)".into()
@@ -176,9 +183,9 @@ where
         }
     }
     let after = LocalVersion::parse(&command(transport, READ_LOCAL_VERSION, &[], timeout).await?)?;
-    if after.lmp_subversion == 0x8761 {
+    if after.manufacturer != 0x005d || after.lmp_subversion == 0x8761 {
         return Err(TransportError::Firmware(
-            "controller still reports ROM firmware after normal initialization".into(),
+            "could not confirm running Realtek firmware after initialization".into(),
         ));
     }
     command(transport, RESET, &[], timeout).await?;
@@ -305,7 +312,7 @@ mod tests {
             complete(
                 READ_LOCAL_VERSION,
                 0,
-                &[0x0b, 0x0a, 0, 0x0b, 0x5d, 0, 0x61, 0x87],
+                &[0x0a, 0x0b, 0, 0x0a, 0x5d, 0, 0x61, 0x87],
             ),
         ]);
         assert!(matches!(
@@ -313,5 +320,82 @@ mod tests {
             Err(TransportError::Firmware(_))
         ));
         assert_eq!(transport.writes.lock().unwrap().len(), 2);
+    }
+    #[tokio::test]
+    async fn ub500_cold_boot_and_warm_reopen_use_the_wire_order() {
+        let options = TransportOptions {
+            firmware_directory: Some(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release/firmware"),
+            ),
+            ..Default::default()
+        };
+        let running = [0x0a, 0xc6, 0xdf, 0x0a, 0x5d, 0, 0x22, 0xd9];
+        for rom in [0, 1] {
+            let mut replies = vec![
+                complete(RESET, 0, &[]),
+                complete(
+                    READ_LOCAL_VERSION,
+                    0,
+                    &[0x0a, 0x0b, 0, 0x0a, 0x5d, 0, 0x61, 0x87],
+                ),
+                complete(READ_ROM_VERSION, 0, &[rom]),
+            ];
+            let image =
+                firmware::load(options.firmware_directory.as_deref().unwrap(), rom).unwrap();
+            let count = image.payload.len() / 252 + 1;
+            for n in 0..count {
+                replies.push(complete(
+                    DOWNLOAD_FIRMWARE,
+                    0,
+                    &[if n == 0 { 0 } else { ((n - 1) % 127 + 1) as u8 }],
+                ));
+            }
+            replies.extend([
+                complete(READ_LOCAL_VERSION, 0, &running),
+                complete(RESET, 0, &[]),
+                complete(RESET, 0, &[]),
+                complete(READ_LOCAL_VERSION, 0, &running),
+            ]);
+            let hci = ScriptedHci::new(replies);
+            initialize_realtek(&hci, &options).await.unwrap();
+            assert!(
+                initialize_realtek(&hci, &options)
+                    .await
+                    .unwrap()
+                    .contains("already running")
+            );
+            let writes = hci.writes.lock().unwrap();
+            assert_eq!(writes[2], [0x6d, 0xfc, 0]);
+            assert_eq!(writes.len(), count + 7);
+            assert_eq!(writes[3][3], 0);
+            assert_ne!(writes[count + 2][3] & 0x80, 0);
+            let bytes: Vec<_> = writes[3..count + 3]
+                .iter()
+                .flat_map(|w| w[4..].iter().copied())
+                .collect();
+            assert_eq!(bytes, image.payload);
+        }
+    }
+
+    #[tokio::test]
+    async fn reversed_or_unrecognized_rom_never_receives_vendor_commands() {
+        for (ver, rev) in [(0x0b, 0x0a), (0x0a, 0x0e), (0x06, 0x0a)] {
+            let hci = ScriptedHci::new(vec![
+                complete(RESET, 0, &[]),
+                complete(
+                    READ_LOCAL_VERSION,
+                    0,
+                    &[ver, rev, 0, ver, 0x5d, 0, 0x61, 0x87],
+                ),
+            ]);
+            let detail = initialize_realtek(&hci, &TransportOptions::default())
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(detail.contains(&format!(
+                "HCI 0x{ver:02x}, revision 0x{rev:04x}, LMP 0x8761"
+            )));
+            assert_eq!(hci.writes.lock().unwrap().len(), 2);
+        }
     }
 }

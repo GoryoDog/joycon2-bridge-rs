@@ -214,3 +214,18 @@ absence of both nodes including phantom devices permits deletion of the pinned
 ledger file. Shared services and packages remain. Retained settings cannot
 substitute for the ledger. Purge targets known files via checked handles with
 no linked paths. Each deletion is final and a partial failure can be retried.
+
+## Continuous discovery and recovery
+
+Setup starts an independent worker per selected radio. A bounded event queue feeds
+a watch channel per side with up to 32 candidates. A unique open candidate or
+the saved address and type is selected after a 650 ms observation window.
+The UI waits for all workers to stop and release their USB leases before saving
+and starting the engine. Manual cancellation or an error disarms that start.
+
+While running, link loss or stalled reports retire only that source's held input.
+After the retry delay the affected worker opens fresh handles and passively scans
+for its configured peer. It disables scanning before initiating the connection,
+renegotiating MTU and reinitializing GATT. Recovery runs independently of GUI
+polling and the other radio. Engine stop cancels the wait. Unsupported firmware
+and configuration errors remain terminal.

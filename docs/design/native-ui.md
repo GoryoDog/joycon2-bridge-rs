@@ -147,7 +147,10 @@ UI discards cached inventory and scan results and requests fresh enumeration.
 A reported restart blocks physical setup, scanning and native start in that
 window. The reminder lasts only for the current GUI session.
 
-On Windows, **Find controller** becomes available for a uniquely selected
+On Windows, **Scan & auto-connect** waits for a matching Joy-Con 2 on each side.
+Both switches can be active. A manual stop disarms automatic startup for the group.
+The picker remains available during discovery. Engine recovery appears as
+**Scanning to reconnect** and ends on Stop. Each setup switch requires a uniquely selected
 WinUSB radio while the engine is idle. A blank firmware field uses the firmware
 shipped beside the executable. Virtual output setup stays separate
 from radio selection. Simulation disables hardware setup actions.

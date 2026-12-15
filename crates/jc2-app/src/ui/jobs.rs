@@ -1,16 +1,10 @@
 //! Background operations. The UI thread only posts work and drains completions.
 
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    sync::mpsc,
-};
+use std::{collections::BTreeMap, path::Path, sync::mpsc};
 
 use eframe::egui;
 use jc2_core::{BridgeConfig, ControllerId, MappingSettings};
-use jc2_transport::{
-    AdapterInfo, AdapterState, BluetoothAddress, TransportEvent, TransportOptions,
-};
+use jc2_transport::{AdapterInfo, BluetoothAddress};
 use serde::{Deserialize, Serialize};
 
 use crate::{ipc::Reply, storage};
@@ -128,7 +122,7 @@ pub(super) enum Completion {
     UsbChanged(Result<(String, bool), String>),
     Scan {
         controller: ControllerId,
-        result: Result<Vec<DiscoveredPeer>, String>,
+        result: Result<Option<BluetoothAddress>, String>,
     },
     PreferencesSaved(Result<(), String>),
     SetupOpened(Result<jc2_output::installer::ApplyReport, String>),
@@ -198,76 +192,6 @@ pub(super) fn load(config_path: &Path, state_dir: &Path) -> Completion {
         preferences,
         system: system_preferences(),
     }
-}
-
-pub(super) fn scan(
-    device_id: String,
-    firmware_directory: Option<PathBuf>,
-) -> Result<Vec<DiscoveredPeer>, String> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| error.to_string())?;
-    runtime.block_on(async move {
-        let (sender, mut receiver) = tokio::sync::mpsc::channel(256);
-        let worker = jc2_transport::spawn_scan(
-            jc2_core::AdapterId(device_id),
-            TransportOptions {
-                firmware_directory: firmware_directory.or_else(storage::bundled_firmware_directory),
-                ..Default::default()
-            },
-            8_000,
-            sender,
-        )
-        .map_err(|error| error.to_string())?;
-        let mut peers = BTreeMap::new();
-        let mut failure = None;
-        while let Some(event) = receiver.recv().await {
-            match event {
-                TransportEvent::Advertisement {
-                    peer, name, rssi, ..
-                } => {
-                    let key = format!("{}:{:?}", peer.address, peer.kind);
-                    let old_name = peers
-                        .get(&key)
-                        .and_then(|old: &DiscoveredPeer| old.name.clone());
-                    peers.insert(
-                        key,
-                        DiscoveredPeer {
-                            peer,
-                            name: name.or(old_name),
-                            rssi,
-                        },
-                    );
-                }
-                TransportEvent::State {
-                    state: AdapterState::Failed,
-                    detail,
-                    ..
-                } => {
-                    failure = detail;
-                    break;
-                }
-                TransportEvent::State {
-                    state: AdapterState::Stopped,
-                    ..
-                } => break,
-                _ => {}
-            }
-        }
-        worker.join().map_err(|error| error.to_string())?;
-        if let Some(error) = failure {
-            return Err(error);
-        }
-        let mut peers: Vec<_> = peers.into_values().collect();
-        peers.sort_by(|a, b| {
-            b.name
-                .is_some()
-                .cmp(&a.name.is_some())
-                .then_with(|| b.rssi.cmp(&a.rssi))
-        });
-        Ok(peers)
-    })
 }
 
 #[cfg(test)]

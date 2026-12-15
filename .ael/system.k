@@ -151,7 +151,7 @@ ael.Component("codec") {
 
 ael.Component("transport") {
     title = "Controller transport adapters"
-    statement = "The transport crate owns USB and Bluetooth communication, bounded reconnect behavior, device discovery, and deterministic mock observations."
+    statement = "The transport crate owns USB and Bluetooth communication, cancellable discovery, independent saved-peer recovery scans with bounded connection attempts, and deterministic mock observations."
     runtime = "in_process_rust_crate"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Uses canonical device identities and connection events." }
@@ -550,6 +550,11 @@ impl.Bind(ref.component("codec")) {
 impl.Bind(ref.component("transport")) {
     code = [impl.symbol("spawn_adapter", "crates/jc2-transport/src/lib.rs"), impl.symbol("open_adapter", "crates/jc2-transport/src/native.rs")]
     verified_by = [
+        impl.symbol("ub500_cold_boot_and_warm_reopen_use_the_wire_order", "crates/jc2-transport/src/hci.rs")
+        impl.symbol("reversed_or_unrecognized_rom_never_receives_vendor_commands", "crates/jc2-transport/src/hci.rs")
+        impl.symbol("unnamed_advertisements_distinguish_side_and_host_target", "crates/jc2-transport/src/native.rs")
+        impl.symbol("continuous_scan_waits_past_cli_limit_and_stops_on_request", "crates/jc2-transport/src/native.rs")
+        impl.symbol("recovery_waits_for_the_recorded_connectable_address_and_kind", "crates/jc2-transport/src/native.rs")
         impl.symbol("lease_prevents_duplicate_owners_but_allows_independent_adapters", "crates/jc2-transport/src/lib.rs")
         impl.symbol("disconnect_precedes_reconnected_reports_with_preserved_timestamps", "crates/jc2-transport/src/mock.rs")
         impl.symbol("rejects_malformed_firmware_before_any_download", "crates/jc2-transport/src/firmware.rs")
@@ -558,7 +563,7 @@ impl.Bind(ref.component("transport")) {
 
 ael.Constraint("explicit_adapter_setup") {
     title = "Explicit one-adapter setup"
-    statement = "The installer provisions verified VIIPER output on the owned virtual hub by default. Setup lists present UB500 devices by exact instance even without a working USB interface. The controller picker opens before scanning. Binding requires separate confirmation for one selected UB500. OEM BTHUSB requires a unique signed matching model and a machine record of the original package for exact restoration. Restoration requires explicit selection or an uninstall request with a matching machine receipt. Ambiguous or foreign bindings fail closed."
+    statement = "The installer provisions verified VIIPER output on the owned virtual hub by default. Setup lists present UB500 devices by exact instance even without a working USB interface. The controller picker opens before scanning. Concurrent setup scans release both radios before automatic start. Discovery uses side and saved peer identity. Ambiguous new matches require selection. Binding requires separate confirmation for one selected UB500. OEM BTHUSB requires a unique signed matching model and a machine record of the original package for exact restoration. Restoration requires explicit selection or an uninstall request with a matching machine receipt. Ambiguous or foreign bindings fail closed."
     category = "security"
     scope = [ref.component("app"), ref.component("release_tools")]
 }
@@ -574,6 +579,10 @@ impl.Bind(ref.constraint("explicit_adapter_setup")) {
     verified_by = [
         impl.symbol("confirmed_oem_radio_restores_its_original_package_only", "crates/jc2-app/src/winusb.rs")
         impl.symbol("binding_history_preserves_legacy_dwords_and_oem_identity", "crates/jc2-app/src/winusb/registry.rs")
+        impl.symbol("ambiguous_or_targeted_advertisements_require_selection_or_a_saved_match", "crates/jc2-app/src/ui/discovery.rs")
+        impl.symbol("discovery_ignores_unrelated_traffic_and_honors_cancellation", "crates/jc2-app/src/ui/discovery.rs")
+        impl.symbol("only_the_last_completed_scan_can_start_a_configured_bridge", "crates/jc2-app/src/ui/discovery.rs")
+        impl.symbol("rescan_releases_only_the_disconnected_side_until_new_input", "crates/jc2-app/src/runtime.rs")
         impl.symbol("controller_dropdown_opens_before_scan_and_selects_only_its_own_peer", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("hardware_changes_require_an_idle_engine", "crates/jc2-app/src/storage.rs")
         impl.symbol("present_parked_radio_survives_missing_interface_and_reordered_inventory", "crates/jc2-app/src/winusb/inventory.rs")

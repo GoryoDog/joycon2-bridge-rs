@@ -21,7 +21,7 @@ use jc2_core::{AdapterId, ControllerId, RawReport, Side};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 
-pub use native::enumerate_adapters;
+pub use native::{enumerate_adapters, joycon_advertisement};
 pub use profile::{GattProfile, ProfileRegistry};
 
 /// A durable USB instance/port identity, never an enumeration ordinal.
@@ -330,7 +330,20 @@ pub fn spawn_scan(
         ));
     }
     spawn_worker(adapter_id.clone(), move |shutdown| async move {
-        native::run_scan(adapter_id, options, duration_ms, events, shutdown).await;
+        native::run_scan(adapter_id, options, Some(duration_ms), events, shutdown).await;
+    })
+}
+
+/// Observe connectable advertisements until request_stop, with one USB open
+/// and one firmware bootstrap. The CLI's duration-limited scan remains separate.
+pub fn spawn_discovery(
+    adapter_id: AdapterId,
+    options: TransportOptions,
+    events: mpsc::Sender<TransportEvent>,
+) -> Result<AdapterWorker, TransportError> {
+    options.validate()?;
+    spawn_worker(adapter_id.clone(), move |shutdown| async move {
+        native::run_scan(adapter_id, options, None, events, shutdown).await;
     })
 }
 

@@ -23,13 +23,22 @@ allows a short drain before dropping handles. The event consumer must release a
 source's held input on `Disconnected`, `Failed` and `Stopped`.
 
 The host uses the physical adapter's public Bluetooth address. A bounded scan is
-available through `spawn_scan`; an idle adapter is required. Selecting a discovered
+available through `spawn_scan`. The GUI uses cancellable `spawn_discovery` on
+an idle adapter. It parses [Nintendo manufacturer data](https://github.com/ndeadly/switch2_controller_research/blob/master/bluetooth_interface.md#bluetooth-le-advertisements)
+to distinguish left (2067) and right (2066) without a local name. For a new
+automatic selection, host targeting and wake fields must be clear.
+After link loss, the engine passively scans for connectable reports matching the
+recorded address and type before retrying on the same adapter. Selecting a discovered
 address does not pair or authenticate the controller. This initial path uses the
 normal GATT initialization supported by the previous v12 experiment; it does not
 perform Nintendo proprietary pairing/key exchange. A controller requiring that
 state will produce an explicit connection/GATT failure.
 
 ## Realtek initialization
+
+The USB RTL8761BU entry in [Linux btrtl.c](https://linux.googlesource.com/linux/kernel/git/torvalds/linux/+/f1e50b1bcc2377f16574f891c8650def928647ee/drivers/bluetooth/btrtl.c)
+lists HCI revision before version. The cold Read Local Version response carries
+version 0x0a first, then revision 0x000b, with LMP subversion 0x8761.
 
 For a cold RTL8761BU, configure a directory containing unmodified vendor files:
 

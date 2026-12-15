@@ -2,19 +2,19 @@
 
 Joy-Con 2 の左右を Steam Input 向けの仮想 Switch 2 Pro コントローラーにまとめ、光学マウスやキーボードにも切り替えられる、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
 
-**このプレリリースは `0.1.0-rc.7` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
+**このプレリリースは `0.1.0-rc.8` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
 
-- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.7/joycon2-bridge-v0.1.0-rc.7-windows-x64-setup.exe)
-- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.7/joycon2-bridge-v0.1.0-rc.7-windows-x64.zip)
-- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.7)
+- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.8/joycon2-bridge-v0.1.0-rc.8-windows-x64-setup.exe)
+- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.8/joycon2-bridge-v0.1.0-rc.8-windows-x64.zip)
+- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.8)
 - [CI の実行結果](https://github.com/GoryoDog/joycon2-bridge-rs/actions)
 - [セットアップと運用](docs/setup.md)
 - [アーキテクチャ](docs/architecture.md) / [AEL の正本](.ael/system.k)
 - [検証結果と残る実機確認](docs/validation.md)
 
-![Native GUI with explicitly simulated controller state](docs/design/ub500/oem-normal.png)
+![Native GUI with explicitly simulated controller state](docs/design/ub500/scanning-normal.png)
 
-RC7 の設定画面です。左の Code 31 は切り替えの確認に進めます。右の Code 14 は Windows の再起動が必要です。左右の Bluetooth controller 欄は検索前から開けます。
+RC8 のスキャン待機画面（シミュレーション）です。接続後に片方が切れると、その側だけ自動で再スキャンします。
 
 RC4 以降は Windows から削除するときに、管理対象の UB500 を元の Bluetooth ドライバーに戻し、仮想デバイスを削除できます。設定と記録は既定で保持します。**RC3 以前に切り替えたアダプタは先に手動で復元してください。** [削除手順と対象範囲](docs/setup.md#8-アンインストール)
 
@@ -54,7 +54,7 @@ RC4 以降は Windows から削除するときに、管理対象の UB500 を元
 
 専用の UB500（2357:0604）を左右別々に選び、`Set up WinUSB` で表示されたポートと ID を確認してください。`Use WinUSB` を押すと管理者権限で対象の 1 台だけを BTHUSB から WinUSB に切り替えます。通常の Bluetooth 接続が切れるため、入力手段を別に確保してください。OEM 版の BTHUSB は、署名と機種を確認できる元のドライバーを記録してから切り替えます。戻す場合は `Restore Bluetooth` を使います。
 
-RTL8761BU ファームウェアを同梱しています。`Find controller` で対象を選択し、`Save setup` を実行します。RC5 以前と ZIP 版では `Set up output devices` も実行します。インストーラーとアプリ本体は未署名です。
+RTL8761BU ファームウェアを同梱しています。左右の `Scan & auto-connect` をオンにし、各 Joy-Con 2 の SYNC ボタンをランプが流れるまで長押しします。左右と仮想出力の設定がそろうと自動で保存し、接続を開始します。RC5 以前と ZIP 版では `Set up output devices` も実行します。インストーラーとアプリ本体は未署名です。
 
 統合研究 03 の P0 モデルは、[解析手順](docs/research/codec.md) に従って `replay --analyze-p0` で確認できます。
 

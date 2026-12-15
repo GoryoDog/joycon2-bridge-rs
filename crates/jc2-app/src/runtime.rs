@@ -1363,6 +1363,44 @@ mod tests {
         }
     }
     #[test]
+    fn rescan_releases_only_the_disconnected_side_until_new_input() {
+        let mut p = Processor::new(
+            BridgeConfig::default(),
+            Box::new(RecordingSink::default()),
+            false,
+        )
+        .unwrap();
+        let left = ControllerId::from("joycon-left");
+        let right = ControllerId::from("joycon-right");
+        p.report(frame(Side::Left, 10, true)).unwrap();
+        p.report(frame(Side::Right, 11, true)).unwrap();
+        let held = p.snapshot.controllers[&left].buttons.clone();
+        assert!(!held.is_empty() && !p.snapshot.controllers[&right].buttons.is_empty());
+        for (time, state) in [
+            (20, AdapterState::Disconnected),
+            (21, AdapterState::Reconnecting),
+            (22, AdapterState::Scanning),
+            (30, AdapterState::Connecting),
+            (40, AdapterState::Streaming),
+        ] {
+            p.event(
+                TransportEvent::State {
+                    controller_id: Some(right.clone()),
+                    adapter_id: "adapter-right".into(),
+                    state,
+                    detail: None,
+                    mock: false,
+                },
+                time,
+            )
+            .unwrap();
+            assert_eq!(p.snapshot.controllers[&left].buttons, held);
+            assert!(p.snapshot.controllers[&right].buttons.is_empty());
+        }
+        p.report(frame(Side::Right, 50, true)).unwrap();
+        assert!(!p.snapshot.controllers[&right].buttons.is_empty());
+    }
+    #[test]
     fn automatic_bias_is_session_only_and_manual_calibration_is_persistent() {
         let id = ControllerId::from("joycon-right");
         let mut config = BridgeConfig::default();

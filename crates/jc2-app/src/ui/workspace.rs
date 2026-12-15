@@ -137,6 +137,8 @@ impl NativeApp {
                         ui,
                         if running {
                             "Bridge is running"
+                        } else if !self.scanning.is_empty() {
+                            "Looking for Joy-Con 2"
                         } else if self.restart_required {
                             "Restart Windows to finish setup"
                         } else if complete {
@@ -147,6 +149,11 @@ impl NativeApp {
                     );
                     if self.preview() {
                         caption(ui, "Preview · simulated controllers · no device access");
+                    } else if !self.scanning.is_empty() {
+                        caption(
+                            ui,
+                            "Hold SYNC until the lights move. Switch off to stop scanning.",
+                        );
                     } else if self.snapshot.as_ref().is_some_and(|snapshot| snapshot.mock) {
                         caption(ui, "Simulation is active. No desktop input is sent.");
                     } else if self.restart_required && !running {
@@ -250,6 +257,7 @@ impl NativeApp {
                                 if self.setup_open { 156.0 } else { 224.0 },
                             )
                             .compact()
+                            .enabled(self.scanning.is_empty())
                             .quiet(),
                             effects,
                         )
@@ -299,6 +307,9 @@ impl NativeApp {
                 }
                 if self.setup_open {
                     ui.add_space(24.0);
+                    if self.capture.as_ref().is_some_and(|c| c.options.state == "scanning") {
+                        ui.scroll_to_cursor(Some(Align::BOTTOM));
+                    }
                     self.output_setup(ui);
                 } else if self.config.mapping.magnetic_input {
                     ui.add_space(8.0);
@@ -342,10 +353,24 @@ impl NativeApp {
                 "calibrating" => "Calibrating…",
                 "connecting" | "initializing" | "discovering" | "opening" => "Connecting…",
                 "reconnecting" => "Reconnecting…",
+                "scanning" => "Scanning to reconnect…",
                 "failed" => "Needs attention",
                 "stale" | "waiting" => "Waiting for input",
                 _ => "Not connected",
             });
+        let state = if let Some(job) = self.scanning.get(&controller.id) {
+            if job.stopping() {
+                "Stopping scan…"
+            } else if !job.ready() {
+                "Initializing UB500…"
+            } else {
+                "Scanning…"
+            }
+        } else if !self.running() && controller.bluetooth_address.is_some() {
+            "Selected"
+        } else {
+            state
+        };
         let effects = self.effects();
         ui.horizontal(|ui| {
             controller_icon(ui, controller.side);
@@ -385,21 +410,23 @@ impl NativeApp {
             ui.label(RichText::new("Adapter configuration is missing.").color(widgets::ERROR));
             return;
         };
-        let editable = !self.adapters_pending
+        let idle = !self.adapters_pending
             && self.loaded
             && self.status_known
             && !self.running()
-            && !self.action_pending
-            && self.scanning.is_empty();
+            && !self.action_pending;
+        let editable = idle && self.scanning.is_empty();
         ui.add_enabled_ui(editable, |ui| {
             self.adapter_picker(ui, adapter_index);
         });
         self.adapter_action(ui, adapter_index);
-        let searching = self.scanning.contains(&controller.id);
-        let device = self.config.adapters[adapter_index].device_id.clone();
-        let enabled = editable && !self.mock_mode && self.radio_ready(adapter_index);
-        let mut scan_requested = false;
-        ui.add_enabled_ui(editable, |ui| {
+        let searching = self.scanning.contains_key(&controller.id);
+        let stopping = self
+            .scanning
+            .get(&controller.id)
+            .is_some_and(|job| job.stopping());
+        let enabled = idle && !self.mock_mode && self.radio_ready(adapter_index);
+        ui.add_enabled_ui(editable || (searching && !stopping), |ui| {
             ui.add_space(8.0);
             caption(ui, "Bluetooth controller");
             let peers = self
@@ -414,9 +441,10 @@ impl NativeApp {
             };
             let label = |p: &super::DiscoveredPeer| {
                 format!(
-                    "{} · {}",
+                    "{} · {} · {} dBm",
                     p.name.as_deref().unwrap_or("Unnamed device"),
-                    p.peer.address
+                    p.peer.address,
+                    p.rssi
                 )
             };
             let selected = peers
@@ -446,6 +474,8 @@ impl NativeApp {
                                 "Turn off simulation to scan."
                             } else if !enabled {
                                 "Set up WinUSB to scan this side."
+                            } else if searching {
+                                "Scanning… Hold SYNC on this Joy-Con 2."
                             } else if self.peers.contains_key(&controller.id) {
                                 "No controllers found. Wake the controller and retry."
                             } else {
@@ -453,9 +483,10 @@ impl NativeApp {
                             },
                         );
                     }
-                    if ui
-                        .selectable_label(address.is_none(), "No controller")
-                        .clicked()
+                    if !searching
+                        && ui
+                            .selectable_label(address.is_none(), "No controller")
+                            .clicked()
                     {
                         clear = true;
                     }
@@ -467,13 +498,12 @@ impl NativeApp {
                             chosen = Some(peer.peer.clone());
                         }
                     }
-                    if enabled && ui.selectable_label(false, "Scan for controllers").clicked() {
-                        scan_requested = true;
-                    }
                     caption(ui, "Manual address in Connection details");
                 });
             self.layout.controls.push(picker.response.rect);
-            if let Some(peer) = chosen {
+            if searching && chosen.is_some() {
+                self.stop_scan(&controller.id, chosen);
+            } else if let Some(peer) = chosen {
                 self.set_controller_peer(
                     index,
                     &peer.address,
@@ -484,33 +514,48 @@ impl NativeApp {
             }
         });
         ui.add_space(8.0);
-        let clicked = widgets::button(
-            ui,
-            ("scan", &controller.id.0),
-            ButtonSpec::secondary(
-                if searching {
-                    "Looking for controllers…"
+        let recovering = view.as_ref().is_some_and(|v| v.state == "scanning") && self.running();
+        let mut on = (searching && !stopping) || recovering;
+        let changed = ui
+            .add_enabled_ui(!stopping && (searching || enabled), |ui| {
+                widgets::switch_row(
+                    ui,
+                    ("scan", &controller.id.0),
+                    if recovering {
+                        "Scanning to reconnect"
+                    } else {
+                        "Scan & auto-connect"
+                    },
+                    &mut on,
+                    effects,
+                )
+                .changed()
+            })
+            .inner;
+        if changed && !self.preview() {
+            if searching {
+                self.stop_scan(&controller.id, None);
+            } else if enabled {
+                self.scan_controller(ui.ctx(), index, adapter_index);
+            }
+        }
+        if recovering {
+            caption(ui, "Waiting for the saved controller. Stop ends recovery.");
+        } else if !self.running() && enabled {
+            let count = self.peers.get(&controller.id).map_or(0, Vec::len);
+            caption(
+                ui,
+                if searching && count > 1 {
+                    "Choose a controller from the list above."
+                } else if searching && controller.bluetooth_address.is_some() {
+                    "Waiting for the saved controller."
+                } else if searching && count > 0 {
+                    "Checking the controller. Select it above if needed."
+                } else if searching {
+                    "Hold SYNC until the lights move."
                 } else {
-                    "Find controller"
+                    "Starts the bridge when both sides are set."
                 },
-                200.0,
-            )
-            .compact()
-            .enabled(enabled),
-            effects,
-        )
-        .1;
-        if (clicked || scan_requested)
-            && enabled
-            && let Some(device) = device
-        {
-            self.scan_controller(
-                ui.ctx(),
-                controller.id.clone(),
-                device,
-                self.config.adapters[adapter_index]
-                    .firmware_directory
-                    .clone(),
             );
         }
         egui::CollapsingHeader::new("Connection details")

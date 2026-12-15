@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use bt_hci::controller::ExternalController;
-use jc2_core::{AdapterId, RawReport, ReportFormat};
+use jc2_core::{AdapterId, RawReport, ReportFormat, Side};
 use tokio::sync::{mpsc, watch};
 use trouble_host::prelude::*;
 
@@ -128,11 +128,12 @@ pub(crate) async fn run_adapter(
     mut shutdown: watch::Receiver<bool>,
 ) {
     let mut failed = false;
+    let mut rediscover = false;
     loop {
         if *shutdown.borrow() {
             break;
         }
-        let result = run_session(&binding, &options, &events, &mut shutdown).await;
+        let result = run_session(&binding, &options, &events, &mut shutdown, rediscover).await;
         if *shutdown.borrow() {
             break;
         }
@@ -163,6 +164,7 @@ pub(crate) async fn run_adapter(
                     .await;
                     break;
                 }
+                rediscover = true;
                 if state(&events, &binding, AdapterState::Reconnecting, None)
                     .await
                     .is_err()
@@ -227,11 +229,36 @@ async fn link_parameters(
     .await
 }
 
+// Only the engine owns recovery. Scan on the same fresh HCI host that
+// will initiate the connection. Never route advertisements through the UI.
+struct RecoveryScan {
+    expected: Address,
+    side: Side,
+    seen: tokio::sync::Notify,
+}
+
+impl EventHandler for RecoveryScan {
+    fn on_adv_reports(&self, reports: LeAdvReportsIter<'_>) {
+        use bt_hci::param::LeAdvEventKind::{AdvDirectInd, AdvInd};
+        for report in reports.flatten() {
+            if matches!(report.event_kind, AdvInd | AdvDirectInd)
+                && report.addr == self.expected.addr
+                && report.addr_kind == self.expected.kind
+                && joycon_advertisement(report.data).is_none_or(|(side, _)| side == self.side)
+            {
+                self.seen.notify_one();
+                break;
+            }
+        }
+    }
+}
+
 async fn run_session(
     binding: &AdapterBinding,
     options: &TransportOptions,
     events: &mpsc::Sender<TransportEvent>,
     shutdown: &mut watch::Receiver<bool>,
+    rediscover: bool,
 ) -> Result<(), TransportError> {
     state(events, binding, AdapterState::Opening, None).await?;
     let bootstrap = async {
@@ -268,7 +295,31 @@ async fn run_session(
             ..Default::default()
         },
     };
+    let recovery = RecoveryScan {
+        expected: peers[0],
+        side: binding.side,
+        seen: tokio::sync::Notify::new(),
+    };
     let operation = async {
+        if rediscover {
+            let mut scanner = Scanner::new(&mut central);
+            let config = ScanConfig {
+                filter_accept_list: &peers,
+                active: false,
+                interval: embassy_time::Duration::from_millis(100),
+                window: embassy_time::Duration::from_millis(100),
+                ..Default::default()
+            };
+            let scan = tokio::time::timeout(Duration::from_secs(10), scanner.scan(&config))
+                .await
+                .map_err(|_| TransportError::Timeout("starting recovery scan"))?
+                .map_err(ble)?;
+            state(events, binding, AdapterState::Scanning, None).await?;
+            recovery.seen.notified().await;
+            tokio::time::timeout(Duration::from_secs(2), scan.stop())
+                .await
+                .map_err(|_| TransportError::Timeout("stopping recovery scan"))?;
+        }
         state(events, binding, AdapterState::Connecting, None).await?;
         let connection = tokio::time::timeout(
             Duration::from_millis(options.connect_timeout_ms),
@@ -340,7 +391,7 @@ async fn run_session(
     let outcome = tokio::select! {
         biased;
         _ = cancelled(shutdown) => Ok(()),
-        result = runner.run() => Err(ble(result.err().map_or_else(|| "HCI runner ended".into(), |error| format!("{error:?}")))),
+        result = runner.run_with_handler(&recovery) => Err(ble(result.err().map_or_else(|| "HCI runner ended".into(), |error| format!("{error:?}")))),
         result = operation => result,
     };
     // Dropping the connection schedules HCI disconnect. Keep the same runner
@@ -633,7 +684,37 @@ fn advertisement_name(data: &[u8]) -> Option<String> {
     short_name
 }
 
+/// Parse Nintendo manufacturer data from a complete legacy AD payload.
+/// Returns side and whether this is open discovery (not another host's
+/// reconnection or console wake). No name, address prefix or RSSI inference.
+/// See ndeadly/switch2_controller_research, bluetooth_interface.md.
+pub fn joycon_advertisement(mut data: &[u8]) -> Option<(Side, bool)> {
+    let mut found = None;
+    while let Some((&len, rest)) = data.split_first() {
+        if len == 0 {
+            return rest.iter().all(|&b| b == 0).then_some(found).flatten();
+        }
+        let (field, tail) = rest.split_at_checked(len as usize)?;
+        data = tail;
+        if field[0] != 0xff {
+            continue;
+        }
+        let m = &field[1..];
+        if found.is_some() || m.len() != 26 || m[..7] != [0x53, 0x05, 1, 0, 3, 0x7e, 0x05] {
+            return None;
+        }
+        let side = match u16::from_le_bytes([m[7], m[8]]) {
+            0x2067 => Side::Left,
+            0x2066 => Side::Right,
+            _ => return None,
+        };
+        found = Some((side, m[11..18] == [0; 7]));
+    }
+    found
+}
+
 struct ScanEvents<'a> {
+    connectable_only: bool,
     adapter_id: &'a AdapterId,
     events: &'a mpsc::Sender<TransportEvent>,
 }
@@ -641,6 +722,9 @@ struct ScanEvents<'a> {
 impl EventHandler for ScanEvents<'_> {
     fn on_adv_reports(&self, reports: LeAdvReportsIter<'_>) {
         for report in reports.flatten() {
+            if self.connectable_only && report.event_kind != bt_hci::param::LeAdvEventKind::AdvInd {
+                continue;
+            }
             let kind = if report.addr_kind == AddrKind::PUBLIC {
                 BluetoothAddressKind::Public
             } else if report.addr_kind == AddrKind::RANDOM {
@@ -669,25 +753,44 @@ impl EventHandler for ScanEvents<'_> {
     }
 }
 
+async fn wait_for_scan_end(duration_ms: Option<u64>, shutdown: &mut watch::Receiver<bool>) {
+    if let Some(ms) = duration_ms {
+        tokio::select! {
+            _ = cancelled(shutdown) => {},
+            _ = tokio::time::sleep(Duration::from_millis(ms)) => {},
+        }
+    } else {
+        cancelled(shutdown).await;
+    }
+}
+
 pub(crate) async fn run_scan(
     adapter_id: AdapterId,
     options: TransportOptions,
-    duration_ms: u64,
+    duration_ms: Option<u64>,
     events: mpsc::Sender<TransportEvent>,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let mut cancellation = shutdown.clone();
     let operation = async {
-        let transport = open_adapter(&adapter_id.0).await?;
-        let detail = hci::initialize_realtek(&transport, &options).await?;
-        emit(
-            &events,
-            TransportEvent::Diagnostic {
-                adapter_id: adapter_id.clone(),
-                message: detail,
-            },
-        )
-        .await?;
+        let bootstrap = async {
+            let transport = open_adapter(&adapter_id.0).await?;
+            let message = hci::initialize_realtek(&transport, &options).await?;
+            emit(
+                &events,
+                TransportEvent::Diagnostic {
+                    adapter_id: adapter_id.clone(),
+                    message,
+                },
+            )
+            .await?;
+            Ok::<_, TransportError>(transport)
+        };
+        let transport = tokio::select! {
+            biased;
+            _ = cancelled(&mut shutdown) => return Ok(()),
+            result = tokio::time::timeout(Duration::from_secs(120), bootstrap) =>
+                result.map_err(|_|TransportError::Timeout("adapter initialization"))??,
+        };
         let controller = ExternalController::<_, 8>::new(transport);
         let mut resources: HostResources<PacketPool521, 1, 3> = HostResources::new();
         let stack = trouble_host::new(controller, &mut resources).build();
@@ -695,6 +798,7 @@ pub(crate) async fn run_scan(
         let mut central = stack.central();
         let mut scanner = Scanner::new(&mut central);
         let handler = ScanEvents {
+            connectable_only: duration_ms.is_none(),
             adapter_id: &adapter_id,
             events: &events,
         };
@@ -705,7 +809,12 @@ pub(crate) async fn run_scan(
                 window: embassy_time::Duration::from_millis(100),
                 ..Default::default()
             };
-            let session = scanner.scan(&config).await.map_err(ble)?;
+            let session = tokio::select! {
+                biased;
+                _ = cancelled(&mut shutdown) => return Ok(()),
+                result = tokio::time::timeout(Duration::from_secs(10), scanner.scan(&config)) =>
+                    result.map_err(|_|TransportError::Timeout("enabling BLE scan"))?.map_err(ble)?,
+            };
             emit(
                 &events,
                 TransportEvent::State {
@@ -717,11 +826,10 @@ pub(crate) async fn run_scan(
                 },
             )
             .await?;
-            tokio::select! {
-                _ = cancelled(&mut shutdown) => {},
-                _ = tokio::time::sleep(Duration::from_millis(duration_ms)) => {},
-            }
-            session.stop().await;
+            wait_for_scan_end(duration_ms, &mut shutdown).await;
+            tokio::time::timeout(Duration::from_secs(2), session.stop())
+                .await
+                .map_err(|_| TransportError::Timeout("stopping BLE scan"))?;
             Ok::<_, TransportError>(())
         };
         tokio::select! {
@@ -729,18 +837,7 @@ pub(crate) async fn run_scan(
             result = scan => result,
         }
     };
-    // A bounded bootstrap+scan deadline also covers a device that disappears
-    // before the scanner has had an opportunity to observe shutdown.
-    let result = tokio::select! {
-        biased;
-        _ = cancelled(&mut cancellation) => Ok(Ok(())),
-        result = tokio::time::timeout(Duration::from_millis(duration_ms + 120_000), operation) => result,
-    };
-    let detail = match result {
-        Ok(Ok(())) => None,
-        Ok(Err(error)) => Some(error.to_string()),
-        Err(_) => Some("adapter scan timed out".into()),
-    };
+    let detail = operation.await.err().map(|error| error.to_string());
     let state = if detail.is_some() {
         AdapterState::Failed
     } else {
@@ -787,5 +884,75 @@ mod tests {
                 0x11, 0
             ]
         );
+    }
+    #[test]
+    fn unnamed_advertisements_distinguish_side_and_host_target() {
+        let mut ad = [0u8; 31];
+        ad[..16].copy_from_slice(&[
+            2, 1, 6, 27, 255, 0x53, 5, 1, 0, 3, 0x7e, 5, 0x67, 0x20, 0, 1,
+        ]);
+        ad[23] = 15;
+        assert_eq!(joycon_advertisement(&ad), Some((Side::Left, true)));
+        for len in 0..31 {
+            assert!(joycon_advertisement(&ad[..len]).is_none());
+        }
+        ad[12] = 0x66;
+        assert_eq!(joycon_advertisement(&ad[3..]), Some((Side::Right, true)));
+        ad[17] = 1;
+        assert_eq!(joycon_advertisement(&ad), Some((Side::Right, false)));
+        ad[17] = 0;
+        ad[16] = 0x81;
+        assert_eq!(joycon_advertisement(&ad), Some((Side::Right, false)));
+        ad[12] = 0x69;
+        assert!(joycon_advertisement(&ad).is_none());
+        ad[12] = 0x66;
+        ad[5] = 0;
+        assert!(joycon_advertisement(&ad).is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn continuous_scan_waits_past_cli_limit_and_stops_on_request() {
+        let (tx, mut rx) = watch::channel(false);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(180), wait_for_scan_end(None, &mut rx))
+                .await
+                .is_err()
+        );
+        tokio::time::timeout(
+            Duration::from_secs(9),
+            wait_for_scan_end(Some(8000), &mut rx),
+        )
+        .await
+        .unwrap();
+        tx.send(true).unwrap();
+        tokio::time::timeout(Duration::from_millis(10), wait_for_scan_end(None, &mut rx))
+            .await
+            .unwrap();
+    }
+    #[tokio::test(start_paused = true)]
+    async fn recovery_waits_for_the_recorded_connectable_address_and_kind() {
+        use bt_hci::{FromHciBytes, param::LeAdvReports};
+        let recovery = RecoveryScan {
+            expected: Address::random([1, 0, 0, 0, 0, 2]),
+            side: Side::Right,
+            seen: tokio::sync::Notify::new(),
+        };
+        let report = |event, kind, last| {
+            let raw = [1, event, kind, last, 0, 0, 0, 0, 2, 0, 200];
+            let reports = LeAdvReports::from_hci_bytes_complete(&raw).unwrap();
+            recovery.on_adv_reports(reports.iter());
+        };
+        report(0, 0, 1); // Same bytes, wrong address type.
+        report(0, 1, 2); // Another right controller.
+        report(3, 1, 1); // Non-connectable.
+        assert!(
+            tokio::time::timeout(Duration::from_secs(120), recovery.seen.notified())
+                .await
+                .is_err()
+        );
+        report(0, 1, 1);
+        tokio::time::timeout(Duration::from_millis(10), recovery.seen.notified())
+            .await
+            .unwrap();
     }
 }

@@ -158,3 +158,14 @@ controller menus exist before discovery. The pointer regression in
 restart blocking, OEM review expiry, the scan prerequisite, selection of a
 random-address peer on the right, and clearing that selection. It never contacts
 a physical radio. Capture with `joycon2-bridge preview --state oem --output oem-normal.png`.
+
+## RC8 continuous discovery
+
+[Two active scan switches](ub500/scanning-normal.png) · [capture metadata](ub500/scanning-normal.json)
+
+Run `joycon2-bridge preview --state scanning --output scanning-normal.png`.
+The native preview uses simulated radios. Reviewed normal, compact and 150%
+layouts. The controller rows show independent switches, a SYNC hint, and
+a picker. The compact capture scrolls the controller group into view.
+The discovery tests cover cancellation, ambiguous candidates, identity changes,
+and the decision to start after the final scanner has released its USB lease.

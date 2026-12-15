@@ -40,6 +40,8 @@ export const RUNTIME_DOCUMENTS = [
 export const RUNTIME_REVIEW_ASSETS = [
   'docs/design/ub500/oem-normal.png',
   'docs/design/ub500/oem-normal.json',
+  'docs/design/ub500/scanning-normal.png',
+  'docs/design/ub500/scanning-normal.json',
   'docs/design/ub500/warning-compact.png',
   'docs/design/ub500/warning-compact.json',
   ...['output-normal','optical-compact','presets-normal','sensors-normal','slider-scaled'].flatMap(name => [`docs/design/rc5/${name}.png`, `docs/design/rc5/${name}.json`]),

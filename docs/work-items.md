@@ -119,3 +119,13 @@ Physical binding, recovery, virtual device creation and interoperability remain 
 [RC7](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.7)
 is PUBLISHED_PRERELEASE. See the [validation record](validation.md) for CI,
 published artifact verification and outstanding physical acceptance.
+
+## RC8 · discovery and independent recovery
+
+The integrator owns transport, engine regression tests, native UI, AEL, packaging
+and publication on the RC7 validation tree fbb5191. MOCK_VERIFIED on Linux with
+152 workspace tests, including cold and warm HCI transactions, simultaneous
+scan completion, cancellation, reconnect filtering and single-side input release.
+The separate native VIIPER synthetic host test, bundle verification and two
+extractor tests passed. [Screen review](design/verification.md#rc8-continuous-discovery).
+Hardware acceptance remains NOT_RUN.

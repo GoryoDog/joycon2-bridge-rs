@@ -35,7 +35,13 @@ CLI だけでも確認できます。
 1. エンジンを停止し、モックを無効にします。`Controllers` → `Connection setup · WinUSB` → `Refresh adapters` から左右どちらかの `USB adapter · UB500` を選びます。`Hide setup` と表示されていれば設定は開いています。
 2. `Set up WinUSB` でポート・IDを照合し、`Use WinUSB` を選択します。Windows の管理者確認後、専用 CLI が該当する 1 台だけを変更し、再検出します。すでに WinUSB の場合はそのまま進めます。
 3. `Ready to scan` を確認します。再起動が要求されたら Windows を再起動して再確認します。ポートを移動して ID が変わったときは再選択します。
-4. 対象の Joy-Con 2 を接続待機にして `Find controller` を押し、左右の `Bluetooth controller` プルダウンで候補を選びます。検索前に開くと準備方法を確認できます。`No controller` で選択を解除し、手入力は `Connection details` の `Bluetooth address` で行えます。もう片側も同様に行い、`Save setup` を押します。スキャン失敗時は通常権限での USB アクセス、チップの対応、他アプリの占有を確認してください。
+4. 左右の `Scan & auto-connect` をオンにします。各 Joy-Con 2 の SYNC ボタンをランプが流れるまで長押しします。待機に制限時間はありません。中止するには該当するスイッチをオフにします。
+5. 初回は左右ごとに接続待機中の候補が 1 台なら自動で選びます。同じ側が複数見つかったら `Bluetooth controller` で選びます。保存済みの個体は同じアドレスと種別を待ちます。交換時はスキャンを止めて `No controller` で解除します。手入力は `Connection details` で行えます。
+6. 両方の選択と仮想出力の設定が完了していれば、スキャン終了後に設定を保存し、エンジンを自動起動します。途中で手動停止した場合や出力の設定が残っている場合は、設定後に `Start` を押します。
+
+接続後に片側が切れると、その側の押下を解除し、`Scanning to reconnect…` の表示で待機します。Joy-Con 2 がスリープしている場合は起こしてください。元の個体が接続可能な状態で再び見つかると、自動で接続を試みます。もう片側は引き続き使えます。エンジン起動後は GUI を閉じても待機を続け、`Stop` で終了します。
+
+RC7 の `this HCI revision is outside the established RTL8761BU profile` には RC8 以降で上書きしてください。初期化で止まる場合は表示された manufacturer・HCI・revision・LMP の各値と、対象の USB ポートを確認します。
 
 複数台を接続してデバイスマネージャーに警告が出た場合は、`Refresh adapters` を押してください。現在接続中の対象は USB 通信が始まっていなくても一覧に表示し、Windows の問題コードがあれば `Code 10` などと表示します。ポートとインスタンス ID で個体を照合してください。標準 Bluetooth の個体は、起動失敗の警告があっても確認画面へ進めます。無効化、再起動待ち、ドライバ不明の場合はボタン横の理由を確認します。別の側に割り当て済みの機器は、元の側で `No adapter` を選んでから割り当て直してください。
 

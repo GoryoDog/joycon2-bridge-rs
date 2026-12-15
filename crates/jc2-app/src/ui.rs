@@ -2,6 +2,7 @@
 //! running when this window closes.
 
 mod adapters;
+mod discovery;
 mod jobs;
 mod motion;
 mod output;
@@ -11,7 +12,7 @@ mod widgets;
 mod workspace;
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -80,7 +81,8 @@ struct NativeApp {
     restart_required: bool,
     reveal_message: bool,
     peers: BTreeMap<ControllerId, Vec<DiscoveredPeer>>,
-    scanning: BTreeSet<ControllerId>,
+    scanning: BTreeMap<ControllerId, discovery::Scan>,
+    auto_start: bool,
     page: Page,
     appearance_open: bool,
     setup_open: bool,
@@ -109,6 +111,7 @@ pub fn launch(
             "winusb",
             "warning",
             "oem",
+            "scanning",
             "connected",
             "mode",
             "pressed",
@@ -121,7 +124,7 @@ pub fn launch(
         .contains(&options.state.as_str())
         {
             return Err(
-                "preview state must be setup, winusb, warning, oem, connected, mode, pressed, slider, presets, optical, sensors or output".into(),
+                "preview state must be setup, winusb, warning, oem, scanning, connected, mode, pressed, slider, presets, optical, sensors or output".into(),
             );
         }
         if !options.width.is_finite()
@@ -208,7 +211,8 @@ impl NativeApp {
             restart_required: false,
             reveal_message: false,
             peers: BTreeMap::new(),
-            scanning: BTreeSet::new(),
+            scanning: BTreeMap::new(),
+            auto_start: false,
             page: Page::Workspace,
             appearance_open: false,
             setup_open: true,
@@ -421,24 +425,6 @@ impl NativeApp {
         });
     }
 
-    fn scan_controller(
-        &mut self,
-        context: &egui::Context,
-        controller: ControllerId,
-        device_id: String,
-        firmware: Option<PathBuf>,
-    ) {
-        if self.preview() {
-            return;
-        }
-        self.peers.remove(&controller);
-        self.scanning.insert(controller.clone());
-        self.spawn(context, move || Completion::Scan {
-            controller,
-            result: jobs::scan(device_id, firmware),
-        });
-    }
-
     fn save_preferences(&mut self, context: &egui::Context) {
         if self.preview() {
             return;
@@ -574,20 +560,9 @@ impl NativeApp {
                     self.refresh_adapters(context);
                 }
                 Completion::Scan { controller, result } => {
-                    self.scanning.remove(&controller);
-                    match result {
-                        Ok(peers) => {
-                            let empty = peers.is_empty();
-                            self.peers.insert(controller, peers);
-                            if empty {
-                                self.message = Some((
-                                    "No controllers found. Wake the controller and try again."
-                                        .into(),
-                                    false,
-                                ));
-                            }
-                        }
-                        Err(error) => self.message = Some((error, true)),
+                    if self.finish_scan(controller, result) {
+                        self.auto_start = false;
+                        self.start_or_stop(context);
                     }
                 }
                 Completion::PreferencesSaved(result) => {
@@ -625,6 +600,7 @@ impl NativeApp {
 
     fn poll(&mut self, context: &egui::Context) {
         self.drain_jobs(context);
+        self.poll_scans();
         if self.preview() {
             return;
         }
@@ -643,9 +619,18 @@ impl NativeApp {
         self.loaded = true;
         self.status_known = true;
         self.mock_mode = true;
-        self.setup_open = matches!(state, "setup" | "winusb" | "warning" | "oem");
+        self.setup_open = matches!(state, "setup" | "winusb" | "warning" | "oem" | "scanning");
         if self.setup_open {
             self.prepare_adapter_preview(state == "winusb");
+            if state == "scanning" {
+                for (index, controller) in self.config.controllers.iter().enumerate() {
+                    self.adapters[index].driver = Some("WinUSB".into());
+                    self.scanning.insert(
+                        controller.id.clone(),
+                        discovery::Scan::preview(self.adapters[index].id.0.clone()),
+                    );
+                }
+            }
             if state == "oem" {
                 for (index, adapter) in self.adapters.iter_mut().enumerate() {
                     adapter.driver = Some("BTHUSB".into());
