@@ -159,6 +159,8 @@ streaming, indicator behavior and recovery remain NOT_RUN for RC9.
 
 | ID | Work | Owner | Status |
 | --- | --- | --- | --- |
-| JC2-R11-1 | Isolate passive automatic fitting from manual report mode changes | Integrator | MOCK_VERIFIED |
-| JC2-R11-2 | Measure accepted input per side and show BLE interval separately | Integrator | MOCK_VERIFIED / NATIVE_RENDER_REVIEWED |
+| JC2-R11-1 | Isolate passive automatic fitting from manual report mode changes | Integrator | CI_VERIFIED (mocks) |
+| JC2-R11-2 | Measure accepted input per side and show BLE interval separately | Integrator | CI_VERIFIED (mocks) / NATIVE_RENDER_REVIEWED |
 | JC2-R11-HW | Sustained simultaneous radio input and optional common notifications | Hardware | NOT_RUN |
+
+[RC11](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.11) is PUBLISHED_PRERELEASE at `4a721ee`. See the [validation record](validation.md) for the simulated comparison and outstanding hardware checks.

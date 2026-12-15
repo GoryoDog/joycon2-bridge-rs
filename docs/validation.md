@@ -1,5 +1,19 @@
 # Validation record
 
+## Published v0.1.0-rc.11
+
+[RC11](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.11) was published on 2026-12-15 at 18:45 JST from `4a721eec5c1a89873ba9e030371ea0d4c663ca23`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49509585359).
+
+| Gate | CI_VERIFIED evidence |
+| --- | --- |
+| [Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49509585359/job/152420526329) | 164 workspace tests, two extractor tests, 17 Node tests, CLI smoke and driver bundle check passed. AEL resolved all 127 verifier anchors. |
+| [Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49509585359/job/152420526692) | 173 workspace tests, two extractor tests, 17 Node tests, driver bundle check, simulated USB/IP host with native VIIPER and installer lifecycle passed. |
+| [Source](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49509585359/job/152424666795) and [publication](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49509585359/job/152425354645) | The [artifact audit](validation/rc11-artifact-audit.json) matched 171 tracked source files to Git, checked 69 runtime ZIP members and verified the tag and all four published hashes against downloaded workflow archives and the regenerated checksums. |
+
+A local processor comparison (MOCK_VERIFIED) supplied 16,000 synthetic reports per side every 7.5 ms over 120 seconds of simulated time. Both automatic calibration options and magnetic input were enabled, with no common samples and no radio. RC10 suppressed the first 8,001 reports per side during the sweep. RC11 accepted all 16,000 per side and never requested a report mode change. This exercise isolates application behavior. It cannot measure BLE packet loss or radio reliability.
+
+Hardware acceptance remains NOT_RUN. Verify sustained links on two UB500 adapters, compare measured input rates with magnetic input on and off, and check recovery, Steam Input and G600 coexistence.
+
 ## Published v0.1.0-rc.10
 
 [RC10](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.10) was published on 2026-12-15 at 18:11 JST from `9bbc8e2150f27440a7595ec24f6f0c739a32b3b3`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49503496403).
