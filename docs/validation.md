@@ -1,9 +1,25 @@
 # Validation record
 
-Date: 2026-12-15 JST. Candidate `0.1.0-rc.3` adds the model, versioned capture,
-explicit WinUSB provisioning and an offline installer. Local Linux tests
-passed (107 workspace Rust, 17 Node). See the matching Actions run for
-Windows installer checks. No physical hardware was accessed.
+## Published v0.1.0-rc.3
+
+Published 2026-12-15 13:25 JST. [Release 482675613](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.3)
+points at `0a864059fe779a0ba88385a81a9a1d9cb99d8fa5`.
+[All four jobs succeeded](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49461518077).
+The application and setup executable are unsigned. No driver was installed in CI.
+
+| Gate | Execution evidence |
+| --- | --- |
+| [Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49461518077/job/152260307249) | 107 workspace tests, 2 extractor tests, 17 Node tests, formatting, Clippy, CLI smoke, upstream extraction. AEL checked 52 entities, 207/207 symbols and 68/68 anchors with zero errors or warnings. |
+| [Windows Server 2022](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49461518077/job/152260306793) | 112 workspace tests, 2 extractor tests, 17 Node tests, formatting, Clippy, static CRT build, PE dependency inspection, package inspection. Inbox model test checks available INF models and rejects absent ones. |
+| Installation | The Inno installer installed into a fresh path with spaces. Every payload hash matched. The installed CLI processed 60 mock reports and neutralized, then the uninstaller removed the packaged files. Windows signature checks returned Valid for usbip2_ude.cat and usbip2_filter.sys with Microsoft Windows Hardware Compatibility Publisher. |
+| [Source](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49461518077/job/152263441052) and [publication](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49461518077/job/152263945344) | The tag points at the tested source. The four published sizes and digests matched the two workflow archives' payloads and their combined checksums. Independent local checks verified 46 runtime ZIP entries and all 119 tracked source blobs. [Audit JSON](validation/rc3-artifact-audit.json). |
+| Research | The local replay CLI recovered the Integrated 03 synthetic candidate [1370, −2541, 487]. Integrated 04 scaled axes were approximately [1368.54, −2538.56, 486.57]. Analysis on/off produced identical HID events. The original study corpus was not rerun. |
+| Recovery | [Earlier Windows run](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49460943967) detected a test reading the private state ownership marker. The regression now selects the sole JSONL capture alongside unrelated files. The corrected workflow passed without changing state-directory security. |
+
+[Native confirmation preview](validation/winusb.png) and [capture metadata](validation/winusb.json)
+use simulated adapters. Real UAC interaction, cross-class USB driver changes,
+non-elevated radio access, Bluetooth recovery, signed driver loading, radio
+timing and physical G600 / G HUB coexistence remain **NOT_RUN**.
 
 ## Historical RC2 evidence
 

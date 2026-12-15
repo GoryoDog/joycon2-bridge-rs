@@ -7,6 +7,9 @@ delivery, or device coexistence.
 
 ## RC3 additions
 
+The [RC3 validation record](../validation.md) records CI_VERIFIED software
+and installer results. Every physical check remains NOT_RUN.
+
 Motion provenance requires endpoint comparison, unchanged HID events,
 rejection of late 0x11/01 replies for 0x11/03, and replay of configuration
 and session boundaries. Explicit adapter setup requires a single verified
@@ -106,7 +109,7 @@ is `HARDWARE_VERIFIED`.
 
 The following results apply to RC2 revision `91165cc167bf3b8b840ad9cc14985d762f3be93f`.
 
-| ID | Acceptance criterion | Required evidence | Current RC2 execution evidence |
+| ID | Acceptance criterion | Required evidence | Historical RC2 execution evidence |
 | --- | --- | --- | --- |
 | AEL-01 | The canonical v0.2.0 schema compiles, owners do not overlap ambiguously, declared boundaries hold, and live bindings resolve. | Exact AEL version; strict check output; reviewed lock changes. | `CI_VERIFIED`: ordinary locked AEL gate passed in [Linux CI][linux]. |
 | CORE-01 | Mappings preserve button transitions and accumulated mouse deltas under deterministic event sequences. | Targeted tests with independently specified expected actions. | `MOCK_VERIFIED`: 12 core tests and the engine pipeline tests passed in [Linux][linux] and [Windows][windows] CI. |
@@ -178,6 +181,7 @@ this limitation until the individual case is performed and evidence is recorded.
 | HW-06 | VIIPER keyboard and mouse reports arrive through the intended owned virtual controller. | Explicit controller identity; endpoint configuration; observed key, button, wheel, and motion behavior. | `NOT_RUN` |
 | HW-07 | Sustained acquisition and output remain stable under GUI activity and reconnects. | Sample rates, dropped/invalid reports, queue bounds, latency distribution, CPU/memory, test duration. | `NOT_RUN` |
 | HW-08 | A clean supported Windows machine runs the packaged native application without a Python installation. | Package hash; native dependency inventory; application launch and connected input observation. | `NOT_RUN` |
+| HW-09 | Switch the selected inbox UB500 to WinUSB and back, leaving all other adapters and inputs intact. | Confirm one instance at a time, cancel UAC once, test standard-user scan and L/R reconnect, record any reboot, then restore and check Bluetooth, second adapter and G600. | `NOT_RUN` |
 
 No particular controller report rate or end-to-end latency is asserted by this
 register. Record workload and measurement methodology before comparing with any

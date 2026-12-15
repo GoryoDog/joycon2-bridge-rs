@@ -24,7 +24,7 @@ updates this record, shared APIs, manifests, the dependency lock and publication
 | --- | --- | --- | --- |
 | JC2-009 | [Input report algorithms](research/joycon2-reports.md) and [evidence register](research/report-evidence.md) | Integrator | Documented. Open investigations in [#1](https://github.com/GoryoDog/joycon2-bridge-rs/issues/1). Hardware acceptance remains NOT_RUN. |
 
-## Published result
+## Historical RC2 result
 
 [Public prerelease v0.1.0-rc.2](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.2)
 uses source `91165cc167bf3b8b840ad9cc14985d762f3be93f`.
@@ -45,3 +45,9 @@ release completes software implementation, automated acceptance and distribution
 | JC2-011 | Exact-instance inbox WinUSB switch and restore | Windows | NOT_RUN |
 | JC2-012 | Native confirmation, assignment and verification | UI | NOT_RUN |
 | JC2-013 | Capture/replay, transport correlation, elevation, AEL and installer | Integrator | NOT_RUN |
+| JC2-014 | Integrated 04 numeric export and per-peer calibration | Codec + UI + Integrator | NOT_RUN |
+
+[RC3](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.3)
+is published. Software and installer checks for JC2-010 through JC2-014
+passed in [run 49461518077](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49461518077).
+See [validation](validation.md) for the hardware boundary.
