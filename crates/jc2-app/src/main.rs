@@ -79,6 +79,9 @@ enum Command {
         /// One hour on both dedicated UB500s with temporary v26 RAM firmware.
         #[arg(long,conflicts_with_all=["mock","run_for_ms"])]
         trial: bool,
+        /// One hour of 05-only Joy-Con output with a targeted wireless wake attempt.
+        #[arg(long,conflicts_with_all=["trial","mock","run_for_ms"])]
+        soak05: bool,
         /// Open a private capture before starting either input worker.
         #[arg(long)]
         record_input: bool,
@@ -298,6 +301,7 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
             mock,
             run_for_ms,
             trial,
+            soak05,
             record_input,
         } => {
             let state = runtime::run_engine(runtime::EngineOptions {
@@ -305,7 +309,8 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
                 state_dir,
                 mock,
                 run_for_ms,
-                trial,
+                trial: trial || soak05,
+                soak05,
                 record_input,
             })?;
             print_json(&state)?;

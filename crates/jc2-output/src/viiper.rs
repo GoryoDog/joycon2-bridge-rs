@@ -29,6 +29,8 @@ pub struct ViiperConfig {
     pub legacy_pro: bool,
     #[serde(skip)]
     pub trial: bool,
+    #[serde(skip)]
+    pub soak_reports: Option<Arc<[std::sync::atomic::AtomicU64; 2]>>,
 }
 
 impl Default for ViiperConfig {
@@ -41,6 +43,7 @@ impl Default for ViiperConfig {
             operation_timeout_ms: 2_000,
             legacy_pro: false,
             trial: false,
+            soak_reports: None,
         }
     }
 }
@@ -451,6 +454,7 @@ impl Session {
             let pair = self.pair.insert(Arc::new(crate::joycon::Pair::start(
                 bus,
                 self.config.trial,
+                self.config.soak_reports.clone(),
             )?));
             for (endpoint, id) in &pair.endpoints {
                 if self.attachments.iter().any(|a| a.bus_id == *id) {
@@ -782,7 +786,7 @@ mod tests {
     }
     #[test]
     fn high_rate_joycon_output_does_not_wait_for_control_rpc() {
-        let pair = Arc::new(crate::joycon::Pair::start(7, true).unwrap());
+        let pair = Arc::new(crate::joycon::Pair::start(7, true, None).unwrap());
         let (sender, mut receiver) = requests::channel(1);
         // No control worker is servicing this channel.
         let mut sink = ViiperSink {

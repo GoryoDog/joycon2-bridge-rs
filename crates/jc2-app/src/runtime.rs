@@ -475,6 +475,37 @@ impl Processor {
     }
 
     pub fn event(&mut self, event: TransportEvent, now: u64) -> Result<(), String> {
+        let soak = self.trial.as_ref().is_some_and(|t| t.soak.is_some());
+        if soak
+            && let TransportEvent::Common {
+                controller_id,
+                adapter_id,
+                received_micros,
+                bytes,
+            } = &event
+        {
+            if !self
+                .config
+                .controllers
+                .iter()
+                .any(|c| c.id == *controller_id && c.adapter_id == *adapter_id)
+            {
+                return Err("Unexpected common source".into());
+            }
+            if !matches!(bytes.len(), 60 | 63)
+                || *received_micros > now
+                || now.saturating_sub(*received_micros) > self.config.input_timeout_ms * 1000
+                || self
+                    .report_watermarks
+                    .get(controller_id)
+                    .is_some_and(|t| received_micros <= t)
+            {
+                return self.tick(now);
+            }
+        }
+        if soak && matches!(event, TransportEvent::Report(_)) {
+            return Ok(());
+        }
         if let Some(t) = &mut self.trial {
             t.observe(&event, &self.snapshot, now)?;
         }
@@ -502,6 +533,42 @@ impl Processor {
                         .is_none_or(|t| received_micros > *t)
                 {
                     self.common(&controller_id, received_micros, &bytes)?;
+                    if soak {
+                        let id = &controller_id;
+                        let view = self.snapshot.controllers.get_mut(id).unwrap();
+                        let Some(frame) =
+                            jc2_codec::common::decode(id, view.side, received_micros, &bytes)
+                        else {
+                            return Ok(());
+                        };
+                        self.report_watermarks.insert(id.clone(), received_micros);
+                        let trial = self.trial.as_mut().unwrap();
+                        trial.activity(
+                            id,
+                            !view.buttons.iter().eq(frame.controls.buttons.iter()),
+                            view.stick_raw
+                                .iter()
+                                .zip(frame.controls.stick_raw)
+                                .any(|(a, b)| a.abs_diff(b) >= 32),
+                        );
+                        view.buttons = frame.controls.buttons.iter().copied().collect();
+                        view.stick_raw = frame.controls.stick_raw;
+                        view.state = "streaming".into();
+                        view.last_received_micros = received_micros;
+                        view.reports += 1;
+                        view.motion_samples += 1;
+                        if !view.config_origin.starts_with("05 nominal") {
+                            view.config_origin = "05 nominal ±2000 dps / ±8 g".into();
+                            view.calibration = "05 raw IMU · no saved bias applied".into();
+                        }
+                        view.gyro_rad_s =
+                            Some(frame.gyro.map(|v| (v as f64 * 2000. / 32767.).to_radians()));
+                        view.accel_m_s2 = Some(frame.accel.map(|v| v as f64 * 9.80665 / 4096.));
+                        let events =
+                            self.mapping
+                                .apply_sample(frame.controls, frame.gyro, frame.accel);
+                        self.output(events)?;
+                    }
                 }
             }
             TransportEvent::Report(report) => {
@@ -884,6 +951,7 @@ impl Processor {
 pub struct EngineOptions {
     pub record_input: bool,
     pub trial: bool,
+    pub soak05: bool,
     pub config_path: PathBuf,
     pub state_dir: PathBuf,
     pub mock: bool,
@@ -989,6 +1057,17 @@ fn mock_scenario(side: Side, duration_ms: u64) -> jc2_transport::mock::MockScena
 pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
     let _lock = storage::lock_idle_engine(&options.state_dir)?;
     let config = storage::load_config(&options.config_path)?;
+    if options.soak05
+        && (!options.trial || config.mapping.profile != jc2_core::OutputProfile::JoyConPair)
+    {
+        return Err("Select Joy-Con pair output for the 05 soak".into());
+    }
+    let soak = options.soak05.then(|| {
+        Arc::new([
+            std::sync::atomic::AtomicU64::new(0),
+            std::sync::atomic::AtomicU64::new(0),
+        ])
+    });
     if options.trial
         && (options.mock
             || options.run_for_ms.is_some()
@@ -1033,13 +1112,18 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
                 operation_timeout_ms: 1500,
                 legacy_pro: false,
                 trial: options.trial,
+                soak_reports: soak.clone(),
             })
             .map_err(|e| e.to_string())?,
         )
     };
     let mut processor = Processor::new(config, sink, options.mock)?;
     if options.trial {
-        processor.trial = Some(trial::Trial::new(&options.state_dir, &processor.snapshot)?);
+        processor.trial = Some(if let Some(counts) = soak {
+            trial::Trial::create(&options.state_dir, &processor.snapshot, Some(counts))?
+        } else {
+            trial::Trial::new(&options.state_dir, &processor.snapshot)?
+        });
     }
     if options.record_input {
         processor
@@ -2068,6 +2152,89 @@ mod tests {
             storage::load_config(&valid).unwrap().mode,
             OperatingMode::LeftControllerOnly
         );
+    }
+    #[test]
+    fn common_soak_is_exclusive_measures_output_and_releases_on_loss() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = Processor::new(
+            BridgeConfig::default(),
+            Box::new(RecordingSink::default()),
+            true,
+        )
+        .unwrap();
+        let counts = Arc::new(Default::default());
+        p.trial =
+            Some(trial::Trial::create(dir.path(), &p.snapshot, Some(Arc::clone(&counts))).unwrap());
+        let start = 10_000_000;
+        let left: ControllerId = "joycon-left".into();
+        let make = |side, time: u64, down: bool| {
+            let f = frame(side, time, false);
+            let mut bytes = vec![0; 63];
+            bytes[..4].copy_from_slice(&(time as u32).to_le_bytes());
+            bytes[6] = if down { 0x80 } else { 0 };
+            bytes[10..16].copy_from_slice(&[0, 8, 128, 0, 8, 128]);
+            bytes[53] = 16;
+            bytes[54] = 2;
+            TransportEvent::Common {
+                controller_id: f.controller_id,
+                adapter_id: f.adapter_id,
+                received_micros: time,
+                bytes,
+            }
+        };
+        for side in [Side::Left, Side::Right] {
+            p.event(make(side, start, true), start).unwrap();
+        }
+        assert_eq!(p.snapshot.controllers[&left].buttons, [Button::Zl]);
+        p.event(
+            TransportEvent::Report(frame(Side::Left, start + 1, false)),
+            start + 1,
+        )
+        .unwrap();
+        assert_eq!(p.snapshot.controllers[&left].reports, 1);
+        let t = p.trial.as_mut().unwrap();
+        assert!(t.probe(&left).hz400);
+        assert!(!t.tick(&mut p.snapshot, start).unwrap());
+        for i in 1..=400 {
+            let now = start + i * 2500;
+            p.event(make(Side::Left, now, true), now).unwrap();
+        }
+        counts[0].store(275, std::sync::atomic::Ordering::Relaxed);
+        p.trial
+            .as_mut()
+            .unwrap()
+            .tick(&mut p.snapshot, start + 1_000_000)
+            .unwrap();
+        assert_eq!(p.snapshot.controllers[&left].report_rate_hz, Some(400.));
+        let now = start + 1_000_001;
+        p.event(
+            TransportEvent::State {
+                adapter_id: "adapter-left".into(),
+                controller_id: Some(left.clone()),
+                state: AdapterState::Disconnected,
+                detail: None,
+                mock: true,
+            },
+            now,
+        )
+        .unwrap();
+        assert!(p.snapshot.controllers[&left].buttons.is_empty());
+        p.event(make(Side::Left, start, true), now).unwrap();
+        assert!(p.snapshot.controllers[&left].buttons.is_empty());
+        let t = p.trial.as_mut().unwrap();
+        assert!(t.tick(&mut p.snapshot, start + 3_600_000_000).unwrap());
+        t.finish(&p.snapshot, false).unwrap();
+        let path = std::fs::read_dir(dir.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let data = std::fs::read_to_string(path).unwrap();
+        assert!(data.lines().any(|line| {
+            let v: serde_json::Value = serde_json::from_str(line).unwrap();
+            v["hz"] == 400. && v["usbip_input_hz"] == 275. && v["changes_hz"] == 400.
+        }));
     }
     #[test]
     fn integrated_trial_crosses_all_phases_without_changing_profile() {

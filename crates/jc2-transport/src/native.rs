@@ -254,7 +254,12 @@ pub(crate) async fn run_adapter(
     {
         let result = async {
             let t = open_adapter(&binding.device_id).await?;
-            hci::restore(&t, probe.hz400).await
+            let stopped = if probe.advertising.load(SeqCst) {
+                hci::stop_search(&t).await
+            } else {
+                Ok(())
+            };
+            hci::restore(&t, probe.hz400).await.and(stopped)
         }
         .await;
         if result.is_ok() {
@@ -327,6 +332,7 @@ struct RecoveryScan<'a> {
     expected: Address,
     side: Side,
     sync_phase: std::sync::atomic::AtomicBool,
+    search_phase: std::sync::atomic::AtomicBool,
     seen: tokio::sync::Notify,
 }
 
@@ -339,12 +345,15 @@ impl EventHandler for RecoveryScan<'_> {
             let connectable = matches!(report.event_kind, AdvInd | AdvDirectInd);
             if let Some((log, local)) = self.diagnostic {
                 let sync = self.sync_phase.load(SeqCst);
+                let search = self.search_phase.load(SeqCst);
                 if !exact || !connectable {
                     // Redacted evidence only. Never promote nearby candidates to connection targets.
                     if fields.is_some_and(|(side, _)| side == self.side) {
                         protocol::stage(
                             log,
-                            if sync {
+                            if search {
+                                "search_candidate"
+                            } else if sync {
                                 "sync_candidate"
                             } else {
                                 "button_candidate"
@@ -362,7 +371,9 @@ impl EventHandler for RecoveryScan<'_> {
                 let target = wake_target(report.data, local);
                 protocol::stage(
                     log,
-                    if sync {
+                    if search {
+                        "search_advertisement"
+                    } else if sync {
                         "sync_advertisement"
                     } else {
                         "advertisement"
@@ -424,7 +435,12 @@ async fn run_session(
     if *shutdown.borrow() {
         return Ok(());
     }
-    let log = options.trial.as_ref().and_then(|p| p.protocol.as_ref());
+    let soak = options.trial.as_ref().filter(|p| p.soak.is_some());
+    let log = options.trial.as_ref().and_then(|p| {
+        p.protocol
+            .as_ref()
+            .or_else(|| p.soak.as_ref().filter(|_| purpose == Purpose::Start))
+    });
     // Never pass the diagnostic address to initialize_and_stream's registration path.
     let diagnostic = if let Some(log) = log {
         Some((log, hci::public_address(&transport).await?))
@@ -459,6 +475,7 @@ async fn run_session(
         expected: peers[0],
         side: binding.side,
         sync_phase: Default::default(),
+        search_phase: Default::default(),
         seen: tokio::sync::Notify::new(),
     };
     let operation = async {
@@ -487,6 +504,45 @@ async fn run_session(
             let mut detected = tokio::time::timeout(duration, recovery.seen.notified())
                 .await
                 .is_ok();
+            if !detected && let (Some(log), Some(probe)) = (log, soak) {
+                recovery.search_phase.store(true, SeqCst);
+                protocol::stage(log, "search_started", serde_json::json!({}));
+                probe.advertising.store(true, SeqCst);
+                let enabled = matches!(
+                    tokio::time::timeout(
+                        Duration::from_secs(2),
+                        wake::search(&stack, binding.peer.hci_octets()?)
+                    )
+                    .await,
+                    Ok(Ok(()))
+                );
+                if enabled {
+                    detected =
+                        tokio::time::timeout(Duration::from_secs(3), recovery.seen.notified())
+                            .await
+                            .is_ok();
+                }
+                let stopped = matches!(
+                    tokio::time::timeout(
+                        Duration::from_secs(2),
+                        stack.command(bt_hci::cmd::le::LeSetAdvEnable::new(false))
+                    )
+                    .await,
+                    Ok(Ok(()))
+                );
+                protocol::stage(
+                    log,
+                    "search_finished",
+                    serde_json::json!({"enabled":enabled,"disabled":stopped,"detected":detected}),
+                );
+                if !stopped {
+                    return Err(TransportError::Configuration(
+                        "Cannot confirm search stop. Reinsert this UB500.".into(),
+                    ));
+                }
+                probe.advertising.store(false, SeqCst);
+                recovery.search_phase.store(false, SeqCst);
+            }
             if !detected && let Some(log) = log {
                 recovery.sync_phase.store(true, SeqCst);
                 protocol::stage(log, "sync_prompt", serde_json::json!({"window_ms":10000}));
@@ -982,36 +1038,42 @@ async fn initialize_and_stream(
         )
         .await;
     }
-    let rate: Descriptor<[u8]> = client
-        .descriptor_by_uuid(&input, &gatt_uuid(&profile.report_rate_descriptor_uuid)?)
-        .await
-        .map_err(ble)?;
-    if let Some(log) = options.trial.as_ref().and_then(|p| p.protocol.as_ref()) {
-        let uuid = profile
-            .common_input_uuid
-            .as_ref()
-            .ok_or_else(|| ble("missing common UUID"))?;
-        let common = find_characteristic(client, &services, uuid).await?;
-        return protocol::run(
-            client,
-            &mut listener,
-            &input,
-            &common,
-            &command,
-            &responses,
-            profile,
-            &rate,
-            first_input,
-            log,
-            waiting_for_default,
-            options.trial.as_ref().is_some_and(|p| p.hz400),
-        )
-        .await;
+    let common_only = options.trial.as_ref().is_some_and(|p| p.soak.is_some());
+    if common_only {
+        let handle = input.cccd_handle.ok_or_else(|| ble("missing side CCCD"))?;
+        client.write_handle(handle, &[0, 0]).await.map_err(ble)?;
+    } else {
+        let rate: Descriptor<[u8]> = client
+            .descriptor_by_uuid(&input, &gatt_uuid(&profile.report_rate_descriptor_uuid)?)
+            .await
+            .map_err(ble)?;
+        if let Some(log) = options.trial.as_ref().and_then(|p| p.protocol.as_ref()) {
+            let uuid = profile
+                .common_input_uuid
+                .as_ref()
+                .ok_or_else(|| ble("missing common UUID"))?;
+            let common = find_characteristic(client, &services, uuid).await?;
+            return protocol::run(
+                client,
+                &mut listener,
+                &input,
+                &common,
+                &command,
+                &responses,
+                profile,
+                &rate,
+                first_input,
+                log,
+                waiting_for_default,
+                options.trial.as_ref().is_some_and(|p| p.hz400),
+            )
+            .await;
+        }
+        client
+            .write_descriptor(&rate, &profile.report_rate_value.to_le_bytes())
+            .await
+            .map_err(ble)?;
     }
-    client
-        .write_descriptor(&rate, &profile.report_rate_value.to_le_bytes())
-        .await
-        .map_err(ble)?;
     let common = async {
         if let (Some(_), Some(uuid)) = (&options.magnetic_request, &profile.common_input_uuid) {
             let ch = find_characteristic(client, &services, uuid).await?;
@@ -1028,7 +1090,20 @@ async fn initialize_and_stream(
             Ok(None)
         }
     };
-    let (common, output) = if let Some(probe) = &options.trial {
+    let (common, output) = if common_only {
+        let uuid = profile
+            .common_input_uuid
+            .as_ref()
+            .ok_or_else(|| ble("missing common UUID"))?;
+        let ch = tokio::time::timeout(Duration::from_secs(3), async {
+            let ch = find_characteristic(client, &services, uuid).await?;
+            enable_notifications(client, &ch).await?;
+            Ok::<_, TransportError>(ch)
+        })
+        .await
+        .map_err(|_| TransportError::Timeout("05 subscription"))??;
+        (Some(ch), None)
+    } else if let Some(probe) = &options.trial {
         let common = match tokio::time::timeout(Duration::from_secs(2), common).await {
             Ok(Ok(ch)) => ch,
             _ => {
@@ -1058,6 +1133,11 @@ async fn initialize_and_stream(
         (common.await?, None)
     };
     let common_handle = common.as_ref().map(|c| c.handle);
+    let input = if common_only {
+        common.as_ref().unwrap()
+    } else {
+        &input
+    };
     // Pin the optional GATT tasks across notification arrivals. Never consume
     // listener entries here or reset the side watchdog from a read response.
     let auxiliary = async {
@@ -1125,7 +1205,9 @@ async fn initialize_and_stream(
     };
     tokio::pin!(auxiliary);
     let mut collecting = false;
-    enable_notifications(client, &input).await?;
+    if !common_only {
+        enable_notifications(client, input).await?;
+    }
     // One best-effort write per connection, polled alongside the reader only
     // after the first complete side report. Never drain input to wait for an LED ACK.
     let light = async {
@@ -1170,13 +1252,13 @@ async fn initialize_and_stream(
                 if watch.may_rearm(streaming, collecting) {
                     let _ = events.try_send(TransportEvent::Diagnostic {
                         adapter_id: binding.adapter_id.clone(),
-                        message: format!("{:?}: no side input for {} ms, restarting notifications on this link", binding.side, options.input_timeout_ms),
+                        message: format!("{:?}: no control input for {} ms, restarting notifications on this link", binding.side, options.input_timeout_ms),
                     });
                     if let Some(p)=&options.trial{p.rearm_attempts.fetch_add(1,Relaxed);}
                     // Do not disable notifications on a marginal link. A lost ATT
                     // response is not a disconnect. Leave the listener and HCI
                     // runner alive through the 8 s supervision timeout.
-                    let rearm=tokio::time::timeout(Duration::from_secs(1),enable_notifications(client,&input)).await;
+                    let rearm=tokio::time::timeout(Duration::from_secs(1),enable_notifications(client,input)).await;
                     if !matches!(rearm,Ok(Ok(()))) {
                         if let Some(p)=&options.trial{p.rearm_errors.fetch_add(1,Relaxed);}
                         let _=events.try_send(TransportEvent::Diagnostic{adapter_id:binding.adapter_id.clone(),message:format!("{:?}: notification refresh not acknowledged, waiting for input or link loss",binding.side)});
@@ -1184,7 +1266,7 @@ async fn initialize_and_stream(
                     deadline = tokio::time::Instant::now() + Duration::from_secs(6);
                     continue;
                 }
-                return Err(TransportError::Timeout(if collecting {
+                return Err(TransportError::Timeout(if common_only {"05-only input"}else if collecting {
                     "common input during manual magnetic calibration"
                 } else if watch.rearmed {
                     "packed controller input after restarting notifications"
@@ -1213,9 +1295,39 @@ async fn initialize_and_stream(
         if notification.is_indication() {
             client.confirm_indication().await.map_err(ble)?;
         }
-        if options.magnetic_request.is_some() && Some(notification.handle()) == common_handle {
+        if (common_only || options.magnetic_request.is_some())
+            && Some(notification.handle()) == common_handle
+        {
             if let Some(probe) = &options.trial {
                 probe.notifications.fetch_add(1, Relaxed);
+            }
+            if common_only {
+                let bytes = notification.as_ref();
+                if !matches!(bytes.len(), 60 | 63) {
+                    continue;
+                }
+                let probe = options.trial.as_ref().unwrap();
+                probe.received.fetch_add(1, Relaxed);
+                watch.received();
+                if !streaming {
+                    if let Some((log, _)) = diagnostic {
+                        protocol::input(log, 1, bytes.len());
+                    }
+                    state(events, binding, AdapterState::Streaming, None).await?;
+                    streaming = true;
+                    first_input.notify_one();
+                }
+                deadline =
+                    tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
+                events
+                    .try_send(TransportEvent::Common {
+                        controller_id: binding.controller_id.clone(),
+                        adapter_id: binding.adapter_id.clone(),
+                        received_micros,
+                        bytes: bytes.to_vec(),
+                    })
+                    .map_err(|_| ble("05 control queue full"))?;
+                continue;
             }
             if collecting {
                 deadline =
@@ -1231,6 +1343,9 @@ async fn initialize_and_stream(
                     bytes: notification.as_ref().to_vec(),
                 });
             }
+            continue;
+        }
+        if common_only {
             continue;
         }
         let len = notification.as_ref().len();
@@ -1608,6 +1723,7 @@ mod tests {
             expected: Address::random([1, 0, 0, 0, 0, 2]),
             side: Side::Right,
             sync_phase: Default::default(),
+            search_phase: Default::default(),
             seen: tokio::sync::Notify::new(),
         };
         let report = |event, kind, last| {
@@ -1664,6 +1780,7 @@ mod tests {
             side: Side::Left,
             registration: true,
             sync_phase: Default::default(),
+            search_phase: Default::default(),
             seen: tokio::sync::Notify::new(),
         };
         let report = |pid, target| {
@@ -1703,6 +1820,7 @@ mod tests {
             side: Side::Left,
             registration: false,
             sync_phase: Default::default(),
+            search_phase: Default::default(),
             seen: tokio::sync::Notify::new(),
         };
         let mut bytes = vec![

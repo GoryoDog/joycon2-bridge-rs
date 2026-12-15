@@ -27,7 +27,7 @@ fn axes(b: &[u8], offset: usize) -> [i16; 3] {
 }
 
 // Host-time weighted stationary candidate, nominal 05 ranges only.
-fn rest(frames: &[&StudyFrame]) -> Option<[f64; 3]> {
+pub(super) fn rest(frames: &[&StudyFrame]) -> Option<[f64; 3]> {
     let mut a = [0.; 6];
     let mut squares = [0.; 6];
     let mut total = 0.;

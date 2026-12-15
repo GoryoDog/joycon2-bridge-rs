@@ -194,3 +194,5 @@ RC15 uses the trial and armed previews at 1120 × 780, 900 × 660 and 150%.
 The compact layout test checks visibility of a mixed wake and connecting prompt.
 
 RC16 trial and wake previews rendered at normal, compact and scaled sizes. Verify the independent experimental action, registration warning and accessible results directory.
+
+RC17 trial preview rendered at normal, compact and 150% scale. The compact test checks the separate 05 soak action. Verify connection prompts and live Steam input on hardware.

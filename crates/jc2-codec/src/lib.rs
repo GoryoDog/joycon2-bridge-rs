@@ -5,6 +5,7 @@
 //! motion-only errors preserve usable controls and never commit motion history.
 
 mod clock;
+pub mod common;
 mod error;
 mod framing;
 mod model;

@@ -141,7 +141,7 @@ ael.Component("core") {
 
 ael.Component("codec") {
     title = "Versioned report codec"
-    statement = "The codec crate validates controller payloads and decodes known report layouts using versioned constants and attributable protocol fixtures, distinguishing a zero-length motion envelope from a valid zero-duration motion block."
+    statement = "The experimental raw 05 decoder isolates side-specific controls and nominal IMU ranges from packed history. The codec crate validates controller payloads and decodes known report layouts using versioned constants and attributable protocol fixtures, distinguishing a zero-length motion envelope from a valid zero-duration motion block."
     runtime = "in_process_rust_crate"
     uses = [ael.Use(ref.component("core")) { purpose = "Returns canonical input values and device identities." }]
     forbids = [ref.component("transport"), ref.component("output"), ref.component("app")]
@@ -151,7 +151,7 @@ ael.Component("codec") {
 
 ael.Component("transport") {
     title = "Controller transport adapters"
-    statement = "The transport crate owns USB and Bluetooth communication, cancellable discovery, independent saved-peer recovery scans with bounded connection attempts, and deterministic mock observations. After a stall, refresh notifications once without disabling input and wait through link supervision. Recovery quickly targets the saved address. Only an explicit idle host registration with fresh open SYNC evidence may write the selected adapter address to one Joy-Con. Physical Joy-Con 2 input selects report 0x07 on the left and 0x08 on the right. Streaming and player light requests require a 63-byte notification on the matching side characteristic. Only the explicit dual-radio trial or idle protocol diagnostic may activate the pinned v26 volatile selector. The explicit short 400 Hz diagnostic alone may use v28. Both require payload and readback checks and restoration on shutdown. The isolated protocol diagnostic never opens output. Observe same-side mismatches without retargeting. Separate button attempts from prompted SYNC fallback. Inspect pairing count and host addresses without reading keys. Explicit registration verifies the AES challenge and the stored adapter after finalization. Trace saved-peer advertisements, redacted target classification, host connection request, link and first valid-length notifications in one session. Button wake also runs alone without registration. A guided motion capture waits for both radios, timestamps raw input before analysis and switches subscriptions on a shared 90-second schedule without applying candidates. Compare notification order, skip redundant stages on sustained overlap, separate ATT reads and restore temporary changes. Compare keepalive by side, separate concurrent common notifications from fallback reads, and evaluate calibration without changing input modes or saved coefficients."
+    statement = "The transport crate owns USB and Bluetooth communication, cancellable discovery, independent saved-peer recovery scans with bounded connection attempts, and deterministic mock observations. After a stall, refresh notifications once without disabling input and wait through link supervision. Recovery quickly targets the saved address. Only an explicit idle host registration with fresh open SYNC evidence may write the selected adapter address to one Joy-Con. Default physical Joy-Con 2 input selects report 0x07 on the left and 0x08 on the right. Normal streaming and player light requests require a 63-byte notification on the matching side characteristic. Only the explicit dual-radio trial or idle protocol diagnostic may activate the pinned v26 volatile selector. Only the explicit short 400 Hz diagnostic and 05 soak may use v28. In the soak only, disable the side CCCD and require 60 or 63 raw bytes on common for controls, liveness and player lights. For the initial scan only, follow an unsuccessful button window with one bounded Find Controller advertisement for the selected peer, stop it and prompt for SYNC if needed. Both require payload and readback checks and restoration on shutdown. The isolated protocol diagnostic never opens output. Observe same-side mismatches without retargeting. Separate button attempts from prompted SYNC fallback. Inspect pairing count and host addresses without reading keys. Explicit registration verifies the AES challenge and the stored adapter after finalization. Trace saved-peer advertisements, redacted target classification, host connection request, link and first valid-length notifications in one session. Button wake also runs alone without registration. A guided motion capture waits for both radios, timestamps raw input before analysis and switches subscriptions on a shared 90-second schedule without applying candidates. Compare notification order, skip redundant stages on sustained overlap, separate ATT reads and restore temporary changes. Compare keepalive by side, separate concurrent common notifications from fallback reads, and evaluate calibration without changing input modes or saved coefficients."
     runtime = "in_process_rust_crate"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Uses canonical device identities and connection events." }
@@ -163,7 +163,7 @@ ael.Component("transport") {
 
 ael.Component("output") {
     title = "Virtual HID output"
-    statement = "The output crate manages independent loopback Joy-Con HID endpoints, VIIPER reports, owned USBIP attachment, and scoped provisioning while keeping ordinary input processing unprivileged. Paired gamepad reports go directly to bounded HID sample queues without a control thread round trip."
+    statement = "The explicit 05 soak targets 2500 microseconds and counts completed full USB/IP input responses per side. The output crate manages independent loopback Joy-Con HID endpoints, VIIPER reports, owned USBIP attachment, and scoped provisioning while keeping ordinary input processing unprivileged. Paired gamepad reports go directly to bounded HID sample queues without a control thread round trip."
     runtime = "in_process_rust_crate"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Consumes mapped actions and reports output status." }
@@ -177,7 +177,7 @@ ael.Component("output") {
 
 ael.Component("app") {
     title = "Desktop application runtime"
-    statement = "The application crate composes the engine, command interface, local lifecycle control, and native egui desktop interface around shared Rust services. Local capture can be armed once before starting and preserves common notifications and side input during trials."
+    statement = "The application crate composes the engine, command interface, local lifecycle control, and native egui desktop interface around shared Rust services. An explicit one-hour dual-radio 05 soak uses common input exclusively, counts USB/IP input replies separately from radio notifications, and evaluates stationary and magnetic candidates without persistence. Local capture can be armed once before starting and preserves common notifications and side input during trials."
     runtime = "native_windows_executable"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Loads configuration and maps controller input." }
@@ -353,7 +353,7 @@ impl.Bind(ref.component("core").operation("retire_source")) { code = [impl.symbo
 impl.Bind(ref.invariant("source_owned_key_release")) { verified_by = [impl.symbol("last_source_owns_release_of_shared_key", "crates/jc2-core/src/mapping.rs")] }
 impl.Bind(ref.component("app")) {
     code = [impl.symbol("Processor", "crates/jc2-app/src/runtime.rs"), impl.symbol("ensure_private_directory", "crates/jc2-app/src/windows_privacy.rs")]
-    verified_by = [impl.symbol("sync_input_cannot_pass_button_wake", "crates/jc2-app/src/protocol.rs"), impl.symbol("rate_requires_both_link_and_advancing_reports", "crates/jc2-app/src/protocol.rs"), impl.symbol("wake_evidence_keeps_missing_advertisements_separate_from_link_failure", "crates/jc2-app/src/protocol.rs"), impl.symbol("motion_capture_separates_streams_and_rejects_missing_rest", "crates/jc2-app/src/runtime/study.rs"), impl.symbol("order_inference_needs_both_controls_and_both_orders", "crates/jc2-app/src/protocol.rs"), impl.symbol("recording_in_trial_preserves_first_common_and_side_reports", "crates/jc2-app/src/runtime.rs"), impl.symbol("heavy_input_preserves_both_streams_and_measures_queue_delay", "crates/jc2-app/src/runtime.rs"), impl.symbol("integrated_trial_crosses_all_phases_without_changing_profile", "crates/jc2-app/src/runtime.rs"), impl.symbol("link_parameters_do_not_imply_input_and_recovery_clears_the_old_error", "crates/jc2-app/src/runtime.rs"), impl.symbol("full_mock_pipeline_decodes_both_controllers_and_releases_output", "crates/jc2-app/src/runtime.rs"), impl.symbol("command_output_failure_latches_terminal_state", "crates/jc2-app/src/runtime.rs"), impl.symbol("recording_flush_failure_still_finalizes_lifecycle", "crates/jc2-app/src/runtime.rs"), impl.symbol("failed_save_stays_dirty_and_shutdown_persists_last_command", "crates/jc2-app/src/runtime.rs")]
+    verified_by = [impl.symbol("targeted_search_is_not_a_button_wake", "crates/jc2-app/src/protocol.rs"), impl.symbol("common_soak_is_exclusive_measures_output_and_releases_on_loss", "crates/jc2-app/src/runtime.rs"), impl.symbol("soak_uses_a_stationary_tail_and_never_enables_reads", "crates/jc2-app/src/runtime/trial.rs"), impl.symbol("sync_input_cannot_pass_button_wake", "crates/jc2-app/src/protocol.rs"), impl.symbol("rate_requires_both_link_and_advancing_reports", "crates/jc2-app/src/protocol.rs"), impl.symbol("wake_evidence_keeps_missing_advertisements_separate_from_link_failure", "crates/jc2-app/src/protocol.rs"), impl.symbol("motion_capture_separates_streams_and_rejects_missing_rest", "crates/jc2-app/src/runtime/study.rs"), impl.symbol("order_inference_needs_both_controls_and_both_orders", "crates/jc2-app/src/protocol.rs"), impl.symbol("recording_in_trial_preserves_first_common_and_side_reports", "crates/jc2-app/src/runtime.rs"), impl.symbol("heavy_input_preserves_both_streams_and_measures_queue_delay", "crates/jc2-app/src/runtime.rs"), impl.symbol("integrated_trial_crosses_all_phases_without_changing_profile", "crates/jc2-app/src/runtime.rs"), impl.symbol("link_parameters_do_not_imply_input_and_recovery_clears_the_old_error", "crates/jc2-app/src/runtime.rs"), impl.symbol("full_mock_pipeline_decodes_both_controllers_and_releases_output", "crates/jc2-app/src/runtime.rs"), impl.symbol("command_output_failure_latches_terminal_state", "crates/jc2-app/src/runtime.rs"), impl.symbol("recording_flush_failure_still_finalizes_lifecycle", "crates/jc2-app/src/runtime.rs"), impl.symbol("failed_save_stays_dirty_and_shutdown_persists_last_command", "crates/jc2-app/src/runtime.rs")]
 }
 impl.Bind(ref.component("app").operation("process_report")) {
     code = [impl.symbol("Processor::report", "crates/jc2-app/src/runtime.rs")]
@@ -368,6 +368,7 @@ impl.Bind(ref.constraint("native_accessible_visuals")) {
     verified_by = [
         impl.symbol("workspace_layout_preserves_primary_mode_and_controller_controls_at_required_sizes", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("native_capture_events_drive_mode_press_and_slider_without_engine_work", "crates/jc2-app/src/ui/tests.rs")
+        impl.symbol("compact_diagnostics_shows_05_soak", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("wake_prompt_remains_visible_in_compact_diagnostics", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("stopped_recording_switch_arms_without_starting_engine", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("wake_review_expires_when_peer_changes_without_launching_a_job", "crates/jc2-app/src/ui/tests.rs")
@@ -537,6 +538,7 @@ impl.Bind(ref.component("codec").operation("decode_report")) {
 
 impl.Bind(ref.invariant("motion_history_boundary")) {
     verified_by = [
+        impl.symbol("common_controls_are_side_scoped_and_keep_raw_imu", "crates/jc2-codec/src/common.rs")
         impl.symbol("zero_length_motion_resets_only_motion_history_and_reseeds_gyro", "crates/jc2-codec/tests/codec_contract.rs")
         impl.symbol("zero_duration_motion_retains_history_epoch_and_rate", "crates/jc2-codec/tests/codec_contract.rs")
     ]
@@ -554,6 +556,7 @@ impl.Bind(ref.component("codec")) {
 impl.Bind(ref.component("transport")) {
     code = [impl.symbol("spawn_adapter", "crates/jc2-transport/src/lib.rs"), impl.symbol("open_adapter", "crates/jc2-transport/src/native.rs")]
     verified_by = [
+        impl.symbol("search_advertisement_has_one_saved_target", "crates/jc2-transport/src/native/wake.rs")
         impl.symbol("wake_trace_matches_saved_peer_and_redacts_target", "crates/jc2-transport/src/native.rs")
         impl.symbol("first_input_requires_expected_length_and_is_recorded_once", "crates/jc2-transport/src/native/protocol.rs")
         impl.symbol("study_switches_only_at_three_boundaries_then_stops", "crates/jc2-transport/src/native/study.rs")
@@ -675,6 +678,8 @@ impl.Bind(ref.constraint("profile_routing")) {
         impl.symbol("default_pad_merges_both_sides_and_retires_only_the_missing_source", "crates/jc2-core/src/mapping.rs")
         impl.symbol("switching_profiles_neutralizes_before_optical_and_does_not_replay_motion", "crates/jc2-core/src/mapping.rs")
         impl.symbol("legacy_mapping_retains_keyboard_mouse", "crates/jc2-core/src/mapping.rs")
+        impl.symbol("soak_counts_completed_inputs_for_each_virtual_pad", "crates/jc2-output/tests/viiper_protocol.rs")
+        impl.symbol("common_soak_clock_is_opt_in", "crates/jc2-output/src/joycon/usbip.rs")
         impl.symbol("joycon_pair_imports_distinct_devices_and_routes_input_and_neutral", "crates/jc2-output/tests/viiper_protocol.rs")
         impl.symbol("switch2_pro_stream_preserves_controls_imu_and_neutral_on_close", "crates/jc2-output/tests/viiper_protocol.rs")
         impl.symbol("native_viiper_three_stream_smoke", "crates/jc2-output/tests/viiper_protocol.rs")

@@ -216,3 +216,8 @@ smoke and compact wake prompt checks passed. CI is required for publication.
 ## RC16
 
 Button and SYNC windows, pairing readback, challenge verification and an opt-in v28 rate control before the 05 comparison. Local Linux workspace 192 passed, packaging 17 passed, extractor 2 passed, mock smoke passed. Windows hardware NOT_RUN. See docs/trial.md.
+
+## RC17
+Integrator owns the isolated common-input soak, codec, transport, output counters, GUI, contracts, validation and release files. Preserve independent mapping changes.
+
+Local checks passed with cargo test --workspace --all-targets --locked (200), extractor (2), packaging (17), mock smoke, Linux and MSVC clippy. Physical 05 soak, host wake, 400 Hz and Steam acceptance remain NOT_RUN.

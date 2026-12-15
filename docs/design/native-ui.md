@@ -216,3 +216,7 @@ and update at 200 ms intervals while the diagnostic process runs.
 ## RC16
 
 Diagnostics adds a separate experimental 400 Hz action below the original tests. The fixed header prompts each side for a button first and SYNC only on timeout. Registration review warns about replacing the console pairing.
+
+## RC17
+
+Diagnostics offers a 60-minute 05-only Joy-Con trial alongside the 200 Hz trial. Explain the address broadcast before launch. Keep the output-free comparison separate. Engine status gives side-specific wake prompts and a common clock for the guided first 90 seconds.

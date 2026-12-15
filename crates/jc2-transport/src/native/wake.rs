@@ -172,3 +172,53 @@ fn console_challenge_vector_and_corrupt_reply() {
     reply[16] ^= 1;
     assert!(confirmed_key(a, b, c, &reply).is_none());
 }
+
+// Nintendo Find Controller payload. The peer is already in HCI octet order.
+// This is an explicit, bounded diagnostic. No saved host data is changed.
+fn search_data(peer: [u8; 6]) -> [u8; 31] {
+    let mut data = [0; 31];
+    data[..12].copy_from_slice(&[2, 1, 0x18, 15, 0xff, 0x53, 5, 3, 0, 1, 0, 0x80]);
+    data[12..18].copy_from_slice(&peer);
+    data[18] = 1;
+    data
+}
+pub(super) async fn search(
+    stack: &trouble_host::Stack<'_, UsbController, PacketPool521>,
+    peer: [u8; 6],
+) -> Result<(), TransportError> {
+    use bt_hci::{
+        cmd::le::{LeSetAdvData, LeSetAdvEnable, LeSetAdvParams},
+        param::{AdvChannelMap, AdvFilterPolicy, AdvKind},
+    };
+    let interval = bt_hci::param::Duration::from_millis(100);
+    stack
+        .command(LeSetAdvParams::new(
+            interval,
+            interval,
+            AdvKind::AdvNonconnInd,
+            AddrKind::PUBLIC,
+            AddrKind::PUBLIC,
+            BdAddr::new([0; 6]),
+            AdvChannelMap::ALL,
+            AdvFilterPolicy::Unfiltered,
+        ))
+        .await
+        .map_err(ble)?;
+    stack
+        .command(LeSetAdvData::new(19, search_data(peer)))
+        .await
+        .map_err(ble)?;
+    stack.command(LeSetAdvEnable::new(true)).await.map_err(ble)
+}
+
+#[test]
+fn search_advertisement_has_one_saved_target() {
+    let data = search_data([6, 5, 4, 3, 2, 1]);
+    assert_eq!(
+        &data[..19],
+        &[
+            2, 1, 24, 15, 255, 83, 5, 3, 0, 1, 0, 128, 6, 5, 4, 3, 2, 1, 1
+        ]
+    );
+    assert_eq!(&data[19..], &[0; 12]);
+}

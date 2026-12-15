@@ -1192,7 +1192,24 @@ impl NativeApp {
             )
             .1
             {
-                self.launch(ui.ctx(), true);
+                self.launch(ui.ctx(), true, false);
+            }
+            ui.add_space(8.);
+            caption(
+                ui,
+                "60 min · 05 only · Joy-Con pair output · temporary v28. Start with lights off. If needed, each UB500 broadcasts its selected controller address for up to 3 s before SYNC.",
+            );
+            if widgets::button(
+                ui,
+                "soak05",
+                ButtonSpec::primary("Start 400 Hz · 05").enabled(
+                    ready && self.config.mapping.profile == jc2_core::OutputProfile::JoyConPair,
+                ),
+                effects,
+            )
+            .1
+            {
+                self.launch(ui.ctx(), true, true);
             }
             ui.add_space(10.);
             caption(
@@ -1306,6 +1323,9 @@ impl NativeApp {
                         }
                     })())
                 });
+            }
+            if self.config.mapping.profile != jc2_core::OutputProfile::JoyConPair {
+                caption(ui, "Choose Joy-Con pair output to enable the 400 Hz soak.");
             }
             if !ready {
                 caption(

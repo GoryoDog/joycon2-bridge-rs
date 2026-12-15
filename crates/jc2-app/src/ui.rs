@@ -382,9 +382,9 @@ impl NativeApp {
             self.command(context, EngineCommand::Stop);
             return;
         }
-        self.launch(context, false);
+        self.launch(context, false, false);
     }
-    fn launch(&mut self, context: &egui::Context, trial: bool) {
+    fn launch(&mut self, context: &egui::Context, trial: bool, soak05: bool) {
         if self.preview() || self.running() {
             return;
         }
@@ -398,7 +398,8 @@ impl NativeApp {
         self.spawn(context, move || {
             Completion::Started((|| {
                 storage::save_config(&path, &config)?;
-                let mut child = storage::launch_engine(&path, &state, mock, trial, record_input)?;
+                let mut child =
+                    storage::launch_engine(&path, &state, mock, trial, soak05, record_input)?;
                 for _ in 0..50 {
                     if ipc::request(&state, EngineCommand::Status).is_ok_and(|reply| {
                         reply.ok

@@ -38,7 +38,7 @@ fn verdict(rows: &[Value]) -> &'static str {
     }
 }
 
-fn wake_summary(rows: &[Value]) -> Value {
+pub(crate) fn wake_summary(rows: &[Value]) -> Value {
     let find = |name: &str| rows.iter().find(|r| r["wake_stage"] == name);
     let at = |name: &str| find(name).and_then(|r| r["at_us"].as_u64());
     let adv = find("advertisement");
@@ -66,14 +66,17 @@ fn wake_summary(rows: &[Value]) -> Value {
     };
     let delta = |end: Option<u64>, start: &str| end.and_then(|t| t.checked_sub(at(start)?));
     let sync = at("sync_prompt").is_some();
-    json!({"sync_prompt_us":at("sync_prompt"),"sync_target":find("sync_advertisement").and_then(|v|v["target"].as_str()),"sync_advertisement_us":at("sync_advertisement"),"button_candidate":find("button_candidate"),"sync_candidate":find("sync_candidate"),"storage":find("storage"),"button_link_observed":!sync && target=="this_adapter" && first.is_some(),"target":target,"stage":reached,"scan_started_us":at("scan_started"),"scan_finished_us":at("scan_finished"),"advertisement_us":at("advertisement"),"connect_requested_us":at("connect_requested"),"connected_us":at("connected"),"att_ready_us":at("att_ready"),"first_05_us":at("first_05"),"first_side_us":at("first_side"),"advertisement_to_request_us":delta(at("connect_requested"),"advertisement"),"request_to_link_us":delta(at("connected"),"connect_requested"),"link_to_input_us":delta(first,"connected")})
+    json!({"sync_prompt_us":at("sync_prompt"),"sync_target":find("sync_advertisement").and_then(|v|v["target"].as_str()),"sync_advertisement_us":at("sync_advertisement"),"button_candidate":find("button_candidate"),"sync_candidate":find("sync_candidate"),"storage":find("storage"),"search":find("search_finished"),"search_target":find("search_advertisement").and_then(|v|v["target"].as_str()),"button_link_observed":at("search_started").is_none()&&!sync && target=="this_adapter" && first.is_some(),"target":target,"stage":reached,"scan_started_us":at("scan_started"),"scan_finished_us":at("scan_finished"),"advertisement_us":at("advertisement"),"connect_requested_us":at("connect_requested"),"connected_us":at("connected"),"att_ready_us":at("att_ready"),"first_05_us":at("first_05"),"first_side_us":at("first_side"),"advertisement_to_request_us":delta(at("connect_requested"),"advertisement"),"request_to_link_us":delta(at("connected"),"connect_requested"),"link_to_input_us":delta(first,"connected")})
 }
 
-fn progress(rows: &[Value]) -> &'static str {
+pub(crate) fn progress(rows: &[Value]) -> &'static str {
     for row in rows.iter().rev() {
         match row["wake_stage"].as_str() {
             Some("first_side" | "first_05") => return "receiving",
             Some("input_ready" | "att_ready" | "connected") => return "linked",
+            Some("search_started" | "search_finished" | "search_advertisement") => {
+                return "searching";
+            }
             Some("sync_prompt") => return "hold SYNC now",
             Some("advertisement" | "sync_advertisement") if row["target"] == "other_host" => {
                 continue;
@@ -461,4 +464,23 @@ fn rate_requires_both_link_and_advancing_reports() {
     rows[1]["counter_changes"][2][0] = json!(391);
     rows.push(json!({"link_interval_us":5000,"at_us":3000000}));
     assert!(!check(&rows));
+}
+
+#[test]
+fn targeted_search_is_not_a_button_wake() {
+    let mut rows = vec![
+        json!({"wake_stage":"scan_started","at_us":10}),
+        json!({"wake_stage":"search_started","at_us":20}),
+    ];
+    assert_eq!(progress(&rows), "searching");
+    rows.extend([
+        json!({"wake_stage":"search_advertisement","target":"this_adapter","at_us":30}),
+        json!({"wake_stage":"scan_finished","at_us":35}),
+        json!({"wake_stage":"first_05","at_us":40}),
+    ]);
+    let s = wake_summary(&rows);
+    assert_eq!(s["button_link_observed"], false);
+    assert_eq!(s["target"], "not_observed");
+    assert_eq!(s["search_target"], "this_adapter");
+    assert_eq!(s["stage"], "input_received");
 }

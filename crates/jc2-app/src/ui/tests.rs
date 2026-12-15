@@ -688,3 +688,13 @@ fn wake_prompt_remains_visible_in_compact_diagnostics() {
     let out = frame(&mut app, &ctx, 3);
     assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==prompt && s.clip_rect.contains_rect(t.visual_bounding_rect()))));
 }
+
+#[test]
+fn compact_diagnostics_shows_05_soak() {
+    let (mut app, ctx) = preview("trial", 900., 660., 1.);
+    for i in 0..3 {
+        let _ = frame(&mut app, &ctx, i);
+    }
+    let out = frame(&mut app, &ctx, 3);
+    assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Start 400 Hz · 05" && s.clip_rect.contains_rect(t.visual_bounding_rect()))));
+}

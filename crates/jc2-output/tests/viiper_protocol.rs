@@ -539,7 +539,27 @@ fn joycon_pair_imports_distinct_devices_and_routes_input_and_neutral() {
     server.finish();
 }
 
+#[test]
+fn soak_counts_completed_inputs_for_each_virtual_pad() {
+    let server = Server::start();
+    let counts = Arc::new([
+        std::sync::atomic::AtomicU64::new(0),
+        std::sync::atomic::AtomicU64::new(0),
+    ]);
+    check_pair(ViiperConfig {
+        api_addr: server.addr,
+        trial: true,
+        soak_reports: Some(counts.clone()),
+        ..Default::default()
+    });
+    server.finish();
+    for n in counts.iter() {
+        assert_eq!(n.load(std::sync::atomic::Ordering::Relaxed), 4);
+    }
+}
+
 fn check_pair(config: ViiperConfig) {
+    let soak = config.soak_reports.is_some();
     let ports = Ports::default();
     let events = Arc::new(Mutex::new(Vec::new()));
     let attacher = CapturePorts(
@@ -590,6 +610,14 @@ fn check_pair(config: ViiperConfig) {
                 .map(i16::to_le_bytes)
                 .concat()
         );
+    }
+    if soak {
+        // Endpoint zero GET_REPORT and handshake responses must not enter the interrupt rate.
+        for pad in &mut pads {
+            for _ in 0..3 {
+                pad.submit(1, Some(0x30), &[]);
+            }
+        }
     }
     sink.neutralize().unwrap();
     for pad in &mut pads {

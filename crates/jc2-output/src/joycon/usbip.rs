@@ -26,8 +26,30 @@ pub(crate) struct Pair {
     worker: Option<thread::JoinHandle<()>>,
 }
 
+type Counts = Arc<[std::sync::atomic::AtomicU64; 2]>;
+fn period(trial: bool, soak: bool) -> Duration {
+    Duration::from_micros(if soak {
+        2500
+    } else if trial {
+        5000
+    } else {
+        8000
+    })
+}
+#[test]
+fn common_soak_clock_is_opt_in() {
+    assert_eq!(
+        [
+            period(false, false),
+            period(true, false),
+            period(true, true)
+        ]
+        .map(|v| v.as_micros()),
+        [8000, 5000, 2500]
+    );
+}
 impl Pair {
-    pub fn start(bus: u32, trial: bool) -> Result<Self> {
+    pub fn start(bus: u32, trial: bool, counts: Option<Counts>) -> Result<Self> {
         if bus == 0 || bus > 65535 {
             return Err(OutputError::Protocol("invalid virtual bus".into()));
         }
@@ -70,8 +92,8 @@ impl Pair {
                         // Each host closes independently during reverse detach.
                         let pair = async {
                             tokio::join!(
-                                serve(l, Side::Left, bus, 3, left, trial),
-                                serve(r, Side::Right, bus, 4, right, trial)
+                                serve(l, Side::Left, bus, 3, left, trial, counts.as_ref()),
+                                serve(r, Side::Right, bus, 4, right, trial, counts.as_ref())
                             );
                         };
                         tokio::select! { _=rx=>{}, _=pair=>{} }
@@ -124,6 +146,7 @@ async fn serve(
     dev: u32,
     samples: Shared,
     trial: bool,
+    counts: Option<&Counts>,
 ) {
     while let Ok((mut s, peer)) = listener.accept().await {
         if !peer.ip().is_loopback() {
@@ -135,7 +158,7 @@ async fn serve(
             tokio::time::timeout(Duration::from_secs(3), import(&mut s, &h, bus, dev)).await,
             Ok(Ok(()))
         ) {
-            let _ = exchange(s, &mut h, &samples, (bus << 16) | dev, trial).await;
+            let _ = exchange(s, &mut h, &samples, (bus << 16) | dev, trial, counts).await;
             break;
         }
     }
@@ -187,7 +210,7 @@ fn string(value: &str) -> Vec<u8> {
     b
 }
 
-fn descriptor(h: &Hid, kind: u8, index: u8) -> Option<Vec<u8>> {
+fn descriptor(h: &Hid, kind: u8, index: u8, soak: bool) -> Option<Vec<u8>> {
     let hid = [
         9,
         0x21,
@@ -223,7 +246,22 @@ fn descriptor(h: &Hid, kind: u8, index: u8) -> Option<Vec<u8>> {
         (2, 0) => {
             let mut d = vec![9, 2, 41, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 2, 3, 0, 0, 0];
             d.extend(hid);
-            d.extend([7, 5, 0x81, 3, 64, 0, 4, 7, 5, 1, 3, 64, 0, 4]);
+            d.extend([
+                7,
+                5,
+                0x81,
+                3,
+                64,
+                0,
+                if soak { 2 } else { 4 },
+                7,
+                5,
+                1,
+                3,
+                64,
+                0,
+                4,
+            ]);
             d
         }
         (3, 0) => vec![4, 3, 9, 4],
@@ -240,9 +278,16 @@ fn descriptor(h: &Hid, kind: u8, index: u8) -> Option<Vec<u8>> {
     })
 }
 
-fn control(h: &mut Hid, setup: &[u8], out: &[u8], sample: Sample, timer: u8) -> Option<Vec<u8>> {
+fn control(
+    h: &mut Hid,
+    setup: &[u8],
+    out: &[u8],
+    sample: Sample,
+    timer: u8,
+    soak: bool,
+) -> Option<Vec<u8>> {
     let mut data = match (setup[0], setup[1]) {
-        (0x80 | 0x81, 6) => descriptor(h, setup[3], setup[2])?,
+        (0x80 | 0x81, 6) => descriptor(h, setup[3], setup[2], soak)?,
         (0x80..=0x82, 0) => vec![0; 2],
         (0x80, 8) | (0xa1, 3) => vec![1],
         (0x81, 10) | (0xa1, 2) => vec![0],
@@ -284,12 +329,13 @@ async fn exchange(
     samples: &Shared,
     devid: u32,
     trial: bool,
+    counts: Option<&Counts>,
 ) -> io::Result<()> {
     let (mut r, mut w) = s.into_split();
     let start = Instant::now();
     let timer = || (start.elapsed().as_millis() / 5) as u8;
     let mut queue: VecDeque<(u32, usize)> = VecDeque::new();
-    let mut clock = tokio::time::interval(Duration::from_millis(if trial { 5 } else { 8 }));
+    let mut clock = tokio::time::interval(period(trial, counts.is_some()));
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         let mut header = [0; 48];
@@ -302,9 +348,12 @@ async fn exchange(
                     result=&mut read=>{result?;break}
                     _=clock.tick(), if !queue.is_empty()=>{
                         let (seq,len)=queue.pop_front().unwrap();
-                        let data=h.replies.pop_front().unwrap_or_else(||h.input(samples.lock().unwrap().next(),timer()));
+                        let input=h.replies.is_empty();let data=h.replies.pop_front().unwrap_or_else(||h.input(samples.lock().unwrap().next(),timer()));
                         let n=len.min(data.len());
                         reply(&mut w,3,seq,0,n,&data[..n]).await?;
+                        if input && n==data.len() && let Some(counts)=counts{
+                           counts[usize::from(devid&0xffff==4)].fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+                        }
                     }
                 }
             }
@@ -349,7 +398,7 @@ async fn exchange(
         }
         let sample = samples.lock().unwrap().latest;
         let data = match ep {
-            0 => control(h, &header[40..], &out, sample, timer()),
+            0 => control(h, &header[40..], &out, sample, timer(), counts.is_some()),
             1 => {
                 h.output(&out, sample, timer());
                 Some(vec![])
@@ -379,12 +428,20 @@ mod tests {
     #[test]
     fn both_hid_descriptors_expose_the_same_sized_reports_and_unique_serials() {
         let [left, right] = SIDES.map(Hid::new);
-        assert_ne!(descriptor(&left, 3, 3), descriptor(&right, 3, 3));
+        assert_ne!(
+            descriptor(&left, 3, 3, false),
+            descriptor(&right, 3, 3, false)
+        );
         for h in [left, right] {
-            let device = descriptor(&h, 1, 0).unwrap();
+            let device = descriptor(&h, 1, 0, false).unwrap();
             assert_eq!(&device[8..12], &[0x7e, 5, 5 + h.kind(), 0x20]);
-            let cfg = descriptor(&h, 2, 0).unwrap();
+            let cfg = descriptor(&h, 2, 0, false).unwrap();
             assert_eq!(cfg[2] as usize, cfg.len());
+            assert_eq!(cfg[33], 4);
+            let mut fast = descriptor(&h, 2, 0, true).unwrap();
+            assert_eq!(fast[33], 2);
+            fast[33] = 4;
+            assert_eq!(fast, cfg);
             assert_eq!(cfg[25] as usize, report_descriptor().len());
             for id in [0x30, 0x21, 0x81, 0x01, 0x10, 0x80] {
                 assert!(report_descriptor().windows(2).any(|p| p == [0x85, id]));

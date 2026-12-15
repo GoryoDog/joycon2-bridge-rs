@@ -117,6 +117,7 @@ pub fn launch_engine(
     state_dir: &Path,
     mock: bool,
     trial: bool,
+    soak05: bool,
     record_input: bool,
 ) -> Result<std::process::Child, String> {
     ensure_private_directory(state_dir).map_err(|e| e.to_string())?;
@@ -133,7 +134,9 @@ pub fn launch_engine(
     if record_input {
         command.arg("--record-input");
     }
-    if trial {
+    if soak05 {
+        command.arg("--soak05");
+    } else if trial {
         command.arg("--trial");
     }
     if mock {

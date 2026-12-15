@@ -190,6 +190,14 @@ where
     }
     Ok(())
 }
+pub(crate) async fn stop_search<T: Transport>(t: &T) -> Result<(), TransportError>
+where
+    T::Error: std::fmt::Debug,
+{
+    command(t, 0x200a, &[0], Duration::from_secs(2))
+        .await
+        .map(|_| ())
+}
 pub(crate) async fn restore<T: Transport>(t: &T, hz400: bool) -> Result<(), TransportError>
 where
     T::Error: std::fmt::Debug,
@@ -230,9 +238,14 @@ where
     T::Error: std::fmt::Debug,
 {
     let directory = options.firmware_directory.as_deref().ok_or_else(mismatch)?;
-    if probe.hz400 && (probe.protocol.is_none() || probe.study.is_some() || probe.wake_only) {
+    if (probe.soak.is_some() && (!probe.hz400 || probe.protocol.is_some()))
+        || (probe.hz400
+            && ((probe.protocol.is_none() && probe.soak.is_none())
+                || probe.study.is_some()
+                || probe.wake_only))
+    {
         return Err(TransportError::Configuration(
-            "400 Hz requires the short 05 diagnostic".into(),
+            "Invalid 400 Hz trial configuration".into(),
         ));
     }
     let payload = trial_payload(firmware::load(directory, 1)?, probe.hz400)?;
