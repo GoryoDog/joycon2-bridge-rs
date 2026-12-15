@@ -1,5 +1,22 @@
 # Validation record
 
+## Published v0.1.0-rc.7
+
+[Release 482830760](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.7) was published on 2026-12-15 at 16:32 JST
+from `b56b07e194f4b8bd51b123fdc16448b64d95b33f`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49487523670).
+
+| Gate | CI_VERIFIED evidence |
+| --- | --- |
+| [Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49487523670/job/152345796479) | 143 workspace tests, two extractor tests and 17 Node tests passed. The strict AEL check resolved 107 verifier anchors with zero errors or warnings. |
+| [Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49487523670/job/152345796800) | 152 workspace tests, two extractor tests and 17 Node tests passed. These include a disposable HKCU marker test, OEM receipt compatibility, OEM restoration with mocks, and pointer interaction with both controller menus. The separate VIIPER smoke used a simulated USB/IP host. Installer tests covered retention, reinstall, blocked removal and selective purge with /SKIPOUTPUT=1. |
+| [Source](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49487523670/job/152349584296) and [publication](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49487523670/job/152350158581) | The [artifact audit](validation/rc7-artifact-audit.json) matched four public assets to workflow outputs and the regenerated checksum list. It checked 65 runtime members, compared 156 tracked source blobs with Git and confirmed the release tag. |
+
+Both CI platforms separately passed the runtime verifier against the four
+extracted driver files including the UDE INF DriverVer 12.1.30.403.
+No driver was installed during those checks. The app and installer are unsigned.
+Hardware acceptance remains NOT_RUN for real UDE registration, UAC, signed OEM
+UB500 switching and restoration, two-radio discovery, Steam Input and G600 coexistence.
+
 ## Published v0.1.0-rc.6
 
 [Release 482806324](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.6)

@@ -115,3 +115,7 @@ The signed usbip2_ude.inf from the RC6 runtime reports DriverVer 12.1.30.403.
 The release label 0.9.8.1 stays in the bundle and v1 ledger. See the
 [native selection check](design/verification.md#rc7-controller-selection).
 Physical binding, recovery, virtual device creation and interoperability remain NOT_RUN.
+
+[RC7](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.7)
+is PUBLISHED_PRERELEASE. See the [validation record](validation.md) for CI,
+published artifact verification and outstanding physical acceptance.
