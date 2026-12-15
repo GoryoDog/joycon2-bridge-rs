@@ -177,3 +177,9 @@ Integrator owns targeted radio recovery, reviewed wake registration, paired HID
 publication, pressure diagnostics, AEL and release packaging. Mock checks cover
 identity, reply framing, review expiry, button bursts and the output path.
 Hardware checks remain NOT_RUN for RC13. Keep private trial data out of Git.
+
+## RC14 · 2026-12-16
+
+Arm local capture before startup, accept recording commands throughout a trial,
+and separate startup notifications from those near sustained side traffic.
+Keep the 5 ms trial schedule unchanged. Hardware validation remains NOT_RUN.

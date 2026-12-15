@@ -21,6 +21,11 @@ struct Radio {
     probe: Arc<Probe>,
     last: [u64; 5],
     reports: u64,
+    first_side_us: Option<u64>,
+    startup_notify05: u64,
+    live_notify05: u64,
+    other_notify05: u64,
+    bias_sec: [Option<u64>; 2],
     last_us: Option<u64>,
     max_gap: u64,
     last_rx: u64,
@@ -56,6 +61,21 @@ impl Radio {
         }
     }
     fn common(&mut self, sec: u64, us: u64, bytes: &[u8], read: bool) {
+        if !read {
+            if self
+                .first_side_us
+                .is_none_or(|first| us.saturating_sub(first) < 1_000_000)
+            {
+                self.startup_notify05 += 1;
+            } else if self
+                .last_us
+                .is_some_and(|last| us.abs_diff(last) <= 100_000)
+            {
+                self.live_notify05 += 1;
+            } else {
+                self.other_notify05 += 1;
+            }
+        }
         self.last_len = Some(bytes.len());
         if let Some(v) = magnetic::xyz(bytes) {
             self.valid += 1;
@@ -103,7 +123,7 @@ impl Radio {
             ),
             _ => None,
         };
-        json!({"near_200hz_at_5ms_windows":self.at_target,"windows":self.windows,"counter_missing":self.missing,"duplicates":self.duplicates,"losses_off_on":self.losses,"gyro_before_after_rad_s":self.bias,"residual_deg_s":residual,"magnetic_candidate":self.fit,
+        json!({"gyro_estimate_sec":self.bias_sec,"startup_notify05":self.startup_notify05,"live_notify05":self.live_notify05,"other_notify05":self.other_notify05,"near_200hz_at_5ms_windows":self.at_target,"windows":self.windows,"counter_missing":self.missing,"duplicates":self.duplicates,"losses_off_on":self.losses,"gyro_before_after_rad_s":self.bias,"residual_deg_s":residual,"magnetic_candidate":self.fit,
         "armed":self.probe.armed.load(Relaxed),"restored":self.probe.restored.load(Relaxed),"restore_pending":self.probe.active.load(Relaxed),"counts":self.probe.counts()})
     }
 }
@@ -162,6 +182,7 @@ impl Trial {
             if r.bias[i].is_none() {
                 r.window.push(sample);
                 r.bias[i] = r.window.estimate();
+                r.bias_sec[i] = r.bias[i].map(|_| self.sec);
             }
         }
     }
@@ -179,6 +200,7 @@ impl Trial {
         match event {
             TransportEvent::Report(f) => {
                 let r = self.radios.get_mut(&f.controller_id).unwrap();
+                r.first_side_us.get_or_insert(f.received_micros);
                 if let Some(last) = r.last_us.replace(f.received_micros) {
                     r.max_gap = r.max_gap.max(f.received_micros.saturating_sub(last));
                 }
@@ -211,6 +233,8 @@ impl Trial {
                         r.losses[usize::from(r.probe.keep.load(Relaxed))] += 1;
                     }
                     r.online = false;
+                    r.first_side_us = None;
+                    r.last_us = None;
                     r.probe.rssi.lock().unwrap().take();
                     r.last_counter = None;
                     r.last_read = None;
@@ -375,5 +399,21 @@ mod tests {
         assert!(r.probe.fallback.load(Relaxed));
         r.schedule(Side::Left, 1200, 0);
         assert!(!r.probe.fallback.load(Relaxed));
+    }
+
+    #[test]
+    fn common_notifications_distinguish_startup_stream_and_stall() {
+        let mut r = Radio::default();
+        r.common(0, 5, &[], false);
+        r.first_side_us = Some(10);
+        r.last_us = Some(1_000_000);
+        r.common(0, 999_999, &[], false);
+        r.common(1, 1_000_010, &[], true);
+        r.common(1, 1_000_011, &[], false);
+        r.common(1, 1_200_000, &[], false);
+        assert_eq!(
+            (r.startup_notify05, r.live_notify05, r.other_notify05),
+            (2, 1, 1)
+        );
     }
 }

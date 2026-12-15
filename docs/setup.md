@@ -197,3 +197,7 @@ RC4 以降のインストーラー版は Windows の「設定」→「アプリ�
 **削除範囲**は確認画面に表示されたアカウントの %LOCALAPPDATA%\GoryoDog\JoyCon2Bridge\data 内の設定、GUI 設定、起動ログ、最終実行・セットアップ結果、制御情報と、captures 内で形式を識別できた記録です。書き出したファイル、形式不明の記録、独自の保存先、他のアカウント、管理用のマーカーやロックファイルは残ります。リンクやアクセス権の異常で止まった場合は原因を解消して再試行してください。削除済みのファイルは戻せません。
 
 ZIP 版は **Restore Bluetooth** と管理者の **driver remove** を済ませてから展開したファイルを削除します。
+
+### 入力を開始時から記録する
+
+Stop 後に Diagnostics で **Record controller input locally** をオンにし、Start または Start 200 Hz trial を選びます。記録は今回限りです。詳細は [試験ログと生入力の違い](trial.md) を参照してください。

@@ -476,9 +476,6 @@ impl Processor {
     pub fn event(&mut self, event: TransportEvent, now: u64) -> Result<(), String> {
         if let Some(t) = &mut self.trial {
             t.observe(&event, &self.snapshot, now)?;
-            if matches!(event, TransportEvent::Common { .. }) {
-                return Ok(());
-            }
         }
         match event {
             TransportEvent::Common {
@@ -487,7 +484,7 @@ impl Processor {
                 received_micros,
                 bytes,
             } => {
-                if !self.config.mapping.magnetic_input
+                if (self.trial.is_none() && !self.config.mapping.magnetic_input)
                     || !self
                         .config
                         .controllers
@@ -706,8 +703,13 @@ impl Processor {
         now: u64,
         state_dir: &Path,
     ) -> Result<bool, String> {
-        if self.trial.is_some() && !matches!(command, EngineCommand::Stop | EngineCommand::Status) {
-            return Err("Stop the trial before changing settings or recording.".into());
+        if self.trial.is_some()
+            && !matches!(
+                command,
+                EngineCommand::Stop | EngineCommand::Status | EngineCommand::SetRecording { .. }
+            )
+        {
+            return Err("Stop the trial before changing settings.".into());
         }
         match command {
             EngineCommand::Status => {}
@@ -830,6 +832,7 @@ impl Processor {
                             )?;
                         }
                     }
+                    writer.flush().map_err(|e| e.to_string())?;
                     self.recording = Some(writer);
                     self.snapshot
                         .note(format!("Recording to {}", path.display()));
@@ -878,6 +881,7 @@ impl Processor {
 }
 
 pub struct EngineOptions {
+    pub record_input: bool,
     pub trial: bool,
     pub config_path: PathBuf,
     pub state_dir: PathBuf,
@@ -1035,6 +1039,15 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
     let mut processor = Processor::new(config, sink, options.mock)?;
     if options.trial {
         processor.trial = Some(trial::Trial::new(&options.state_dir, &processor.snapshot)?);
+    }
+    if options.record_input {
+        processor
+            .command(
+                EngineCommand::SetRecording { enabled: true },
+                jc2_transport::host_micros(),
+                &options.state_dir,
+            )
+            .map_err(|e| format!("Input recording could not start: {e}"))?;
     }
     let shared = Arc::new(Mutex::new(processor.snapshot.clone()));
     let (commands, requests) = mpsc::channel::<Message>();
@@ -2233,5 +2246,60 @@ mod tests {
             assert_eq!(row["stick_changes"], 200);
             assert_eq!(row["hz"], 200.0);
         }
+    }
+
+    #[test]
+    fn recording_in_trial_preserves_first_common_and_side_reports() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = Processor::new(
+            BridgeConfig::default(),
+            Box::new(RecordingSink::default()),
+            true,
+        )
+        .unwrap();
+        p.trial = Some(trial::Trial::new(dir.path(), &p.snapshot).unwrap());
+        p.command(EngineCommand::SetRecording { enabled: true }, 0, dir.path())
+            .unwrap();
+        let f = frame(Side::Left, 20, true);
+        p.event(
+            TransportEvent::Common {
+                controller_id: f.controller_id.clone(),
+                adapter_id: f.adapter_id.clone(),
+                received_micros: 10,
+                bytes: vec![1; 63],
+            },
+            10,
+        )
+        .unwrap();
+        p.event(TransportEvent::Report(f), 20).unwrap();
+        p.command(
+            EngineCommand::SetRecording { enabled: false },
+            30,
+            dir.path(),
+        )
+        .unwrap();
+        p.event(TransportEvent::Report(frame(Side::Left, 40, false)), 40)
+            .unwrap();
+        let path = std::fs::read_dir(dir.path().join("captures"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let rows = std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str::<CaptureEvent>(s).unwrap())
+            .collect::<Vec<_>>();
+        assert!(matches!(rows.first(), Some(CaptureEvent::Start { .. })));
+        let times: Vec<_> = rows
+            .iter()
+            .filter_map(|r| match r {
+                CaptureEvent::Common { micros, .. } => Some(*micros),
+                CaptureEvent::Report { report } => Some(report.received_micros),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(times, [10, 20]);
     }
 }

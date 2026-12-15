@@ -620,3 +620,58 @@ fn wake_review_expires_when_peer_changes_without_launching_a_job() {
     assert!(app.wake_review.is_none());
     assert!(!app.action_pending);
 }
+
+#[test]
+fn stopped_recording_switch_arms_without_starting_engine() {
+    let (mut app, context) = preview("trial", 900., 660., 1.);
+    let render = |app: &mut NativeApp, events| {
+        context.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900., 660.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        )
+    };
+    let find = |app: &mut NativeApp, label: &str, right: bool| {
+        for _ in 0..3 {
+            render(app, vec![]);
+        }
+        render(app, vec![])
+            .shapes
+            .iter()
+            .find_map(|shape| {
+                if let egui::Shape::Text(t) = &shape.shape
+                    && t.galley.text().contains(label)
+                    && (!right || t.visual_bounding_rect().center().x > 560.0)
+                {
+                    Some(t.visual_bounding_rect().center())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| panic!("missing {label}"))
+    };
+    let click = |app: &mut NativeApp, label: &str, right| {
+        let pos = find(app, label, right);
+        render(app, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            render(
+                app,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: Default::default(),
+                }],
+            );
+        }
+    };
+
+    for expected in [true, false] {
+        click(&mut app, "Record controller input locally", false);
+        assert_eq!(app.record_next_start, expected);
+        assert!(!app.running() && !app.action_pending);
+    }
+}

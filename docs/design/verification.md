@@ -185,3 +185,7 @@ remain readable. Follow [trial.md](../trial.md) separately for hardware acceptan
 RC13 preview state wake renders the registration review at normal, compact and
 1.5× scale. Verify the console warning, action and cancel button. Synthetic
 previews cannot register a host. Automated review expiry changes the selected peer.
+
+RC14 preview states armed, trial and diagnostics cover stopped and active
+capture controls at normal, compact and 150% sizes. The compact pointer test
+arms and disarms recording without issuing an engine command.

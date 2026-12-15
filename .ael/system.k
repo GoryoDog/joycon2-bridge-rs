@@ -177,7 +177,7 @@ ael.Component("output") {
 
 ael.Component("app") {
     title = "Desktop application runtime"
-    statement = "The application crate composes the engine, command interface, local lifecycle control, and native egui desktop interface around shared Rust services."
+    statement = "The application crate composes the engine, command interface, local lifecycle control, and native egui desktop interface around shared Rust services. Local capture can be armed once before starting and preserves common notifications and side input during trials."
     runtime = "native_windows_executable"
     uses = [
         ael.Use(ref.component("core")) { purpose = "Loads configuration and maps controller input." }
@@ -353,7 +353,7 @@ impl.Bind(ref.component("core").operation("retire_source")) { code = [impl.symbo
 impl.Bind(ref.invariant("source_owned_key_release")) { verified_by = [impl.symbol("last_source_owns_release_of_shared_key", "crates/jc2-core/src/mapping.rs")] }
 impl.Bind(ref.component("app")) {
     code = [impl.symbol("Processor", "crates/jc2-app/src/runtime.rs"), impl.symbol("ensure_private_directory", "crates/jc2-app/src/windows_privacy.rs")]
-    verified_by = [impl.symbol("heavy_input_preserves_both_streams_and_measures_queue_delay", "crates/jc2-app/src/runtime.rs"), impl.symbol("integrated_trial_crosses_all_phases_without_changing_profile", "crates/jc2-app/src/runtime.rs"), impl.symbol("link_parameters_do_not_imply_input_and_recovery_clears_the_old_error", "crates/jc2-app/src/runtime.rs"), impl.symbol("full_mock_pipeline_decodes_both_controllers_and_releases_output", "crates/jc2-app/src/runtime.rs"), impl.symbol("command_output_failure_latches_terminal_state", "crates/jc2-app/src/runtime.rs"), impl.symbol("recording_flush_failure_still_finalizes_lifecycle", "crates/jc2-app/src/runtime.rs"), impl.symbol("failed_save_stays_dirty_and_shutdown_persists_last_command", "crates/jc2-app/src/runtime.rs")]
+    verified_by = [impl.symbol("recording_in_trial_preserves_first_common_and_side_reports", "crates/jc2-app/src/runtime.rs"), impl.symbol("heavy_input_preserves_both_streams_and_measures_queue_delay", "crates/jc2-app/src/runtime.rs"), impl.symbol("integrated_trial_crosses_all_phases_without_changing_profile", "crates/jc2-app/src/runtime.rs"), impl.symbol("link_parameters_do_not_imply_input_and_recovery_clears_the_old_error", "crates/jc2-app/src/runtime.rs"), impl.symbol("full_mock_pipeline_decodes_both_controllers_and_releases_output", "crates/jc2-app/src/runtime.rs"), impl.symbol("command_output_failure_latches_terminal_state", "crates/jc2-app/src/runtime.rs"), impl.symbol("recording_flush_failure_still_finalizes_lifecycle", "crates/jc2-app/src/runtime.rs"), impl.symbol("failed_save_stays_dirty_and_shutdown_persists_last_command", "crates/jc2-app/src/runtime.rs")]
 }
 impl.Bind(ref.component("app").operation("process_report")) {
     code = [impl.symbol("Processor::report", "crates/jc2-app/src/runtime.rs")]
@@ -368,6 +368,7 @@ impl.Bind(ref.constraint("native_accessible_visuals")) {
     verified_by = [
         impl.symbol("workspace_layout_preserves_primary_mode_and_controller_controls_at_required_sizes", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("native_capture_events_drive_mode_press_and_slider_without_engine_work", "crates/jc2-app/src/ui/tests.rs")
+        impl.symbol("stopped_recording_switch_arms_without_starting_engine", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("wake_review_expires_when_peer_changes_without_launching_a_job", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("diagnostics_distinguishes_actual_input_rate_from_connection_interval", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("opening_native_gui_does_not_claim_connected_hardware", "crates/jc2-app/src/ui/tests.rs")

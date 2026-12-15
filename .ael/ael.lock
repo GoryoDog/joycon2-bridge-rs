@@ -287,6 +287,11 @@
           "signature_hash": "b5407a857104af5b27799da695cf03a92b1bfdcb479860d7aa17e7bc84e441a1",
           "body_hash": "b520e791ddc0985c6a3af20eee43bf2af21b4fdeff972ace764260a290a7f43b"
         },
+        "crates::jc2-app::src::ui::tests::stopped_recording_switch_arms_without_starting_engine": {
+          "file": "crates/jc2-app/src/ui/tests.rs",
+          "signature_hash": "b171b55fb0674c57628b0dd95b0f893b19e834b924654f7e032de87bf8bd18ca",
+          "body_hash": "75d8a1fad709a6c1af2dda7517d2030376ccd3e41ff94893cfa355163f3acf28"
+        },
         "crates::jc2-app::src::ui::tests::wake_review_expires_when_peer_changes_without_launching_a_job": {
           "file": "crates/jc2-app/src/ui/tests.rs",
           "signature_hash": "7d3a97e9dca4b4e0460fcabab9bf2e991177eeffef88931df66ec34126dd69fb",
@@ -535,6 +540,11 @@
           "file": "crates/jc2-app/src/runtime.rs",
           "signature_hash": "3c3ae4f472daab2200de74bab8423eefcab1caf458e4718f16540e502012efa9",
           "body_hash": "db2121f89226128113c606ebf05505fd7c251c9061a01055be88855d14814443"
+        },
+        "crates::jc2-app::src::runtime::tests::recording_in_trial_preserves_first_common_and_side_reports": {
+          "file": "crates/jc2-app/src/runtime.rs",
+          "signature_hash": "9365e85b92afebbcead2208a7a251c787b44065c7768cd226e850357e44a5d54",
+          "body_hash": "bdb9bb52430d8d9e55f06aeeed5aa0dcf38808c071d9dc0451d21b797652c70b"
         }
       }
     },

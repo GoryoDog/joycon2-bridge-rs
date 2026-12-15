@@ -200,3 +200,9 @@ An idle configured tile offers a 200-point Set up button wake action. Review use
 24-point padding, 20-point corners and a maximum width of 460 points. Show the
 side, peer, USB identity, console pairing consequence and physical SYNC step.
 Dismiss the review if the binding changes. Registration runs off the UI thread.
+
+## RC14 recording
+
+Diagnostics shows the local capture switch and destination above the trial
+action while stopped. The armed caption describes the next launch. During
+operation the switch reflects the engine snapshot. No persistent preference.

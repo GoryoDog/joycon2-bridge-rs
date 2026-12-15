@@ -1118,6 +1118,52 @@ impl NativeApp {
     fn diagnostics(&mut self, ui: &mut Ui) {
         let effects = self.effects();
         heading(ui, "Diagnostics");
+        let running = self.running();
+        let mut recording = if running {
+            self.snapshot.as_ref().is_some_and(|s| s.recording)
+        } else {
+            self.record_next_start
+        };
+        let mut recording_row = |app: &mut Self, ui: &mut Ui| {
+            ui.add_enabled_ui(
+                app.loaded && app.status_known && !app.action_pending,
+                |ui| {
+                    if widgets::switch_row(
+                        ui,
+                        "record-input",
+                        "Record controller input locally",
+                        &mut recording,
+                        effects,
+                    )
+                    .changed()
+                    {
+                        if running {
+                            app.command(
+                                ui.ctx(),
+                                EngineCommand::SetRecording { enabled: recording },
+                            );
+                        } else {
+                            app.record_next_start = recording;
+                        }
+                    }
+                },
+            );
+            if !running && recording {
+                caption(
+                    ui,
+                    "Armed for the next start or trial. Stop ends recording.",
+                );
+            }
+            caption(
+                ui,
+                format!("Captures: {}", app.state_dir.join("captures").display()),
+            );
+        };
+        if !running {
+            recording_row(self, ui);
+            ui.add_space(16.);
+        }
+
         if !self.running() {
             caption(
                 ui,
@@ -1231,22 +1277,11 @@ impl NativeApp {
                     }
                 }
             }
-            let mut recording = snapshot.recording;
-            ui.add_enabled_ui(snapshot.running && !self.action_pending, |ui| {
-                if widgets::switch_row(
-                    ui,
-                    "record-input",
-                    "Record controller input locally",
-                    &mut recording,
-                    effects,
-                )
-                .changed()
-                {
-                    self.command(ui.ctx(), EngineCommand::SetRecording { enabled: recording });
-                }
-            });
-            caption(ui, "Captures stay in your local application data folder.");
             ui.add_space(24.0);
+            if running {
+                recording_row(self, ui);
+                ui.add_space(16.);
+            }
             heading(ui, "Messages");
             for message in snapshot.messages.iter().rev().take(12) {
                 ui.label(message);

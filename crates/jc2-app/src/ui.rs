@@ -92,6 +92,7 @@ struct NativeApp {
     status_known: bool,
     status_pending: bool,
     action_pending: bool,
+    record_next_start: bool,
     adapters_pending: bool,
     mapping_dirty: bool,
     setup_dirty: bool,
@@ -123,13 +124,14 @@ pub fn launch(
             "sensors",
             "diagnostics",
             "trial",
+            "armed",
             "wake",
             "output",
         ]
         .contains(&options.state.as_str())
         {
             return Err(
-                "preview state must be setup, winusb, warning, oem, scanning, connected, mode, pressed, slider, presets, optical, sensors, diagnostics, trial, wake or output".into(),
+                "preview state must be setup, winusb, warning, oem, scanning, connected, mode, pressed, slider, presets, optical, sensors, diagnostics, trial, armed, wake or output".into(),
             );
         }
         if !options.width.is_finite()
@@ -226,6 +228,7 @@ impl NativeApp {
             status_known: false,
             status_pending: false,
             action_pending: false,
+            record_next_start: false,
             adapters_pending: false,
             mapping_dirty: false,
             setup_dirty: false,
@@ -389,13 +392,17 @@ impl NativeApp {
         let path = self.config_path.clone();
         let state = self.state_dir.clone();
         let mock = self.mock_mode;
+        let record_input = self.record_next_start;
         self.spawn(context, move || {
             Completion::Started((|| {
                 storage::save_config(&path, &config)?;
-                let mut child = storage::launch_engine(&path, &state, mock, trial)?;
+                let mut child = storage::launch_engine(&path, &state, mock, trial, record_input)?;
                 for _ in 0..50 {
                     if ipc::request(&state, EngineCommand::Status).is_ok_and(|reply| {
-                        reply.ok && reply.snapshot.is_some_and(|snapshot| snapshot.running)
+                        reply.ok
+                            && reply.snapshot.is_some_and(|snapshot| {
+                                snapshot.running && (!record_input || snapshot.recording)
+                            })
                     }) {
                         return Ok(());
                     }
@@ -570,6 +577,7 @@ impl NativeApp {
                 Completion::Started(result) => {
                     self.action_pending = false;
                     if result.is_ok() {
+                        self.record_next_start = false;
                         self.setup_dirty = false;
                         self.mapping_dirty = false;
                     }
@@ -730,7 +738,8 @@ impl NativeApp {
                 },
             );
         }
-        if state == "trial" {
+        if state == "armed" || state == "trial" {
+            self.record_next_start = state == "armed";
             self.page = Page::Diagnostics;
             self.snapshot = None;
             return;
