@@ -15,6 +15,7 @@ use crate::{
 
 mod protocol;
 mod study;
+mod wake;
 
 const UB500_VID: u16 = 0x2357;
 const UB500_PID: u16 = 0x0604;
@@ -132,6 +133,11 @@ pub async fn register_wake_host(
     options: &TransportOptions,
 ) -> Result<(), TransportError> {
     options.validate()?;
+    if !cfg!(windows) {
+        return Err(TransportError::Configuration(
+            "Verified wake registration requires Windows CNG".into(),
+        ));
+    }
     if options.trial.is_some() || options.magnetic_request.is_some() || binding.device_id.is_empty()
     {
         return Err(TransportError::Configuration(
@@ -248,7 +254,7 @@ pub(crate) async fn run_adapter(
     {
         let result = async {
             let t = open_adapter(&binding.device_id).await?;
-            hci::restore(&t).await
+            hci::restore(&t, probe.hz400).await
         }
         .await;
         if result.is_ok() {
@@ -290,8 +296,15 @@ async fn link_parameters(
     events: &mpsc::Sender<TransportEvent>,
     binding: &AdapterBinding,
     connection: &Connection<'_, PacketPool521>,
+    log: Option<&protocol::Log>,
 ) -> Result<(), TransportError> {
     let params = connection.params();
+    if let Some(log) = log {
+        protocol::record(
+            log,
+            serde_json::json!({"link_interval_us":params.conn_interval.as_micros(),"at_us":host_micros()}),
+        );
+    }
     emit(
         events,
         TransportEvent::LinkParameters {
@@ -313,6 +326,7 @@ struct RecoveryScan<'a> {
     registration: bool,
     expected: Address,
     side: Side,
+    sync_phase: std::sync::atomic::AtomicBool,
     seen: tokio::sync::Notify,
 }
 
@@ -320,24 +334,55 @@ impl EventHandler for RecoveryScan<'_> {
     fn on_adv_reports(&self, reports: LeAdvReportsIter<'_>) {
         use bt_hci::param::LeAdvEventKind::{AdvDirectInd, AdvInd};
         for report in reports.flatten() {
-            if matches!(report.event_kind, AdvInd | AdvDirectInd)
-                && report.addr == self.expected.addr
-                && report.addr_kind == self.expected.kind
+            let exact = report.addr == self.expected.addr && report.addr_kind == self.expected.kind;
+            let fields = joycon_advertisement(report.data);
+            let connectable = matches!(report.event_kind, AdvInd | AdvDirectInd);
+            if let Some((log, local)) = self.diagnostic {
+                let sync = self.sync_phase.load(SeqCst);
+                if !exact || !connectable {
+                    // Redacted evidence only. Never promote nearby candidates to connection targets.
+                    if fields.is_some_and(|(side, _)| side == self.side) {
+                        protocol::stage(
+                            log,
+                            if sync {
+                                "sync_candidate"
+                            } else {
+                                "button_candidate"
+                            },
+                            serde_json::json!({
+                        "same_address":report.addr==self.expected.addr,"same_kind":report.addr_kind==self.expected.kind,
+                        "connectable":connectable,"target":wake_target(report.data,local)}),
+                        );
+                    }
+                    continue;
+                }
+                if fields.is_some_and(|(side, _)| side != self.side) {
+                    continue;
+                }
+                let target = wake_target(report.data, local);
+                protocol::stage(
+                    log,
+                    if sync {
+                        "sync_advertisement"
+                    } else {
+                        "advertisement"
+                    },
+                    serde_json::json!({"target":target,"directed":report.event_kind==AdvDirectInd,"rssi_dbm":report.rssi}),
+                );
+                if target == "other_host" {
+                    continue;
+                }
+                self.seen.notify_one();
+                break;
+            }
+            if connectable
+                && exact
                 && if self.registration {
-                    report.event_kind == AdvInd
-                        && joycon_advertisement(report.data) == Some((self.side, true))
+                    report.event_kind == AdvInd && fields == Some((self.side, true))
                 } else {
-                    joycon_advertisement(report.data).is_none_or(|(side, _)| side == self.side)
+                    fields.is_none_or(|(side, _)| side == self.side)
                 }
             {
-                if let Some((log, local)) = self.diagnostic {
-                    let target = wake_target(report.data, local);
-                    protocol::stage(
-                        log,
-                        "advertisement",
-                        serde_json::json!({"target":target,"directed":report.event_kind==AdvDirectInd,"rssi_dbm":report.rssi}),
-                    );
-                }
                 self.seen.notify_one();
                 break;
             }
@@ -413,13 +458,14 @@ async fn run_session(
         registration: host.is_some(),
         expected: peers[0],
         side: binding.side,
+        sync_phase: Default::default(),
         seen: tokio::sync::Notify::new(),
     };
     let operation = async {
         if purpose != Purpose::Start || log.is_some() {
             let mut scanner = Scanner::new(&mut central);
             let config = ScanConfig {
-                filter_accept_list: &peers,
+                filter_accept_list: if log.is_some() { &[] } else { &peers },
                 active: false,
                 interval: embassy_time::Duration::from_millis(100),
                 window: embassy_time::Duration::from_millis(100),
@@ -438,9 +484,16 @@ async fn run_session(
             } else {
                 purpose.discovery()
             };
-            let detected = tokio::time::timeout(duration, recovery.seen.notified())
+            let mut detected = tokio::time::timeout(duration, recovery.seen.notified())
                 .await
                 .is_ok();
+            if !detected && let Some(log) = log {
+                recovery.sync_phase.store(true, SeqCst);
+                protocol::stage(log, "sync_prompt", serde_json::json!({"window_ms":10000}));
+                detected = tokio::time::timeout(Duration::from_secs(10), recovery.seen.notified())
+                    .await
+                    .is_ok();
+            }
             tokio::time::timeout(Duration::from_secs(2), scan.stop())
                 .await
                 .map_err(|_| TransportError::Timeout("stopping recovery scan"))?;
@@ -475,7 +528,7 @@ async fn run_session(
         if let Some(log) = log {
             protocol::stage(log, "connected", serde_json::json!({}));
         }
-        link_parameters(events, binding, &connection).await?;
+        link_parameters(events, binding, &connection, log).await?;
         let connection_events = async {
             loop {
                 match connection.next().await {
@@ -485,7 +538,7 @@ async fn run_session(
                         )));
                     }
                     ConnectionEvent::ConnectionParamsUpdated { .. } => {
-                        link_parameters(events, binding, &connection).await?
+                        link_parameters(events, binding, &connection, log).await?
                     }
                     ConnectionEvent::RequestConnectionParams(request) => {
                         let params = requested_params(options);
@@ -523,7 +576,7 @@ async fn run_session(
                     connection.att_mtu()
                 )));
             }
-            link_parameters(events, binding, &connection).await?;
+            link_parameters(events, binding, &connection, log).await?;
             state(events, binding, AdapterState::Discovering, None).await?;
             if let Some(log) = log {
                 protocol::stage(
@@ -546,7 +599,12 @@ async fn run_session(
             let retry_interval = async {
                 first_input.notified().await;
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                if connection.params().conn_interval.as_micros() != 5000 {
+                let target = if options.trial.as_ref().is_some_and(|p| p.hz400) {
+                    2500
+                } else {
+                    5000
+                };
+                if connection.params().conn_interval.as_micros() != target {
                     // The v26 trace requests six units again during streaming.
                     // Keep servicing incoming notifications throughout the update.
                     if let Err(e) = connection
@@ -565,7 +623,7 @@ async fn run_session(
                 _=signal, if options.trial.is_some()=>unreachable!(),
                 _=retry_interval, if options.trial.is_some()=>unreachable!(),
                 result = client.task() => Err(ble(result.err().map_or_else(|| "GATT task ended".into(), |error| format!("{error:?}")))),
-                result = initialize_and_stream(&client, binding, options, events,&first_input,host) => result,
+                result = initialize_and_stream(&client, binding, options, events,&first_input,host,diagnostic) => result,
             }
         };
         tokio::select! {
@@ -725,6 +783,7 @@ async fn initialize_and_stream(
     events: &mpsc::Sender<TransportEvent>,
     first_input: &tokio::sync::Notify,
     host: Option<[u8; 6]>,
+    diagnostic: Option<(&protocol::Log, [u8; 6])>,
 ) -> Result<(), TransportError> {
     let mut selected = options
         .profiles
@@ -769,7 +828,14 @@ async fn initialize_and_stream(
         }
         // No retries or persistent secrets. Only a matching response advances
         // the four-step exchange. Never start the normal report stream here.
+        let mut component = [0u8; 16];
+        let mut verified = None;
         for step in wake_commands(address, keys) {
+            if step.bytes[3] == 3 && verified.is_none() {
+                return Err(ble(
+                    "Wake challenge did not verify. Registration stopped before commit.",
+                ));
+            }
             let reply = transact(
                 client,
                 &mut listener,
@@ -785,9 +851,46 @@ async fn initialize_and_stream(
                     "Invalid registration reply for the selected controller".into(),
                 ));
             }
+            match step.bytes[3] {
+                4 => component.copy_from_slice(&reply[1..17]),
+                2 => verified = wake::confirmed_key(keys[0], component, keys[1], &reply),
+                _ => {}
+            }
+        }
+        let key = verified.ok_or_else(|| ble("No verified wake response"))?;
+        // The Switch has a second interface. Do not invent a second MAC for a UB500.
+        for step in wake::store_commands(address, key) {
+            transact(client,&mut listener,&command,&responses,profile,&step,options.command_timeout_ms).await
+              .map_err(|_|ble("Pairing was committed but the extra store step was not confirmed. Run Test button wake."))?;
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
+        let saved = wake::inspect(
+            client,
+            &mut listener,
+            &command,
+            &responses,
+            profile,
+            address,
+        )
+        .await;
+        if saved["status"] != "matched" {
+            return Err(ble(
+                "Commands acknowledged. Stored address unconfirmed. Run Test button wake before retrying.",
+            ));
+        }
         return Ok(());
+    }
+    if let Some((log, address)) = diagnostic {
+        let saved = wake::inspect(
+            client,
+            &mut listener,
+            &command,
+            &responses,
+            profile,
+            address,
+        )
+        .await;
+        protocol::stage(log, "storage", saved);
     }
     let mut waiting_for_default = false;
     for startup in profile.startup_commands() {
@@ -901,6 +1004,7 @@ async fn initialize_and_stream(
             first_input,
             log,
             waiting_for_default,
+            options.trial.as_ref().is_some_and(|p| p.hz400),
         )
         .await;
     }
@@ -1503,6 +1607,7 @@ mod tests {
             registration: false,
             expected: Address::random([1, 0, 0, 0, 0, 2]),
             side: Side::Right,
+            sync_phase: Default::default(),
             seen: tokio::sync::Notify::new(),
         };
         let report = |event, kind, last| {
@@ -1558,6 +1663,7 @@ mod tests {
             expected: Address::random([1, 0, 0, 0, 0, 2]),
             side: Side::Left,
             registration: true,
+            sync_phase: Default::default(),
             seen: tokio::sync::Notify::new(),
         };
         let report = |pid, target| {
@@ -1586,8 +1692,8 @@ mod tests {
         assert!(Purpose::Recover.discovery() <= Duration::from_millis(200));
     }
 
-    #[test]
-    fn wake_trace_matches_saved_peer_and_redacts_target() {
+    #[tokio::test(start_paused = true)]
+    async fn wake_trace_matches_saved_peer_and_redacts_target() {
         use bt_hci::{FromHciBytes, param::LeAdvReports};
         let host = [17, 22, 33, 44, 55, 66];
         let log = protocol::Log::default();
@@ -1596,6 +1702,7 @@ mod tests {
             expected: Address::random([1, 0, 0, 0, 0, 2]),
             side: Side::Left,
             registration: false,
+            sync_phase: Default::default(),
             seen: tokio::sync::Notify::new(),
         };
         let mut bytes = vec![
@@ -1609,7 +1716,14 @@ mod tests {
         };
         bytes[3] = 2;
         send(&bytes);
-        assert!(log.lock().unwrap().is_empty());
+        let candidate = log.lock().unwrap().pop().unwrap();
+        assert_eq!(candidate["wake_stage"], "button_candidate");
+        assert_eq!(candidate["same_address"], false);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1), scan.seen.notified())
+                .await
+                .is_err()
+        );
         bytes[3] = 1;
         send(&bytes);
         send(&bytes);
@@ -1624,5 +1738,11 @@ mod tests {
         bytes[26..33].fill(0);
         assert_eq!(wake_target(&bytes[10..41], host), "open_pairing");
         assert_eq!(wake_target(&[], host), "unknown");
+        drop(rows);
+        scan.sync_phase.store(true, SeqCst);
+        send(&bytes);
+        let rows = log.lock().unwrap();
+        assert_eq!(rows[1]["wake_stage"], "sync_advertisement");
+        assert_eq!(rows[1]["target"], "open_pairing");
     }
 }

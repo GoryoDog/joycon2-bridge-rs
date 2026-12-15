@@ -65,7 +65,8 @@ fn wake_summary(rows: &[Value]) -> Value {
         "not_requested"
     };
     let delta = |end: Option<u64>, start: &str| end.and_then(|t| t.checked_sub(at(start)?));
-    json!({"target":target,"stage":reached,"scan_started_us":at("scan_started"),"scan_finished_us":at("scan_finished"),"advertisement_us":at("advertisement"),"connect_requested_us":at("connect_requested"),"connected_us":at("connected"),"att_ready_us":at("att_ready"),"first_05_us":at("first_05"),"first_side_us":at("first_side"),"advertisement_to_request_us":delta(at("connect_requested"),"advertisement"),"request_to_link_us":delta(at("connected"),"connect_requested"),"link_to_input_us":delta(first,"connected")})
+    let sync = at("sync_prompt").is_some();
+    json!({"sync_prompt_us":at("sync_prompt"),"sync_target":find("sync_advertisement").and_then(|v|v["target"].as_str()),"sync_advertisement_us":at("sync_advertisement"),"button_candidate":find("button_candidate"),"sync_candidate":find("sync_candidate"),"storage":find("storage"),"button_link_observed":!sync && target=="this_adapter" && first.is_some(),"target":target,"stage":reached,"scan_started_us":at("scan_started"),"scan_finished_us":at("scan_finished"),"advertisement_us":at("advertisement"),"connect_requested_us":at("connect_requested"),"connected_us":at("connected"),"att_ready_us":at("att_ready"),"first_05_us":at("first_05"),"first_side_us":at("first_side"),"advertisement_to_request_us":delta(at("connect_requested"),"advertisement"),"request_to_link_us":delta(at("connected"),"connect_requested"),"link_to_input_us":delta(first,"connected")})
 }
 
 fn progress(rows: &[Value]) -> &'static str {
@@ -73,14 +74,52 @@ fn progress(rows: &[Value]) -> &'static str {
         match row["wake_stage"].as_str() {
             Some("first_side" | "first_05") => return "receiving",
             Some("input_ready" | "att_ready" | "connected") => return "linked",
-            Some("scan_finished" | "connect_requested" | "advertisement") => return "connecting",
+            Some("sync_prompt") => return "hold SYNC now",
+            Some("advertisement" | "sync_advertisement") if row["target"] == "other_host" => {
+                continue;
+            }
+            Some(
+                "scan_finished" | "connect_requested" | "advertisement" | "sync_advertisement",
+            ) => return "connecting",
             Some("scan_started") => return "press a button now",
             _ => {}
         }
     }
     "preparing"
 }
-pub fn run(path: &Path, dir: &Path, motion: bool, wake_only: bool) -> Result<(), String> {
+
+// The v30 owner's criterion is approximate throughput. Do not derive input Hz from BLE timing.
+fn rate_control(rows: &[Value], name: &str, index: usize) -> Option<Value> {
+    let window = rows.iter().find(|r| r["phase"] == name)?;
+    let begin = window["start_us"].as_u64()? + 1_000_000;
+    let end = window["finish_us"].as_u64()?;
+    let links = rows
+        .iter()
+        .filter_map(|r| Some((r["at_us"].as_u64()?, r["link_interval_us"].as_u64()?)));
+    let interval = links.clone().rfind(|(t, _)| *t <= begin).map(|(_, v)| v);
+    let stable = interval == Some(2500)
+        && links
+            .filter(|(t, _)| *t > begin && *t <= end)
+            .all(|(_, v)| v == 2500);
+    let samples = (1..4)
+        .map(|i| window["counts"][i][index].as_u64())
+        .collect::<Option<Vec<_>>>()?;
+    let changes = (1..4)
+        .map(|i| window["counter_changes"][i][index].as_u64())
+        .collect::<Option<Vec<_>>>()?;
+    let live = |v: &u64| (340..=460).contains(v);
+    let near = stable && samples.iter().all(live) && changes.iter().all(live);
+    Some(
+        json!({"interval_us":interval,"stable_2500us":stable,"reports_per_second":samples,"changes_per_second":changes,"mean_hz":samples.iter().sum::<u64>() as f64/3.,"near_400":near,"max_gap_us":window["max_gap_us"][index]}),
+    )
+}
+pub fn run(
+    path: &Path,
+    dir: &Path,
+    motion: bool,
+    wake_only: bool,
+    hz400: bool,
+) -> Result<(), String> {
     let _lock = storage::lock_idle_engine(dir)?;
     let config = storage::load_config(path)?;
     if config.mode != jc2_core::OperatingMode::BothControllers
@@ -103,7 +142,9 @@ pub fn run(path: &Path, dir: &Path, motion: bool, wake_only: bool) -> Result<(),
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_millis();
-    let prefix = if wake_only {
+    let prefix = if hz400 {
+        "protocol400"
+    } else if wake_only {
         "wake"
     } else if motion {
         "motion05"
@@ -119,6 +160,7 @@ pub fn run(path: &Path, dir: &Path, motion: bool, wake_only: bool) -> Result<(),
         let (tx, rx) = tokio::sync::mpsc::channel(128);
         let probe = Arc::new(Probe {
             wake_only,
+            hz400,
             protocol: Some(Default::default()),
             study: motion.then(Default::default),
             ..Default::default()
@@ -139,7 +181,7 @@ pub fn run(path: &Path, dir: &Path, motion: bool, wake_only: bool) -> Result<(),
     let mut epoch = 0;
     let mut previous = String::new();
     let limit = Duration::from_secs(if wake_only {
-        30
+        35
     } else if motion {
         145
     } else {
@@ -211,6 +253,7 @@ pub fn run(path: &Path, dir: &Path, motion: bool, wake_only: bool) -> Result<(),
         report["start_us"] = json!((epoch > 0 && epoch != u64::MAX).then_some(epoch));
         report["study"] = json!("motion05");
     }
+    report["target_interval_us"] = json!(if hz400 { 2500 } else { 5000 });
     report["wake_only"] = json!(wake_only);
     for (_, _, _, job) in &jobs {
         if let Ok(worker) = job
@@ -282,6 +325,20 @@ pub fn run(path: &Path, dir: &Path, motion: bool, wake_only: bool) -> Result<(),
         } else {
             verdict(&rows)
         };
+        let storage = wake["storage"]["status"].as_str().unwrap_or("not_checked");
+        let control=hz400.then(||json!({"native":rate_control(&rows,"native_400",0),"common":rate_control(&rows,"common_only",1)}));
+        let rates = control
+            .as_ref()
+            .map(|v| {
+                let hz = |name: &str| {
+                    v[name]["mean_hz"]
+                        .as_f64()
+                        .map(|n| format!("{n:.1}"))
+                        .unwrap_or_else(|| "—".into())
+                };
+                format!(", native {} Hz, 05 {} Hz", hz("native"), hz("common"))
+            })
+            .unwrap_or_default();
         let quality = analysis
             .as_ref()
             .map(|a| {
@@ -303,9 +360,11 @@ pub fn run(path: &Path, dir: &Path, motion: bool, wake_only: bool) -> Result<(),
             .unwrap_or_default();
         let _ = std::io::Write::write_fmt(
             &mut std::io::stdout(),
-            format_args!("{side:?}: {target}, {outcome}, completed={ok}{quality}\n"),
+            format_args!(
+                "{side:?}: button={target}, stored={storage}{rates}, {outcome}, completed={ok}{quality}\n"
+            ),
         );
-        let mut radio = json!({"wake":wake,"side":side,"events":events,"steps":*rows,"outcome":outcome,"completed":ok,"timed_out":timed_out,"worker_error":result.err().map(|e|e.to_string()),"v26_restored":restored});
+        let mut radio = json!({"rate_control":control,"wake":wake,"side":side,"events":events,"steps":*rows,"outcome":outcome,"completed":ok,"timed_out":timed_out,"worker_error":result.err().map(|e|e.to_string()),"selector_restored":restored,"v26_restored":(!hz400).then_some(restored)});
         if let Some(a) = analysis {
             radio["analysis"] = a;
         }
@@ -370,4 +429,36 @@ fn wake_evidence_keeps_missing_advertisements_separate_from_link_failure() {
     );
     assert_eq!(wake_summary(&rows)["advertisement_to_request_us"], 50);
     assert_eq!(wake_summary(&rows)["target"], "other_host");
+}
+
+#[test]
+fn sync_input_cannot_pass_button_wake() {
+    let mut rows = vec![
+        json!({"wake_stage":"scan_started","at_us":1}),
+        json!({"wake_stage":"sync_prompt","at_us":10}),
+    ];
+    assert_eq!(progress(&rows), "hold SYNC now");
+    rows.extend([
+        json!({"wake_stage":"sync_advertisement","target":"open_pairing","at_us":11}),
+        json!({"wake_stage":"scan_finished","at_us":12}),
+        json!({"wake_stage":"first_side","at_us":17}),
+    ]);
+    let v = wake_summary(&rows);
+    assert_eq!(v["target"], "not_observed");
+    assert_eq!(v["sync_target"], "open_pairing");
+    assert_eq!(v["button_link_observed"], false);
+}
+#[test]
+fn rate_requires_both_link_and_advancing_reports() {
+    let mut rows = vec![
+        json!({"link_interval_us":2500,"at_us":1}),
+        json!({"phase":"native_400","start_us":2,"finish_us":4000002,"counts":[[0,0],[390,0],[391,0],[392,0]],"counter_changes":[[0,0],[390,0],[391,0],[392,0]]}),
+    ];
+    let check = |r: &[Value]| rate_control(r, "native_400", 0).unwrap()["near_400"] == true;
+    assert!(check(&rows));
+    rows[1]["counter_changes"][2][0] = json!(0);
+    assert!(!check(&rows));
+    rows[1]["counter_changes"][2][0] = json!(391);
+    rows.push(json!({"link_interval_us":5000,"at_us":3000000}));
+    assert!(!check(&rows));
 }

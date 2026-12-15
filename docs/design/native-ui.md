@@ -212,3 +212,7 @@ operation the switch reflects the engine snapshot. No persistent preference.
 Use the existing 40-point secondary button (210 points wide) and 10-point
 horizontal gaps. The two side prompts share the fixed header above the scroller
 and update at 200 ms intervals while the diagnostic process runs.
+
+## RC16
+
+Diagnostics adds a separate experimental 400 Hz action below the original tests. The fixed header prompts each side for a button first and SYNC only on timeout. Registration review warns about replacing the console pairing.

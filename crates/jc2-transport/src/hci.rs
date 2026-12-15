@@ -135,8 +135,16 @@ const SHIM: [u8; 28] = [
     0x05, 0x97, 0, 0xef, 0x03, 0x63, 0, 0x65, 0xb9, 0x45, 0x04, 0x80,
 ];
 
+// UB500-Joycon2 v28/v30 use exactly the same fixed layout with Return2.
+fn trial_shim(hz400: bool) -> [u8; 28] {
+    let mut image = SHIM;
+    if hz400 {
+        image[14] = 2;
+    }
+    image
+}
 fn mismatch() -> TransportError {
-    TransportError::Firmware("v26 UB500 identity, firmware or RAM verification failed. Stop and unplug/reinsert the dedicated adapter.".into())
+    TransportError::Firmware("Trial UB500 identity, firmware or RAM verification failed. Stop and unplug/reinsert the dedicated adapter.".into())
 }
 fn warm(v: &LocalVersion) -> bool {
     (v.manufacturer, v.hci_revision, v.lmp_subversion) == (0x5d, 0xdfc6, 0xd922)
@@ -151,11 +159,16 @@ where
     let data = command(t, 0xfc61, &p, d).await?;
     Ok(u32::from_le_bytes(data.try_into().map_err(|_| mismatch())?))
 }
-async fn selector<T: Transport>(t: &T, enable: bool, d: Duration) -> Result<(), TransportError>
+async fn selector<T: Transport>(
+    t: &T,
+    enable: bool,
+    hz400: bool,
+    d: Duration,
+) -> Result<(), TransportError>
 where
     T::Error: std::fmt::Debug,
 {
-    for (i, expected) in SHIM.as_chunks::<4>().0.iter().enumerate() {
+    for (i, expected) in trial_shim(hz400).as_chunks::<4>().0.iter().enumerate() {
         if word(t, ENTRY - 1 + i as u32 * 4, d).await?.to_le_bytes() != *expected {
             return Err(mismatch());
         }
@@ -177,7 +190,7 @@ where
     }
     Ok(())
 }
-pub(crate) async fn restore<T: Transport>(t: &T) -> Result<(), TransportError>
+pub(crate) async fn restore<T: Transport>(t: &T, hz400: bool) -> Result<(), TransportError>
 where
     T::Error: std::fmt::Debug,
 {
@@ -186,10 +199,13 @@ where
     if !warm(&v) {
         return Err(mismatch());
     }
-    selector(t, false, d).await
+    selector(t, false, hz400, d).await
 }
 
-fn trial_payload(mut image: firmware::FirmwareImage) -> Result<Vec<u8>, TransportError> {
+fn trial_payload(
+    mut image: firmware::FirmwareImage,
+    hz400: bool,
+) -> Result<Vec<u8>, TransportError> {
     use sha2::{Digest, Sha256};
     if image.version != 0xdfc6d922
         || image.payload.len() != 30210
@@ -199,11 +215,11 @@ fn trial_payload(mut image: firmware::FirmwareImage) -> Result<Vec<u8>, Transpor
         return Err(mismatch());
     }
     image.payload.extend_from_slice(&[0, 0]);
-    image.payload.extend_from_slice(&SHIM);
+    image.payload.extend_from_slice(&trial_shim(hz400));
     Ok(image.payload)
 }
 
-async fn v26<T: Transport>(
+async fn trial_firmware<T: Transport>(
     t: &T,
     options: &TransportOptions,
     mut v: LocalVersion,
@@ -214,7 +230,12 @@ where
     T::Error: std::fmt::Debug,
 {
     let directory = options.firmware_directory.as_deref().ok_or_else(mismatch)?;
-    let payload = trial_payload(firmware::load(directory, 1)?)?;
+    if probe.hz400 && (probe.protocol.is_none() || probe.study.is_some() || probe.wake_only) {
+        return Err(TransportError::Configuration(
+            "400 Hz requires the short 05 diagnostic".into(),
+        ));
+    }
+    let payload = trial_payload(firmware::load(directory, 1)?, probe.hz400)?;
     let mut reuse = false;
     if warm(&v) {
         match word(t, SLOT, d).await? {
@@ -267,9 +288,12 @@ where
         }
     }
     probe.active.store(true, SeqCst);
-    selector(t, true, d).await?;
+    selector(t, true, probe.hz400, d).await?;
     probe.armed.fetch_add(1, SeqCst);
-    Ok("UB500 v26 RAM verified. Awaiting actual link interval.".into())
+    Ok(format!(
+        "UB500 {} RAM verified. Awaiting actual link interval.",
+        if probe.hz400 { "v28" } else { "v26" }
+    ))
 }
 
 pub(crate) async fn public_address<T: Transport>(t: &T) -> Result<[u8; 6], TransportError>
@@ -309,7 +333,7 @@ where
         )));
     }
     if let Some(probe) = &options.trial {
-        return v26(transport, options, version, probe, timeout)
+        return trial_firmware(transport, options, version, probe, timeout)
             .await
             .map_err(|e| TransportError::Firmware(e.to_string()));
     }
@@ -569,8 +593,19 @@ mod tests {
     }
     #[tokio::test(start_paused = true)]
     async fn v26_matches_owner_wire_layout_and_restores_selector() {
+        check_trial_layout(false).await;
+    }
+    #[tokio::test(start_paused = true)]
+    async fn v28_matches_owner_return2_and_restores_selector() {
+        check_trial_layout(true).await;
+    }
+    async fn check_trial_layout(hz400: bool) {
         let opts = TransportOptions {
-            trial: Some(Default::default()),
+            trial: Some(std::sync::Arc::new(crate::trial::Probe {
+                hz400,
+                protocol: Some(Default::default()),
+                ..Default::default()
+            })),
             firmware_directory: Some(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release/firmware"),
             ),
@@ -591,7 +626,7 @@ mod tests {
         replies.push(complete(RESET, 0, &[]));
         for (from, to) in [(STOCK, ENTRY), (ENTRY, STOCK)] {
             replies.push(complete(READ_LOCAL_VERSION, 0, &warm));
-            for part in SHIM.as_chunks::<4>().0 {
+            for part in trial_shim(hz400).as_chunks::<4>().0 {
                 replies.push(complete(0xfc61, 0, part));
             }
             replies.extend([
@@ -602,7 +637,7 @@ mod tests {
         }
         let t = ScriptedHci::new(replies);
         initialize_realtek(&t, &opts).await.unwrap();
-        restore(&t).await.unwrap();
+        restore(&t, hz400).await.unwrap();
         let w = t.writes.lock().unwrap();
         assert_eq!(w[3], [0x66, 0xfc, 0]);
         let blocks: Vec<_> = w.iter().filter(|p| p.starts_with(&[0x20, 0xfc])).collect();
@@ -611,7 +646,11 @@ mod tests {
         let tail = &blocks[119][226..];
         assert_eq!(
             tail.iter().map(|b| format!("{b:02x}")).collect::<String>(),
-            "0000fd63056205b240ea006506720161046a059700ef03630065b9450480"
+            if hz400 {
+                "0000fd63056205b240ea006506720161026a059700ef03630065b9450480"
+            } else {
+                "0000fd63056205b240ea006506720161046a059700ef03630065b9450480"
+            }
         );
         let writes: Vec<_> = w.iter().filter(|p| p.starts_with(&[0x62, 0xfc])).collect();
         assert_eq!(writes.len(), 2);
@@ -621,7 +660,11 @@ mod tests {
     #[tokio::test]
     async fn mismatch_never_writes_a_selector() {
         let t = ScriptedHci::new(vec![complete(0xfc61, 0, &[0; 4])]);
-        assert!(selector(&t, true, Duration::from_secs(1)).await.is_err());
+        assert!(
+            selector(&t, true, false, Duration::from_secs(1))
+                .await
+                .is_err()
+        );
         assert_eq!(t.writes.lock().unwrap().len(), 1);
         let mut image = firmware::load(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release/firmware"),
@@ -629,6 +672,6 @@ mod tests {
         )
         .unwrap();
         image.payload[20] ^= 1;
-        assert!(trial_payload(image).is_err());
+        assert!(trial_payload(image, false).is_err());
     }
 }

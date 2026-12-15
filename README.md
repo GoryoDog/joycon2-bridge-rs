@@ -2,13 +2,15 @@
 
 Joy-Con 2 の左右を Steam Input 向けの初代 Joy-Con 互換の仮想デバイス 2 台として出力し、光学マウスやキーボードにも切り替えられる、Windows 向けのネイティブ Rust アプリケーションです。初期構成は **Joy-Con 2 L/R と UB500 2 台**。GUI を閉じても、別プロセスの入力エンジンが処理を続けます。Python、WebView、ブラウザーは実行に不要です。仮想 HID 出力には同梱するネイティブ VIIPER と、変更していない署名済み usbip-win2 ドライバを使用します。
 
-**このプレリリースは `0.1.0-rc.15` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
+**このプレリリースは `0.1.0-rc.16` です。** ソフトウェアの試験結果と実機の検証結果を分けて記録します。この開発環境では UB500 2 台・Joy-Con 2 L/R・G600 を使った Windows 実機試験を実施していません。実機受入項目は `NOT_RUN` のままです。VR、SteamVR、OSC、仮想 HMD は今回の対象に含みません。
 
-- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.15/joycon2-bridge-v0.1.0-rc.15-windows-x64-setup.exe)
-- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.15/joycon2-bridge-v0.1.0-rc.15-windows-x64.zip)
-- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.15)
+- [Windows x64 インストーラー](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.16/joycon2-bridge-v0.1.0-rc.16-windows-x64-setup.exe)
+- [Windows x64 ZIP をダウンロード](https://github.com/GoryoDog/joycon2-bridge-rs/releases/download/v0.1.0-rc.16/joycon2-bridge-v0.1.0-rc.16-windows-x64.zip)
+- [リリースノート・対応ソース・SHA256SUMS](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.16)
 
-RC15 では **Diagnostics → Run short 05 test** の最初に[ボタン復帰診断](docs/trial.md#ボタン復帰診断)を行います。左右の合図に合わせて通常ボタンを押してください。復帰のみなら **Test button wake** を選べます。
+RC16 では **Diagnostics → Test 400 Hz + 05** で通常ボタン復帰・登録先・400 Hz の実測・0x05 を一度に確認できます。最初は再登録せず、SYNC は画面で求められた側だけ長押しします。400 Hz は試験専用で実機未確認です。
+
+**Diagnostics → Run short 05 test** の最初に[ボタン復帰診断](docs/trial.md#ボタン復帰診断)を行います。左右の合図に合わせて通常ボタンを押してください。復帰のみなら **Test button wake** を選べます。
 
 RC14 では Stop 後に **Diagnostics → Record controller input locally** で次の起動・試験の入力記録を予約できます。[保存先と注意点](docs/trial.md)
 

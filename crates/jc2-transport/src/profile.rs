@@ -244,6 +244,18 @@ pub(crate) fn response_payload(
             status: body[1],
         }));
     }
+    // Byte 1 is the direction. Pairing and SPI inspection must also see
+    // the Bluetooth transport and the positive ACK observed on these commands.
+    if (expected_command == 0x15
+        || matches!((expected_command, expected_subcommand), (3, 7 | 9) | (2, 4)))
+        && (body[2] != 1 || body[5] != 0x78)
+    {
+        return Some(Err(TransportError::CommandRejected {
+            command: expected_command,
+            subcommand: expected_subcommand,
+            status: body[5],
+        }));
+    }
     Some(Ok(&body[8..]))
 }
 
@@ -351,5 +363,17 @@ fn magnetic_reports_require_explicit_flags_and_restore_side_input() {
             [3, 0x91, 1, 10, 0, 4, 0, 0, 5, 0, 0, 0]
         );
         assert_eq!(profile.select_for_calibration(false).bytes[8], id);
+    }
+}
+#[test]
+fn registration_requires_bluetooth_ack_not_just_direction() {
+    for (cmd, sub) in [(21, 1), (21, 4), (21, 2), (21, 3), (3, 7), (3, 9), (2, 4)] {
+        let mut packet = [cmd, 1, 1, sub, 16, 0x78, 0, 0, 1];
+        assert!(response_payload(&packet, 0, cmd, sub).unwrap().is_ok());
+        packet[5] = 0;
+        assert!(response_payload(&packet, 0, cmd, sub).unwrap().is_err());
+        packet[5] = 0x78;
+        packet[2] = 0;
+        assert!(response_payload(&packet, 0, cmd, sub).unwrap().is_err());
     }
 }

@@ -61,6 +61,8 @@ struct Window {
     changes: [[usize; 2]; 4],
     previous: [Option<u32>; 2],
     invalid: [usize; 2],
+    native_missing: u64,
+    native_repeated: u64,
     bins: [u32; 2],
     mag: usize,
     mag_changes: usize,
@@ -87,6 +89,15 @@ impl Window {
         } else {
             u32::from_le_bytes(bytes[..4].try_into().unwrap())
         };
+        if kind == 0
+            && sec > 0
+            && let Some(last) = self.previous[0]
+        {
+            match bytes[0].wrapping_sub(last as u8) {
+                0 => self.native_repeated += 1,
+                n => self.native_missing += u64::from(n - 1),
+            }
+        }
         if self.previous[kind]
             .replace(counter)
             .is_some_and(|v| v != counter)
@@ -122,7 +133,7 @@ impl Window {
             && (0..3).all(|s| ((shared >> (s * 10)) & 1023).count_ones() >= 2)
     }
     fn row(&self, name: &str) -> Value {
-        json!({"phase":name,"counts":self.counts,"counter_changes":self.changes,
+        json!({"phase":name,"native_missing_estimate":self.native_missing,"native_repeated":self.native_repeated,"counts":self.counts,"counter_changes":self.changes,
             "invalid":self.invalid,"first_us":self.first,"last_us":self.last,"max_gap_us":self.gap,
             "shared_100ms":(self.bins[0]&self.bins[1]).count_ones(),"overlap":self.overlap(),
             "valid_mag":self.mag,"mag_changes":self.mag_changes})
@@ -137,6 +148,7 @@ async fn observe<const MTU: usize>(
     log: &Log,
     name: &str,
 ) -> Result<Window, TransportError> {
+    let epoch = host_micros();
     let start = Instant::now();
     let mut w = Window::default();
     let end = start + Duration::from_secs(4);
@@ -153,7 +165,10 @@ async fn observe<const MTU: usize>(
             }
         }
     }
-    record(log, w.row(name));
+    let mut row = w.row(name);
+    row["start_us"] = json!(epoch);
+    row["finish_us"] = json!(host_micros());
+    record(log, row);
     Ok(w)
 }
 
@@ -239,6 +254,7 @@ pub(super) async fn run<const MTU: usize>(
     first: &tokio::sync::Notify,
     log: &Log,
     defaulted: bool,
+    hz400: bool,
 ) -> Result<(), TransportError> {
     let handles = [side.handle, common.handle];
     record(
@@ -272,6 +288,12 @@ pub(super) async fn run<const MTU: usize>(
                 .write_descriptor(rate, &profile.report_rate_value.to_le_bytes())
                 .await
                 .map_err(ble)?;
+        }
+        if hz400 {
+            // Match the v30 native control before touching the common descriptor.
+            ccc(client, common, false, log).await?;
+            ccc(client, side, true, log).await?;
+            sample!("native_400");
         }
         let mut independent = false;
         if let (Ok(d), Ok(before)) = (&other, &baseline) {
@@ -461,4 +483,13 @@ fn first_input_requires_expected_length_and_is_recorded_once() {
     assert_eq!(rows[0]["bytes"], 60);
     assert_eq!(rows[1]["wake_stage"], "first_side");
     assert!(rows[0]["at_us"].as_u64().unwrap() <= rows[1]["at_us"].as_u64().unwrap());
+}
+
+#[test]
+fn native_rate_tracks_wrap_missing_and_duplicates_after_settling() {
+    let mut w = Window::default();
+    for (i, n) in [255u8, 0, 2, 2].into_iter().enumerate() {
+        w.push(1_000_000 + i as u64 * 2500, 0, &[n; 63]);
+    }
+    assert_eq!((w.native_missing, w.native_repeated), (1, 1));
 }

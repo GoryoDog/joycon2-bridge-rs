@@ -3,7 +3,7 @@ members = ["crates/jc2-core", "crates/jc2-codec", "crates/jc2-transport", "crate
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0-rc.15"
+version = "0.1.0-rc.16"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-only"

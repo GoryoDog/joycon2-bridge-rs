@@ -212,3 +212,7 @@ Local MOCK_VERIFIED on the PR 3 tree 83bf99a7 with RC15 changes. 186 Rust
 workspace tests passed, two ignored. Two extractor and 17 Node tests passed.
 Linux and Windows MSVC target Clippy passed with warnings denied. CLI output
 smoke and compact wake prompt checks passed. CI is required for publication.
+
+## RC16
+
+Button and SYNC windows, pairing readback, challenge verification and an opt-in v28 rate control before the 05 comparison. Local Linux workspace 192 passed, packaging 17 passed, extractor 2 passed, mock smoke passed. Windows hardware NOT_RUN. See docs/trial.md.

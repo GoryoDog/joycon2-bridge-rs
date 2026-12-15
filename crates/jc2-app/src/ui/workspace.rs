@@ -384,7 +384,7 @@ impl NativeApp {
                 ui.add_space(16.);
                 ui.label("This saves the adapter in this Joy-Con 2 and can replace its Switch 2 pairing. Reattach it to the console to pair it there again.");
                 ui.add_space(8.);
-                ui.label("Choose Register, then hold SYNC on this controller within 30 seconds. Keep the bridge open until it finishes.");
+                ui.label("Register verifies the challenge, writes pairing data and checks the stored address. Hold SYNC within 30 seconds after choosing Register.");
                 ui.add_space(16.);
                 ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                     accepted=widgets::button(ui,"wake-accept",ButtonSpec::primary("Register"),self.effects()).1;
@@ -1197,7 +1197,7 @@ impl NativeApp {
             ui.add_space(10.);
             caption(
                 ui,
-                "Button wake · Press a regular button on each side when prompted. No SYNC or registration. All three tests use temporary v26 without game output.",
+                "Start with lights off. Press a regular button when prompted. Hold SYNC only if requested. Tests check stored addresses without changing pairing.",
             );
             ui.add_space(10.);
             let (wake_only, short, motion) = ui
@@ -1223,9 +1223,22 @@ impl NativeApp {
             ui.add_space(8.);
             caption(
                 ui,
-                "Choose one. Both 05 tests include wake. The 90 s test saves raw input locally. Start flat, rotate when prompted and return to rest.",
+                "All tests include wake. The 90 s test saves raw input locally. Start flat and rotate when prompted.",
             );
-            if (short || motion || wake_only) && !self.preview() {
+            ui.add_space(10.);
+            caption(
+                ui,
+                "Experimental · Temporary v28 on both UB500s. Measures native input first, then runs the short 05 test. No game output.",
+            );
+            let hz400 = widgets::button(
+                ui,
+                "hz400",
+                ButtonSpec::secondary("Test 400 Hz + 05", 210.)
+                    .enabled(ready && !self.action_pending),
+                effects,
+            )
+            .1;
+            if (short || motion || wake_only || hz400) && !self.preview() {
                 let progress = std::sync::Arc::new(std::sync::Mutex::new(
                     "Waiting for both radios…".to_string(),
                 ));
@@ -1251,7 +1264,10 @@ impl NativeApp {
                             use std::os::windows::process::CommandExt;
                             cmd.creation_flags(0x0800_0000);
                         }
-                        let name = if wake_only {
+                        let name = if hz400 {
+                            cmd.arg("--hz400");
+                            "400 Hz + 05 test"
+                        } else if wake_only {
                             cmd.arg("--wake-only");
                             "Wake test"
                         } else if motion {
@@ -1297,13 +1313,7 @@ impl NativeApp {
                     "Select Both controllers, complete setup and stop scanning to start.",
                 );
             }
-            caption(
-                ui,
-                format!(
-                    "Results: {}",
-                    self.state_dir.join("trial-*.jsonl").display()
-                ),
-            );
+            caption(ui, format!("Results: {}", self.state_dir.display()));
         } else {
             caption(
                 ui,

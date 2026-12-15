@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 #[derive(Debug, Default)]
 pub struct Probe {
     pub wake_only: bool,
+    pub hz400: bool,
     pub study: Option<Study>,
     /// Only set for the standalone, output-free protocol diagnostic.
     pub protocol: Option<std::sync::Mutex<Vec<serde_json::Value>>>,

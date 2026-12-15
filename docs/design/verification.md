@@ -192,3 +192,5 @@ arms and disarms recording without issuing an engine command.
 
 RC15 uses the trial and armed previews at 1120 × 780, 900 × 660 and 150%.
 The compact layout test checks visibility of a mixed wake and connecting prompt.
+
+RC16 trial and wake previews rendered at normal, compact and scaled sizes. Verify the independent experimental action, registration warning and accessible results directory.

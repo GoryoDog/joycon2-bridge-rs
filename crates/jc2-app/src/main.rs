@@ -60,6 +60,9 @@ enum Command {
     },
     /// Compare native and common BLE notifications on both radios without HID output.
     ProtocolTrial {
+        /// Experimental v28: native 400 Hz control followed by the short 05 test.
+        #[arg(long,conflicts_with_all=["motion","wake_only"])]
+        hz400: bool,
         /// Only test button wake through first native input, without re-registering.
         #[arg(long, conflicts_with = "motion")]
         wake_only: bool,
@@ -286,9 +289,11 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
                 Err("This build does not contain the native GUI".into())
             }
         }
-        Command::ProtocolTrial { motion, wake_only } => {
-            protocol::run(&config_path, &state_dir, motion, wake_only)
-        }
+        Command::ProtocolTrial {
+            motion,
+            wake_only,
+            hz400,
+        } => protocol::run(&config_path, &state_dir, motion, wake_only, hz400),
         Command::Engine {
             mock,
             run_for_ms,

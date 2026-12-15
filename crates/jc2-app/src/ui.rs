@@ -561,7 +561,7 @@ impl NativeApp {
                     self.message = Some(match result {
                         Ok(side) => (
                             format!(
-                                "{side:?} Joy-Con 2 registered. Start the bridge and press a regular button to wake it."
+                                "{side:?} adapter address verified in storage. Use Test button wake after the lights go out to check reconnection."
                             ),
                             false,
                         ),
