@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod ipc;
+mod protocol;
 #[cfg(any(windows, test))]
 mod purge;
 mod runtime;
@@ -57,6 +58,8 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// Compare native and common BLE notifications on both radios without HID output.
+    ProtocolTrial,
     /// Run the background engine. Mock mode never emits operating-system input.
     Engine {
         #[arg(long)]
@@ -276,6 +279,7 @@ fn run(cli: Cli, completion: &mut Option<storage::SetupReceipt>) -> Result<(), S
                 Err("This build does not contain the native GUI".into())
             }
         }
+        Command::ProtocolTrial => protocol::run(&config_path, &state_dir),
         Command::Engine {
             mock,
             run_for_ms,

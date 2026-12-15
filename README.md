@@ -12,6 +12,8 @@ RC14 では Stop 後に **Diagnostics → Record controller input locally** で�
 
 RC13 では、停止中に **Controllers → Connection setup · WinUSB → Set up button wake** を選ぶと左右別に復帰先を登録できます。Switch 2 の登録が置き換わる場合があります。[設定手順と注意点](docs/setup.md#button-wake)
 
+停止中に **Diagnostics → Run short 05 test** を押すと、左右の 0x05 と通常通知の購読順を 1 回の操作で比較できます。[短時間試験](docs/trial.md#0x05-短時間試験)
+
 停止中の **Diagnostics → Start 200 Hz trial** から [60 分の統合試験](docs/trial.md) を開始できます。試験時に限り、専用 UB500 2 台の RAM に v26 を一時ロードします。
 - [CI の実行結果](https://github.com/GoryoDog/joycon2-bridge-rs/actions)
 - [セットアップと運用](docs/setup.md)

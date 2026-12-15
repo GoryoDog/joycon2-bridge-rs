@@ -13,6 +13,8 @@ use crate::{
     TransportError, TransportEvent, TransportOptions, cancelled, emit, hci, host_micros,
 };
 
+mod protocol;
+
 const UB500_VID: u16 = 0x2357;
 const UB500_PID: u16 = 0x0604;
 type UsbController = ExternalController<bt_hci_usb::Transport, 8>;
@@ -806,6 +808,27 @@ async fn initialize_and_stream(
         .descriptor_by_uuid(&input, &gatt_uuid(&profile.report_rate_descriptor_uuid)?)
         .await
         .map_err(ble)?;
+    if let Some(log) = options.trial.as_ref().and_then(|p| p.protocol.as_ref()) {
+        let uuid = profile
+            .common_input_uuid
+            .as_ref()
+            .ok_or_else(|| ble("missing common UUID"))?;
+        let common = find_characteristic(client, &services, uuid).await?;
+        return protocol::run(
+            client,
+            &mut listener,
+            &input,
+            &common,
+            &command,
+            &responses,
+            profile,
+            &rate,
+            first_input,
+            log,
+            waiting_for_default,
+        )
+        .await;
+    }
     client
         .write_descriptor(&rate, &profile.report_rate_value.to_le_bytes())
         .await

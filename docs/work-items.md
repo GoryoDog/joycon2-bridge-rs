@@ -183,3 +183,12 @@ Hardware checks remain NOT_RUN for RC13. Keep private trial data out of Git.
 Arm local capture before startup, accept recording commands throughout a trial,
 and separate startup notifications from those near sustained side traffic.
 Keep the 5 ms trial schedule unchanged. Hardware validation remains NOT_RUN.
+
+## Adaptive common-report diagnostic
+Integrator owns the isolated dual-radio transport probe, app entry point, tests, AEL and trial documentation. No calibration or normal engine changes.
+
+Base f6011834eaf91a2041c4274372e98edb6540f282. Linux Rust 1.100.1
+MOCK_VERIFIED with cargo test --workspace --locked (180 passed, two ignored),
+cargo clippy --workspace --all-targets --locked -- -D warnings, and cargo check
+--workspace --all-targets --locked --target x86_64-pc-windows-msvc.
+Physical report routing, throughput and recovery remain NOT_RUN.

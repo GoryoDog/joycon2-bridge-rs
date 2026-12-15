@@ -574,6 +574,14 @@ impl NativeApp {
                     }
                     self.accept_result(result, Some("Changes saved."));
                 }
+                Completion::Protocol(result) => {
+                    self.action_pending = false;
+                    self.reveal_message = true;
+                    self.message = Some(match result {
+                        Ok(text) => (text, false),
+                        Err(e) => (e, true),
+                    });
+                }
                 Completion::Started(result) => {
                     self.action_pending = false;
                     if result.is_ok() {

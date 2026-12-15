@@ -506,6 +506,11 @@
         }
       },
       "verifier_symbols": {
+        "crates::jc2-app::src::protocol::order_inference_needs_both_controls_and_both_orders": {
+          "file": "crates/jc2-app/src/protocol.rs",
+          "signature_hash": "ca24c7a824fb2a50f7886b2ce74e02afe1898a9dcb258735980f6124f43c34ff",
+          "body_hash": "2a6af6a3fc350aca4687bdeaca5d72c9c81c4de8b6976f95e3a0a89f708afa7c"
+        },
         "crates::jc2-app::src::runtime::tests::command_output_failure_latches_terminal_state": {
           "file": "crates/jc2-app/src/runtime.rs",
           "signature_hash": "6a42241e86248e83aac6fccb132aca4e44f523e3cc1156d682de99447fca3fc0",
@@ -692,6 +697,16 @@
           "file": "crates/jc2-transport/src/mock.rs",
           "signature_hash": "2bf0476be3cb4d618afb710c16ea87b8605addb8a4e0c4fc101ec32acebc5b42",
           "body_hash": "67450f7f219cfd302ffe54bbb999bd6c9d742fb6c4bec68a1d36bc4c6b418d2e"
+        },
+        "crates::jc2-transport::src::native::protocol::interleaved_counters_survive_wrap_and_invalid_lengths": {
+          "file": "crates/jc2-transport/src/native/protocol.rs",
+          "signature_hash": "ede9e675158d9bfd90f159a9639e2a05779442a8f70bb5d6c6f20c04dfc7e188",
+          "body_hash": "a2344fb311ce7132586db643dc2dc2d988dcfe117b449c088b3e140beee406e4"
+        },
+        "crates::jc2-transport::src::native::protocol::startup_bursts_and_repeated_frames_do_not_prove_overlap": {
+          "file": "crates/jc2-transport/src/native/protocol.rs",
+          "signature_hash": "0f56adabf1dd4a8d4150ff64c68fd852037a2933062ecd0a2134aff8a9c4540c",
+          "body_hash": "4b0ff7b8129d456431a42d5b5c808f509dc0fb0ceffda88c467c89ff17fe1218"
         },
         "crates::jc2-transport::src::native::tests::a_stalled_stream_rearms_once_per_gap_and_only_on_the_affected_side": {
           "file": "crates/jc2-transport/src/native.rs",

@@ -2,6 +2,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 #[derive(Debug, Default)]
 pub struct Probe {
+    /// Only set for the standalone, output-free protocol diagnostic.
+    pub protocol: Option<std::sync::Mutex<Vec<serde_json::Value>>>,
     pub received: AtomicU64,
     pub rssi: std::sync::Mutex<Option<i8>>,
     pub read_failure: std::sync::Mutex<Option<String>>,

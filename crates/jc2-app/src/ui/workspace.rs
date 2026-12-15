@@ -1188,6 +1188,59 @@ impl NativeApp {
             {
                 self.launch(ui.ctx(), true);
             }
+            ui.add_space(10.);
+            caption(
+                ui,
+                "Wake both controllers. Compare 05 and native notifications on both UB500s with temporary v26. No game input. Results in protocol-*.json.",
+            );
+            if widgets::button(
+                ui,
+                "protocol-trial",
+                ButtonSpec::primary("Run short 05 test").enabled(ready && !self.action_pending),
+                effects,
+            )
+            .1 && !self.preview()
+            {
+                let path = self.config_path.clone();
+                let state = self.state_dir.clone();
+                let config = self.config.clone();
+                self.action_pending = true;
+                self.message = Some((
+                    "Testing both radios. Allow up to 90 seconds for connection and measurement."
+                        .into(),
+                    false,
+                ));
+                self.spawn(ui.ctx(), move || {
+                    super::Completion::Protocol((|| {
+                        crate::storage::save_config(&path, &config)?;
+                        let mut cmd = std::process::Command::new(
+                            std::env::current_exe().map_err(|e| e.to_string())?,
+                        );
+                        cmd.arg("--config")
+                            .arg(path)
+                            .arg("--state-dir")
+                            .arg(&state)
+                            .arg("protocol-trial");
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::process::CommandExt;
+                            cmd.creation_flags(0x0800_0000);
+                        }
+                        let out = cmd.output().map_err(|e| e.to_string())?;
+                        if out.status.success() {
+                            Ok(format!(
+                                "05 test complete. {}",
+                                String::from_utf8_lossy(&out.stdout).trim()
+                            ))
+                        } else {
+                            Err(format!(
+                                "05 test incomplete. {}",
+                                String::from_utf8_lossy(&out.stderr).trim()
+                            ))
+                        }
+                    })())
+                });
+            }
             if !ready {
                 caption(
                     ui,

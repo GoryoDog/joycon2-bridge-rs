@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Native UB500 USB HCI transport and deterministic Joy-Con 2 transport scenarios"
 
 [dependencies]
+serde_json.workspace = true
 jc2-core = { path = "../jc2-core" }
 bt-hci = "=0.10.1"
 bt-hci-transport = "=0.1.0"
