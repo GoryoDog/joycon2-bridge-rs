@@ -1,7 +1,9 @@
 //! Per-instance UB500 driver transitions for the explicit, elevated setup command.
-//! Discovery is the normal transport inventory. Never accept an index, hardware
+//! Setup includes present radios without a working USB interface. Never accept an index, hardware
 //! ID alone, interface child, arbitrary path or a caller-supplied driver package.
 
+#[cfg(any(windows, test))]
+pub(crate) mod inventory;
 #[cfg(windows)]
 mod registry;
 #[cfg(windows)]

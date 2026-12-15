@@ -24,8 +24,12 @@ Keep the archive's directory structure intact:
 | `docs/design/screenshots/` | Seven native preview images with matching metadata; simulated display state |
 | `.ael/system.k` | Readable architecture contract referenced by the documentation |
 
-The stock usbip installer and its root-hub filter INF are absent. Driver setup is
-an explicit application operation scoped to the recorded managed virtual hub.
+The stock usbip installer and its root-hub filter INF are absent. The Windows installer provisions VIIPER output by default after verifying
+the installed application and sidecar hashes and checking the user profile.
+Only the recorded managed virtual hub receives the scoped filter.
+The installer never switches a physical radio. Exit 11 reports incomplete
+output setup and 13 requests a restart. The hosted smoke tests use
+`/SKIPOUTPUT=1` for both installations to avoid driver changes.
 Provisioning may be unsupported on a particular Windows configuration; the
 application must stop with a diagnostic in that case. The archive itself does
 not install a driver or modify the machine.
@@ -127,7 +131,7 @@ licence. On Windows, run scripts/build-installer.ps1 after the binary packaging
 step with Inno Setup 6, PowerShell 7 and the CI source SHA and runner temp
 variables. Use a disposable CI runner. The script builds the installer from
 the same ZIP, checks payload hashes before and after installation, runs the
-installed mock and uninstalls. Device provisioning stays separate.
+installed mock and uninstalls. That historical release required manual provisioning.
 
 ## RC4 uninstall
 

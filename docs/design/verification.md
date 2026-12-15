@@ -135,3 +135,15 @@ separate Windows and physical-hardware acceptance checks.
 
 Closing the normal GUI leaves the engine running. Screenshot scenarios run only
 the presentation client and close after saving the frame buffer and metadata.
+
+## UB500 warning and setup visibility
+
+MOCK_VERIFIED on the candidate based on `294c3e7`. The native Linux
+eframe/egui_glow preview under Xvfb was reviewed at 1120 × 780 and 900 × 660
+at 100% and 1120 × 780 at 150%. States included setup, warning, winusb,
+connected, mode, pressed and slider. The [compact warning example](ub500/warning-compact.png)
+and [capture metadata](ub500/warning-compact.json) show the simulated Code 10
+radio and an unassigned side. Reproduce with
+`joycon2-bridge preview --state warning --width 900 --height 660 --output warning-compact.png`.
+A pointer test selects the warning row, opens the exact device review and
+checks that a blocked device cannot proceed. No hardware was accessed.

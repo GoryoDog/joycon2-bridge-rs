@@ -192,7 +192,7 @@ test('published tag receipt must resolve directly to the exact verified source c
   ]) assert.throws(() => validateTagReceipt(changed, expected));
 });
 
-test('offline installer uses the same staged runtime without hardware commands', async () => {
+test('installer provisions verified VIIPER output by default and never binds physical adapters', async () => {
   const manifest = await readManifest();
   const { sha256 } = await import('./package-release-lib.mjs');
   assert.deepEqual(Object.keys(manifest.firmware.files).sort(), ['LICENCE.rtlwifi_firmware.txt', 'rtl8761bu_config.bin', 'rtl8761bu_fw.bin']);
@@ -201,5 +201,12 @@ test('offline installer uses the same staged runtime without hardware commands',
   }
   const installer = await readFile(path.join(repoRoot, 'release/bridge.iss'), 'utf8');
   assert.match(installer, /postinstall nowait skipifsilent runasoriginaluser/);
-  assert.doesNotMatch(installer, /driver setup|winusb bind|pnputil|powershell|cmd\.exe|\[Registry\]/i);
+  assert.doesNotMatch(installer, /winusb (bind|restore)|pnputil|powershell|cmd\.exe|\[Registry\]/i);
+  const provision = installer.slice(installer.indexOf('function ProvisionOutput'), installer.indexOf('procedure CurStepChanged'));
+  assert.match(provision, /GetSHA256OfFile\(Helper\)[\s\S]+GetSHA256OfFile\(Viiper\)[\s\S]+ExecAsOriginalUser\([\s\S]+if Code <> 0 then Exit;[\s\S]+Exec\(Helper, 'driver setup --installer', .*ewWaitUntilTerminated, Code\)/);
+  assert.equal(installer.match(/driver setup/g)?.length, 1);
+  assert.match(installer, /CurStep <> ssPostInstall[\s\S]+param:SKIPOUTPUT\|0[\s\S]+OutputResult := ProvisionOutput/);
+  assert.match(installer, /function GetCustomSetupExitCode[\s\S]+Result := OutputResult;/);
+  const smoke = await readFile(path.join(repoRoot, 'scripts/build-installer.ps1'), 'utf8');
+  assert.equal(smoke.match(/Invoke-BridgeInstaller \$exe .*\/SKIPOUTPUT=1/g)?.length, 2);
 });

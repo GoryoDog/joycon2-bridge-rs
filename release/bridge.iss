@@ -32,9 +32,13 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 Name: "{autoprograms}\Joy-Con 2 Bridge"; Filename: "{app}\joycon2-bridge.exe"
 
 [Run]
-Filename: "{app}\joycon2-bridge.exe"; Description: "{cm:LaunchProgram,Joy-Con 2 Bridge}"; Flags: postinstall nowait skipifsilent runasoriginaluser
+Filename: "{app}\joycon2-bridge.exe"; Description: "{cm:LaunchProgram,Joy-Con 2 Bridge}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: MayLaunch
 
 [CustomMessages]
+english.OutputFailed=Bridge files were installed, but VIIPER output setup did not finish. Check the setup account and retry Set up output devices in Controllers for details.
+japanese.OutputFailed=アプリの配置は完了しましたが、VIIPER の仮想出力を設定できませんでした。インストールしたアカウントを確認し、Controllers の Set up output devices で再試行して詳細を確認してください。
+english.OutputRestart=Restart Windows before using VIIPER output.
+japanese.OutputRestart=VIIPER の仮想出力を使用する前に Windows を再起動してください。
 english.Options=Remove Joy-Con 2 Bridge
 japanese.Options=Joy-Con 2 Bridge のアンインストール
 english.Restore=Restore managed UB500 adapters and remove Bridge virtual devices
@@ -69,6 +73,55 @@ japanese.Repair=復元プログラムを確認または実行できません。�
 [Code]
 var
   RestoreDevices, KeepData: TNewCheckBox;
+  OutputResult: Integer;
+
+function MayLaunch: Boolean;
+begin
+  Result := OutputResult = 0;
+end;
+
+function ProvisionOutput: Integer;
+var
+  Helper, Viiper, Args: String;
+  Code: Integer;
+begin
+  Result := 11;
+  Helper := ExpandConstant('{app}\joycon2-bridge.exe');
+  Viiper := ExpandConstant('{app}\viiper.exe');
+  if CompareText(GetSHA256OfFile(Helper), '{#AppHash}') <> 0 then Exit;
+  if CompareText(GetSHA256OfFile(Viiper), '{#ViiperHash}') <> 0 then Exit;
+  { A different UAC account would own the ledger and orphan the user's configuration. }
+  Args := 'check-install-profile "' + ExpandConstant('{localappdata}') + '"';
+  if not ExecAsOriginalUser(Helper, Args, ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code) then Exit;
+  if Code <> 0 then Exit;
+  if not Exec(Helper, 'driver setup --installer', ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code) then Exit;
+  if (Code = 0) or (Code = 13) then Result := Code;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep <> ssPostInstall then Exit;
+  if ExpandConstant('{param:SKIPOUTPUT|0}') = '1' then begin
+    Log('VIIPER output setup explicitly skipped');
+    Exit;
+  end;
+  try
+    OutputResult := ProvisionOutput;
+  except
+    OutputResult := 11;
+  end;
+  Log(Format('VIIPER output setup result %d', [OutputResult]));
+  if (OutputResult = 0) or WizardSilent then Exit;
+  if OutputResult = 13 then
+    MsgBox(CustomMessage('OutputRestart'), mbInformation, MB_OK)
+  else
+    MsgBox(CustomMessage('OutputFailed'), mbError, MB_OK);
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  Result := OutputResult;
+end;
 
 procedure ChangeRestore(Sender: TObject);
 begin

@@ -200,16 +200,6 @@ pub(super) fn load(config_path: &Path, state_dir: &Path) -> Completion {
     }
 }
 
-pub(super) fn enumerate() -> Result<Vec<AdapterInfo>, String> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| error.to_string())?;
-    runtime
-        .block_on(jc2_transport::enumerate_adapters())
-        .map_err(|error| error.to_string())
-}
-
 pub(super) fn scan(
     device_id: String,
     firmware_directory: Option<PathBuf>,

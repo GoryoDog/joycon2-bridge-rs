@@ -558,7 +558,7 @@ impl.Bind(ref.component("transport")) {
 
 ael.Constraint("explicit_adapter_setup") {
     title = "Explicit one-adapter setup"
-    statement = "Installing the application stages verified dependencies. Binding requires separate confirmation for one selected UB500. Restoration requires explicit selection or an uninstall request with a matching machine receipt. Ambiguous or foreign bindings fail closed."
+    statement = "The installer provisions verified VIIPER output on the owned virtual hub by default. Setup lists present UB500 devices by exact instance even without a working USB interface. Binding requires separate confirmation for one selected UB500. Restoration requires explicit selection or an uninstall request with a matching machine receipt. Ambiguous or foreign bindings fail closed."
     category = "security"
     scope = [ref.component("app"), ref.component("release_tools")]
 }
@@ -573,6 +573,10 @@ ael.Constraint("motion_provenance") {
 impl.Bind(ref.constraint("explicit_adapter_setup")) {
     verified_by = [
         impl.symbol("hardware_changes_require_an_idle_engine", "crates/jc2-app/src/storage.rs")
+        impl.symbol("present_parked_radio_survives_missing_interface_and_reordered_inventory", "crates/jc2-app/src/winusb/inventory.rs")
+        impl.symbol("warning_radio_is_selectable_but_only_verified_setup_can_open_review", "crates/jc2-app/src/ui/tests.rs")
+        impl.symbol("read_only_inventory_excludes_children_and_non_ub500_devices", "crates/jc2-app/src/winusb/windows.rs")
+        impl.file("scripts/package-release.test.mjs")
         impl.symbol("winusb_review_tracks_exact_identity_and_never_elevates_a_preview", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("adapter_review_expires_on_ambiguous_inventory_or_changed_service", "crates/jc2-app/src/ui/tests.rs")
         impl.symbol("adapter_change_blocks_start_before_refresh_and_during_pending_restart", "crates/jc2-app/src/ui/tests.rs")
