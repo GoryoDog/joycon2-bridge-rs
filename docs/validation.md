@@ -1,5 +1,19 @@
 # Validation record
 
+## Published v0.1.0-rc.8
+
+[Release 482864560](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.8) was published on 2026-12-15 at 17:06 JST from `e674c4190b098167a2e1fd731f582652abd08006`. [All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49492778577).
+
+| Gate | CI_VERIFIED evidence |
+| --- | --- |
+| [Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49492778577/job/152363281111) | 152 workspace tests, two extractor tests, 17 Node tests and the actual driver bundle check passed. The strict AEL check resolved 116 verifier anchors. |
+| [Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49492778577/job/152363281428) | 161 workspace tests, two extractor tests and 17 Node tests passed. The separate driver bundle and simulated USB/IP host checks passed, as did the installer lifecycle test with physical device setup skipped. |
+| [Source](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49492778577/job/152367134856) and [publication](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49492778577/job/152367683888) | The [artifact audit](validation/rc8-artifact-audit.json) verified the release target, tag and four asset hashes against the downloaded workflow archives and regenerated checksum file. Checked 67 runtime members and compared all 161 tracked release source files with Git. |
+
+The scripted HCI tests cover both packaged ROM variants, warm reopen and rejected revisions. Synthetic advertisements exercise side selection, ambiguity, cancellation and address type filtering. The runtime test follows one side through disconnection, rescan and resumed input while the other holds a button. The [native capture](design/verification.md#rc8-continuous-discovery) uses simulated devices.
+
+**NOT_RUN on hardware.** Check initial discovery on two dedicated UB500s, link loss on each side while holding an input on the other, recovery with the GUI closed, and Stop while scanning. Physical firmware loading, BLE/GATT, driver installation, Steam Input and G600 coexistence remain unverified.
+
 ## Published v0.1.0-rc.7
 
 [Release 482830760](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.7) was published on 2026-12-15 at 16:32 JST

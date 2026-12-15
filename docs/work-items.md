@@ -129,3 +129,5 @@ scan completion, cancellation, reconnect filtering and single-side input release
 The separate native VIIPER synthetic host test, bundle verification and two
 extractor tests passed. [Screen review](design/verification.md#rc8-continuous-discovery).
 Hardware acceptance remains NOT_RUN.
+
+[RC8](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.8) is PUBLISHED_PRERELEASE at `e674c41`. Windows and Linux checks and the release artifact audit are CI_VERIFIED. See the [validation record](validation.md) for coverage and outstanding hardware checks.
