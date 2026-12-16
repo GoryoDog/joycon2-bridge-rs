@@ -116,6 +116,8 @@ pub struct TransportOptions {
     pub magnetic_request: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     #[serde(skip)]
     pub trial: Option<std::sync::Arc<trial::Probe>>,
+    #[serde(skip)]
+    pub motor: Option<std::sync::Arc<jc2_core::feedback::Motor>>,
 }
 
 impl Default for TransportOptions {
@@ -131,6 +133,7 @@ impl Default for TransportOptions {
             profiles: ProfileRegistry::default(),
             magnetic_request: None,
             trial: None,
+            motor: None,
         }
     }
 }

@@ -220,3 +220,7 @@ Diagnostics adds a separate experimental 400 Hz action below the original tests.
 ## RC17
 
 Diagnostics offers a 60-minute 05-only Joy-Con trial alongside the 200 Hz trial. Explain the address broadcast before launch. Keep the output-free comparison separate. Engine status gives side-specific wake prompts and a common clock for the guided first 90 seconds.
+
+## RC18
+
+Optical mouse exposes both sticks and their four directions. Keep the Register action explicit and distinguish stored host plus first input from a verified button wake. The 05 trial prompts for a full minute of rotation and finishes the guided part with Steam rumble.

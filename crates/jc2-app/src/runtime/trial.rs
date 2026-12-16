@@ -23,14 +23,15 @@ fn schedule(sec: u64, soak: bool) -> &'static str {
     }
     match sec {
         0..10 => "05 · Leave both flat and still",
-        10..45 => "05 · Slowly rotate both on all axes",
-        45..60 => "05 · Rest flat again",
-        60..90 => "05 · Test buttons and sticks in Steam",
+        10..70 => "05 · Slowly rotate both on all axes",
+        70..90 => "05 · Rest flat again",
+        90..120 => "05 · Test Steam controls and rumble",
         _ => "05 · Use normally",
     }
 }
 #[derive(Default)]
 struct Radio {
+    motor: Arc<jc2_core::feedback::Motor>,
     probe: Arc<Probe>,
     hid: u64,
     counter05: Option<u32>,
@@ -95,7 +96,7 @@ impl Radio {
                 self.max_gap = self.max_gap.max(us.saturating_sub(last));
             }
             self.online = true;
-            if (10..45).contains(&sec)
+            if (10..70).contains(&sec)
                 && self.fit.is_none()
                 && let Some(v) = magnetic::xyz(bytes)
             {
@@ -104,8 +105,8 @@ impl Radio {
                     .get_or_insert_with(|| magnetic::Sweep::start(us))
                     .push(us, v);
             }
-            if (2..10).contains(&sec) || (48..60).contains(&sec) {
-                let i = usize::from(sec >= 48);
+            if (2..10).contains(&sec) || (73..90).contains(&sec) {
+                let i = usize::from(sec >= 73);
                 if self.bias[i].is_none() && self.rest.len() < 6000 {
                     self.rest.push(jc2_transport::trial::StudyFrame {
                         us,
@@ -193,7 +194,7 @@ impl Radio {
         };
         if let Some(log) = &self.probe.soak {
             let rows = log.lock().unwrap();
-            return json!({"source":"05","initial_wake":crate::protocol::wake_summary(&rows),"stages":*rows,"gyro_estimate_sec":self.bias_sec,"gyro_before_after_rad_s":self.bias,"residual_deg_s":residual,"magnetic_candidate":self.fit,"usbip_input_reports":self.hid,"near_400hz_at_2_5ms_windows":self.at_target,"advancing_windows":self.distinct_windows,"windows":self.windows,"repeats05":self.duplicates,"armed":self.probe.armed.load(Relaxed),"restored":self.probe.restored.load(Relaxed),"restore_pending":self.probe.active.load(Relaxed)});
+            return json!({"source":"05","rumble_columns":["requests","active","sent","errors","unsupported"],"rumble_total":self.motor.counts(),"magnetic_samples":self.sweep.as_ref().map_or(0,magnetic::Sweep::count),"magnetic_span_counts":self.sweep.as_ref().map(magnetic::Sweep::spans),"initial_wake":crate::protocol::wake_summary(&rows),"stages":*rows,"gyro_estimate_sec":self.bias_sec,"gyro_before_after_rad_s":self.bias,"residual_deg_s":residual,"magnetic_candidate":self.fit,"usbip_input_reports":self.hid,"near_400hz_at_2_5ms_windows":self.at_target,"advancing_windows":self.distinct_windows,"windows":self.windows,"repeats05":self.duplicates,"armed":self.probe.armed.load(Relaxed),"restored":self.probe.restored.load(Relaxed),"restore_pending":self.probe.active.load(Relaxed)});
         }
         json!({"gyro_estimate_sec":self.bias_sec,"startup_notify05":self.startup_notify05,"live_notify05":self.live_notify05,"other_notify05":self.other_notify05,"near_200hz_at_5ms_windows":self.at_target,"windows":self.windows,"counter_missing":self.missing,"duplicates":self.duplicates,"losses_off_on":self.losses,"gyro_before_after_rad_s":self.bias,"residual_deg_s":residual,"magnetic_candidate":self.fit,
         "armed":self.probe.armed.load(Relaxed),"restored":self.probe.restored.load(Relaxed),"restore_pending":self.probe.active.load(Relaxed),"counts":self.probe.counts()})
@@ -256,6 +257,9 @@ impl Trial {
             max_send_us: 0,
             output_count: 0,
         })
+    }
+    pub(super) fn set_motor(&mut self, id: &ControllerId, motor: Arc<jc2_core::feedback::Motor>) {
+        self.radios.get_mut(id).unwrap().motor = motor;
     }
     pub fn probe(&self, id: &ControllerId) -> Arc<Probe> {
         self.radios[id].probe.clone()
@@ -464,7 +468,7 @@ impl Trial {
                     }
                     write_event(
                         &mut self.writer,
-                        &json!({"source":"05","sec":sec,"phase":schedule(self.sec,true),"side":v.side,"at_us":now,"rx05":rx-r.last_rx,"hz":hz,"changes_hz":advancing,"repeats_total":r.duplicates,"usbip_input_hz":(total-r.hid) as f64*scale,"interval_us":v.connection_interval_us,"max_gap_us":r.max_gap,"max_queue_us":r.max_queue_us,"global_output_events":self.output_count,"global_max_send_us":self.max_send_us,"button_changes":r.button_changes,"stick_changes":r.stick_changes,"valid_mag":r.valid,"mag_changes":r.changed,"disconnects":v.disconnects,"online":r.online,"rssi_dbm":*r.probe.rssi.lock().unwrap(),"refreshes":r.probe.rearm_attempts.load(Relaxed)}),
+                        &json!({"source":"05","rumble_total":r.motor.counts(),"sec":sec,"phase":schedule(self.sec,true),"side":v.side,"at_us":now,"rx05":rx-r.last_rx,"hz":hz,"changes_hz":advancing,"repeats_total":r.duplicates,"usbip_input_hz":(total-r.hid) as f64*scale,"interval_us":v.connection_interval_us,"max_gap_us":r.max_gap,"max_queue_us":r.max_queue_us,"global_output_events":self.output_count,"global_max_send_us":self.max_send_us,"button_changes":r.button_changes,"stick_changes":r.stick_changes,"valid_mag":r.valid,"mag_changes":r.changed,"disconnects":v.disconnects,"online":r.online,"rssi_dbm":*r.probe.rssi.lock().unwrap(),"refreshes":r.probe.rearm_attempts.load(Relaxed)}),
                     )?;
                     r.hid = total;
                     r.changes05 = 0;
@@ -480,7 +484,7 @@ impl Trial {
                         &json!({"side_rx":rx-r.last_rx,"max_queue_us":r.max_queue_us,"button_changes":r.button_changes,"stick_changes":r.stick_changes,"global_max_send_us":self.max_send_us,"global_output_events":self.output_count,"rssi_dbm":*r.probe.rssi.lock().unwrap(),"common_error":r.probe.read_failure.lock().unwrap().take(),"refreshes":r.probe.rearm_attempts.load(Relaxed),"refresh_errors":r.probe.rearm_errors.load(Relaxed),"counter_missing_total":r.missing,"duplicates_total":r.duplicates,"notify_changes":r.notify_changes,"read_changes":r.read_changes,"sec":sec,"at_us":now,"phase":phase(self.sec),"side":v.side,"hz":hz,"interval_us":v.connection_interval_us,"max_gap_us":r.max_gap,"online":r.online,"disconnects":v.disconnects,"keep":r.probe.keep.load(Relaxed),"counts":delta,"valid05":r.valid,"changes05":r.changed,"length05":r.last_len,"motion_errors":v.motion_errors}),
                     )?;
                 }
-                if [90, 300, 600, 900, 1200, 1800, 3600][usize::from(self.soak.is_none())..]
+                if [120, 300, 600, 900, 1200, 1800, 3600][usize::from(self.soak.is_none())..]
                     .iter()
                     .any(|&t| self.sec < t && sec >= t)
                 {
@@ -541,6 +545,28 @@ impl Trial {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn late_sweep_counts_motion_until_seventy_seconds() {
+        let mut r = Radio {
+            probe: Arc::new(Probe {
+                hz400: true,
+                soak: Some(Default::default()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut b = [0; 63];
+        for i in 1..=100u8 {
+            b[25] = i;
+            r.common(50, 50_000_000 + u64::from(i) * 20000, &b, false);
+        }
+        b[25] = 200;
+        r.common(70, 70_000_000, &b, false);
+        assert_eq!(r.summary()["magnetic_samples"], 99);
+        assert_eq!(r.summary()["magnetic_span_counts"], json!([98, 0, 0]));
+        assert!(schedule(69, true).contains("rotate"));
+        assert!(schedule(90, true).contains("rumble"));
+    }
     #[test]
     fn soak_uses_a_stationary_tail_and_never_enables_reads() {
         let mut r = Radio {

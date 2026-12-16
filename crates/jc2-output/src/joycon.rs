@@ -130,9 +130,57 @@ impl Samples {
     }
 }
 
+// Classic Switch HID 01 and 10 use separate four-byte motor words.
+// Translate absolute amplitude codes to two limited nominal bands.
+// A zero word carries no update. Explicit neutral is 00 01 40 40.
+fn steam_feedback(side: Side, bytes: &[u8]) -> Option<[u16; 2]> {
+    if !matches!(bytes.first(), Some(1 | 0x10)) || bytes.len() < 10 {
+        return None;
+    }
+    let offset = if side == Side::Left { 2 } else { 6 };
+    let word = u32::from_le_bytes(bytes[offset..offset + 4].try_into().ok()?);
+    if word >> 30 != 1 || word & 3 != 0 {
+        return None;
+    }
+    let level = |code: u32| {
+        let n = (code & 127) as f32;
+        let amplitude = if n < 16. {
+            n / 136.
+        } else if n < 32. {
+            (n / 16.).exp2() / 17.
+        } else {
+            (n / 32.).exp2() / 8.7
+        };
+        (amplitude * 300.).round().min(300.) as u16
+    };
+    Some([level(word >> 9), level(word >> 23)])
+}
+#[test]
+fn steam_rumble_routes_by_side_and_honors_disable() {
+    let mut b = [0x10, 0, 0, 0x81, 0x40, 0x60, 0, 1, 0x40, 0x40, 0, 0];
+    assert_eq!(steam_feedback(Side::Left, &b), Some([138, 138]));
+    assert_eq!(steam_feedback(Side::Right, &b), Some([0, 0]));
+    assert_eq!(steam_feedback(Side::Left, &b[..9]), None);
+    let mut h = Hid::new(Side::Left);
+    let motor = std::sync::Arc::new(jc2_core::feedback::Motor::default());
+    h.motor = Some(motor.clone());
+    h.output(&b, Sample::default(), 0);
+    assert!(h.replies.is_empty());
+    assert_eq!(motor.counts(), [1, 1, 0, 0, 0]);
+    b[2] = 1;
+    h.output(&b, Sample::default(), 0);
+    assert_eq!(motor.counts()[4], 1);
+    b[2] = 0;
+    b[0] = 1;
+    b[10] = 0x48;
+    h.output(&b, Sample::default(), 0);
+    assert_eq!(motor.levels(std::time::Instant::now()), [0, 0]);
+}
 struct Hid {
     side: Side,
     imu: bool,
+    motor: Option<std::sync::Arc<jc2_core::feedback::Motor>>,
+    vibration: bool,
     leds: u8,
     replies: VecDeque<Report>,
 }
@@ -141,6 +189,8 @@ impl Hid {
         Self {
             side,
             imu: false,
+            motor: None,
+            vibration: true,
             leds: 0,
             replies: VecDeque::new(),
         }
@@ -202,6 +252,25 @@ impl Hid {
     }
 
     fn output(&mut self, bytes: &[u8], sample: Sample, timer: u8) {
+        if let Some(motor) = &self.motor {
+            if bytes.first() == Some(&1)
+                && bytes.get(10) == Some(&0x48)
+                && let Some(v) = bytes.get(11)
+            {
+                self.vibration = *v != 0;
+                if !self.vibration {
+                    motor.reset();
+                }
+            }
+            if self.vibration && matches!(bytes.first(), Some(1 | 0x10)) && bytes.len() >= 10 {
+                let offset = if self.side == Side::Left { 2 } else { 6 };
+                if let Some(levels) = steam_feedback(self.side, bytes) {
+                    motor.publish(std::time::Instant::now(), levels);
+                } else if bytes[offset..offset + 4] != [0; 4] {
+                    motor.unsupported();
+                }
+            }
+        }
         if self.replies.len() >= 32 {
             return;
         }
@@ -251,7 +320,7 @@ impl Hid {
                     _ => b[13] = 0,
                 }
             }
-            _ => return, // rumble, force USB and unknown reports
+            _ => return, // feedback-only and unknown reports need no reply
         }
         self.replies.push_back(b);
     }

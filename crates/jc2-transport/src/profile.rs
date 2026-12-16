@@ -247,7 +247,10 @@ pub(crate) fn response_payload(
     // Byte 1 is the direction. Pairing and SPI inspection must also see
     // the Bluetooth transport and the positive ACK observed on these commands.
     if (expected_command == 0x15
-        || matches!((expected_command, expected_subcommand), (3, 7 | 9) | (2, 4)))
+        || matches!(
+            (expected_command, expected_subcommand),
+            (3, 7 | 9) | (2, 4) | (7 | 16 | 22, 1)
+        ))
         && (body[2] != 1 || body[5] != 0x78)
     {
         return Some(Err(TransportError::CommandRejected {

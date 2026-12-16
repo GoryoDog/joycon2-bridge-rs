@@ -221,3 +221,29 @@ Button and SYNC windows, pairing readback, challenge verification and an opt-in 
 Integrator owns the isolated common-input soak, codec, transport, output counters, GUI, contracts, validation and release files. Preserve independent mapping changes.
 
 Local checks passed with cargo test --workspace --all-targets --locked (200), extractor (2), packaging (17), mock smoke, Linux and MSVC clippy. Physical 05 soak, host wake, 400 Hz and Steam acceptance remain NOT_RUN.
+
+## Optical stick controls
+
+Integrator owns core mapping, model and settings, output button conversion,
+native binding selectors, AEL and verification for this change on 450438ff.
+
+Optical mouse uses right up/down for scroll, left/right for Back/Forward and
+press for middle click unless already customized. Direction bindings on either
+side replace that stick's WASD or pointer fallback in Keys & mouse. Optical mode
+keeps the left gamepad. Tilt must dominate the other axis for 24 ms at 45% of
+nominal range or the configured dead zone if higher. Press cancels pending and
+held tilt until release within 25% of center. Wheel repeat starts at 300 ms
+and continues every 90 ms on fresh reports.
+
+MOCK_VERIFIED with cargo test --workspace --all-targets --locked (197 passed,
+two ignored), cargo fmt --all -- --check and workspace Clippy with warnings
+denied on Linux and x86_64-pc-windows-msvc. Node packaging tests passed (17).
+Physical stick travel, Windows mouse delivery and click wobble are NOT_RUN.
+
+## RC18
+
+Integrator owns PR #4 integration, wake registration, feedback, common trial calibration timing, contracts and deployment.
+
+## RC18
+
+Integrate PR #4 with the RC17 soak. Check a single pairing commit and first input, bound per-side feedback and distinguish USB requests from BLE delivery. Accept late movement during the full minute of rotation. Local mock and layout checks passed. Hardware NOT_RUN.

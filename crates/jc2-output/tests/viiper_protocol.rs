@@ -560,6 +560,7 @@ fn soak_counts_completed_inputs_for_each_virtual_pad() {
 
 fn check_pair(config: ViiperConfig) {
     let soak = config.soak_reports.is_some();
+    let motors = config.motors.clone();
     let ports = Ports::default();
     let events = Arc::new(Mutex::new(Vec::new()));
     let attacher = CapturePorts(
@@ -597,6 +598,11 @@ fn check_pair(config: ViiperConfig) {
         pad
     });
     sink.send(&mixed_gamepad()).unwrap();
+    if soak {
+        pads[0].submit(1, None, &[0x10, 0, 0, 0x81, 0x40, 0x60, 0, 1, 0x40, 0x40]);
+        assert_eq!(motors[0].counts()[1], 1);
+        assert_eq!(motors[1].counts()[1], 0);
+    }
     pads[0].wait_for(0x30, |r| r[5] == 0x82);
     let l = pads[0].submit(1, Some(0x30), &[]);
     let r = pads[1].submit(1, Some(0x30), &[]);

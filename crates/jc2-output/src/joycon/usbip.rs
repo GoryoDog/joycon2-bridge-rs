@@ -49,7 +49,12 @@ fn common_soak_clock_is_opt_in() {
     );
 }
 impl Pair {
-    pub fn start(bus: u32, trial: bool, counts: Option<Counts>) -> Result<Self> {
+    pub fn start(
+        bus: u32,
+        trial: bool,
+        counts: Option<Counts>,
+        motors: jc2_core::feedback::Motors,
+    ) -> Result<Self> {
         if bus == 0 || bus > 65535 {
             return Err(OutputError::Protocol("invalid virtual bus".into()));
         }
@@ -66,6 +71,7 @@ impl Pair {
         let samples = SIDES.map(|s| Arc::new(Mutex::new(Samples::new(s))));
         let [left, right] = samples.clone();
         let [l, r] = listeners;
+        let [lm, rm] = motors;
         let (stop, rx) = oneshot::channel();
         let (ready, started) = std::sync::mpsc::sync_channel(1);
         let worker = thread::Builder::new()
@@ -92,8 +98,8 @@ impl Pair {
                         // Each host closes independently during reverse detach.
                         let pair = async {
                             tokio::join!(
-                                serve(l, Side::Left, bus, 3, left, trial, counts.as_ref()),
-                                serve(r, Side::Right, bus, 4, right, trial, counts.as_ref())
+                                serve(l, Side::Left, bus, 3, left, (trial, counts.as_ref()), lm),
+                                serve(r, Side::Right, bus, 4, right, (trial, counts.as_ref()), rm)
                             );
                         };
                         tokio::select! { _=rx=>{}, _=pair=>{} }
@@ -145,15 +151,17 @@ async fn serve(
     bus: u32,
     dev: u32,
     samples: Shared,
-    trial: bool,
-    counts: Option<&Counts>,
+    timing: (bool, Option<&Counts>),
+    motor: Arc<jc2_core::feedback::Motor>,
 ) {
+    let (trial, counts) = timing;
     while let Ok((mut s, peer)) = listener.accept().await {
         if !peer.ip().is_loopback() {
             continue;
         }
         let _ = s.set_nodelay(true);
         let mut h = Hid::new(side);
+        h.motor = Some(motor.clone());
         if matches!(
             tokio::time::timeout(Duration::from_secs(3), import(&mut s, &h, bus, dev)).await,
             Ok(Ok(()))
@@ -162,6 +170,7 @@ async fn serve(
             break;
         }
     }
+    motor.reset();
     if let Ok(mut state) = samples.lock() {
         state.closed = true;
     }

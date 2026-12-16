@@ -1079,6 +1079,7 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
     {
         return Err("Trial requires a configured pair and two different dedicated UB500s".into());
     }
+    let motors: jc2_core::feedback::Motors = Default::default();
     let sink: Box<dyn Sink> = if options.mock {
         Box::new(RecordingSink::default())
     } else {
@@ -1112,6 +1113,7 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
                 operation_timeout_ms: 1500,
                 legacy_pro: false,
                 trial: options.trial,
+                motors: motors.clone(),
                 soak_reports: soak.clone(),
             })
             .map_err(|e| e.to_string())?,
@@ -1145,7 +1147,13 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
     let started = (|| -> Result<(), String> {
         for index in 0..processor.config.controllers.len() {
             let (binding, mut transport) = binding(&processor.config, index, options.mock)?;
-            if let Some(t) = &processor.trial {
+            if !options.mock && (!options.trial || options.soak05) {
+                transport.motor = Some(motors[usize::from(binding.side == Side::Right)].clone());
+            }
+            if let Some(t) = &mut processor.trial {
+                if let Some(m) = &transport.motor {
+                    t.set_motor(&binding.controller_id, m.clone());
+                }
                 transport.trial = Some(t.probe(&binding.controller_id));
                 transport.magnetic_request = Some(Arc::default());
             } else if processor.config.mapping.magnetic_input {

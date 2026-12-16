@@ -30,6 +30,14 @@ impl Sweep {
     pub fn count(&self) -> usize {
         self.samples.len()
     }
+    pub(super) fn spans(&self) -> [u16; 3] {
+        std::array::from_fn(|i| {
+            let mut axis = self.samples.iter().map(|p| p[i]);
+            let Some(first) = axis.next() else { return 0 };
+            let (lo, hi) = axis.fold((first, first), |(lo, hi), v| (lo.min(v), hi.max(v)));
+            hi.abs_diff(lo)
+        })
+    }
     pub fn push(&mut self, now: u64, v: [i16; 3]) -> Option<MagneticCalibration> {
         if now.saturating_sub(self.last) < 15_000
             || self.samples.last() == Some(&v)

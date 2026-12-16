@@ -14,6 +14,7 @@ use crate::{
 };
 
 mod protocol;
+mod rumble;
 mod study;
 mod wake;
 
@@ -204,6 +205,9 @@ pub(crate) async fn run_adapter(
             break;
         }
         let result = run_session(&binding, &options, &events, &mut shutdown, purpose).await;
+        if let Some(motor) = &options.motor {
+            motor.reset();
+        }
         if *shutdown.borrow() {
             break;
         }
@@ -876,6 +880,31 @@ async fn initialize_and_stream(
         .await
         .map_err(ble)?;
     if let Some(address) = host {
+        for step in wake::prelude() {
+            let reply = transact(
+                client,
+                &mut listener,
+                &command,
+                &responses,
+                profile,
+                &step,
+                options.command_timeout_ms,
+            )
+            .await
+            .map_err(|e| {
+                ble(format!(
+                    "Registration preparation 0x{:02x} failed before pairing: {e}",
+                    step.id
+                ))
+            })?;
+            if step.id == 2
+                && (reply.len() < 72 || reply.get(..8) != Some(&[64, 0, 0, 0, 0, 48, 1, 0]))
+            {
+                return Err(ble(
+                    "Device information response was incomplete before pairing",
+                ));
+            }
+        }
         let mut keys = [[0; 16]; 2];
         for key in &mut keys {
             getrandom::fill(key).map_err(|_| {
@@ -913,11 +942,11 @@ async fn initialize_and_stream(
                 _ => {}
             }
         }
-        let key = verified.ok_or_else(|| ble("No verified wake response"))?;
-        // The Switch has a second interface. Do not invent a second MAC for a UB500.
-        for step in wake::store_commands(address, key) {
+        // 15/03 commits the host and key. Switch 2 can additionally provision
+        // its second radio with 03/07 + 03/09. A single UB500 has no second radio.
+        for step in wake::finish_setup(profile.feature_flags) {
             transact(client,&mut listener,&command,&responses,profile,&step,options.command_timeout_ms).await
-              .map_err(|_|ble("Pairing was committed but the extra store step was not confirmed. Run Test button wake."))?;
+            .map_err(|e|ble(format!("Already committed. Post-pair setup failed: {e}. Test wake before registering again.")))?;
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
         let saved = wake::inspect(
@@ -934,6 +963,25 @@ async fn initialize_and_stream(
                 "Commands acknowledged. Stored address unconfirmed. Run Test button wake before retrying.",
             ));
         }
+        let rate: Descriptor<[u8]> = client
+            .descriptor_by_uuid(&input, &gatt_uuid(&profile.report_rate_descriptor_uuid)?)
+            .await
+            .map_err(|_| {
+                ble("Host stored. Rate descriptor unavailable. Test button wake before retrying.")
+            })?;
+        client
+            .write_descriptor(&rate, &profile.report_rate_value.to_le_bytes())
+            .await
+            .map_err(|_| {
+                ble("Host stored. Rate setup failed. Test button wake before retrying.")
+            })?;
+        let log = protocol::Log::default();
+        protocol::wake_only(client, &mut listener, &input, &log)
+            .await
+            .map_err(|_| {
+                ble("Host stored. First input unconfirmed. Test button wake before retrying.")
+            })?;
+        // Leave control and notification characteristics ready until disconnect.
         return Ok(());
     }
     if let Some((log, address)) = diagnostic {
@@ -947,6 +995,36 @@ async fn initialize_and_stream(
         )
         .await;
         protocol::stage(log, "storage", saved);
+    }
+    let mut vibration = None;
+    if let Some(motor) = &options.motor {
+        motor.reset();
+        let setup = async {
+            let ch = find_characteristic(client, &services, rumble::uuid(binding.side)).await?;
+            if !ch.props.any(&[CharacteristicProp::WriteWithoutResponse]) {
+                return Err(ble("Missing vibration output property"));
+            }
+            transact(
+                client,
+                &mut listener,
+                &command,
+                &responses,
+                profile,
+                &wake::vibration_setup(),
+                800,
+            )
+            .await?;
+            Ok::<_, TransportError>(ch)
+        };
+        if let Ok(Ok(ch)) = tokio::time::timeout(Duration::from_millis(1500), setup).await {
+            vibration = Some(ch);
+        } else {
+            motor.write_result(false);
+            let _ = events.try_send(TransportEvent::Diagnostic {
+                adapter_id: binding.adapter_id.clone(),
+                message: format!("{:?}: vibration setup unavailable", binding.side),
+            });
+        }
     }
     let mut waiting_for_default = false;
     for startup in profile.startup_commands() {
@@ -1204,6 +1282,17 @@ async fn initialize_and_stream(
         std::future::pending::<()>().await
     };
     tokio::pin!(auxiliary);
+    let feedback = async {
+        if let (Some(ch), Some(motor)) = (&vibration, &options.motor) {
+            rumble::run(client, ch, motor).await;
+            let _ = events.try_send(TransportEvent::Diagnostic {
+                adapter_id: binding.adapter_id.clone(),
+                message: format!("{:?}: vibration write failed", binding.side),
+            });
+        }
+        std::future::pending::<()>().await
+    };
+    tokio::pin!(feedback);
     let mut collecting = false;
     if !common_only {
         enable_notifications(client, input).await?;
@@ -1278,6 +1367,7 @@ async fn initialize_and_stream(
                     "packed controller input"
                 }));
             }
+            _ = &mut feedback, if streaming && vibration.is_some() => unreachable!(),
             _ = &mut auxiliary, if streaming && options.trial.is_some() => unreachable!(),
             result = &mut light, if streaming && light_pending => {
                 light_pending = false;

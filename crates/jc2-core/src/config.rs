@@ -79,6 +79,7 @@ pub struct MappingSettings {
     pub auto_magnetic: bool,
     pub keys: Vec<KeyBinding>,
     pub mouse_buttons: Vec<MouseBinding>,
+    pub optical_bindings: Option<Vec<MouseBinding>>,
     pub left_stick_wasd: bool,
     pub right_stick_mouse: bool,
     pub optical_mouse: bool,
@@ -129,6 +130,37 @@ impl Default for OutputSettings {
     }
 }
 
+// These action codes are mutually exclusive with HID button masks.
+pub const SCROLL_UP: u8 = 32;
+pub const SCROLL_DOWN: u8 = 64;
+
+impl MappingSettings {
+    pub fn optical_defaults(&self) -> Vec<MouseBinding> {
+        let mut rows: Vec<_> = self
+            .mouse_buttons
+            .iter()
+            .filter(|b| b.side == Side::Right && !b.button.is_direction())
+            .cloned()
+            .collect();
+        for (button, mask) in [
+            (Button::StickUp, SCROLL_UP),
+            (Button::StickDown, SCROLL_DOWN),
+            (Button::StickWest, 8),
+            (Button::StickEast, 16),
+            (Button::StickRight, 4),
+        ] {
+            if !rows.iter().any(|b| b.button == button) {
+                rows.push(MouseBinding {
+                    side: Side::Right,
+                    button,
+                    mask,
+                });
+            }
+        }
+        rows
+    }
+}
+
 impl Default for MappingSettings {
     fn default() -> Self {
         Self {
@@ -159,6 +191,7 @@ impl Default for MappingSettings {
                     usage: 0x28,
                 },
             ],
+            optical_bindings: None,
             mouse_buttons: vec![
                 MouseBinding {
                     side: Side::Right,
@@ -333,9 +366,10 @@ impl BridgeConfig {
         }
         if m.mouse_buttons
             .iter()
-            .any(|b| b.mask == 0 || b.mask & !0x1f != 0)
+            .chain(m.optical_bindings.iter().flatten())
+            .any(|b| !matches!(b.mask, 1..=31 | SCROLL_UP | SCROLL_DOWN))
         {
-            return fail("mouse button masks must use bits 0..4");
+            return fail("expected a mouse button mask or scroll action");
         }
         Ok(())
     }

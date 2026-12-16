@@ -341,6 +341,11 @@
           "signature_hash": "a5ec81193f8cea6a9e290fd07241dfb273c57139c4be65138d0e88b1f2d4c131",
           "body_hash": "86cc3c88204d2853dbf6a423374f1bb29b6dc8bb5178251f6de9412a776aabaa"
         },
+        "crates::jc2-core::src::feedback::stale_feedback_expires_and_disconnect_clears_both_bands": {
+          "file": "crates/jc2-core/src/feedback.rs",
+          "signature_hash": "568de20baadf79623ada089de6cc61036f2cae20defe35887956f5aafcb19c3c",
+          "body_hash": "d4b27623aed4fa53fc16ea7f7e2fdf1c514c7049269649832a9b1a08623a4919"
+        },
         "crates::jc2-core::src::mapping::paired::saved_pro_migrates_and_motion_priority_never_swaps_controls": {
           "file": "crates/jc2-core/src/mapping.rs",
           "signature_hash": "aa4bbb70423843edcce36c9ef161dc32f6411b884a5c4fb0f3f4b2430154bfb2",
@@ -360,6 +365,26 @@
           "file": "crates/jc2-core/src/mapping.rs",
           "signature_hash": "00e59524405b60367946c8a5d7bcdc8f31e66356cfe0c60c47357462f7987300",
           "body_hash": "6a3313ec44185e5cde08f3ae35736daca2a6eab9b93bf5bf9dc5b023cec6fe97"
+        },
+        "crates::jc2-core::src::mapping::tests::custom_directions_replace_analog_fallbacks": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "3a892e1ad899178b224de292f3406af2a3212fa12621c4da4408c8439ec0b47c",
+          "body_hash": "d8bd406a79c813a2c99522b02bf5c36ec76337687d0904db24e5703c7ed35186"
+        },
+        "crates::jc2-core::src::mapping::tests::optical_stick_scrolls_by_time_and_navigates_once": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "bccb7f9e1baf6c2425bd3dae664fd7ccc572571d8ae0f554d9ac5e82189a27f9",
+          "body_hash": "6ae67f782da478841162fd0782eb9954585e14eda16b50f0fd54aa3751ce00d0"
+        },
+        "crates::jc2-core::src::mapping::tests::stick_click_blocks_wobble_until_neutral": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "4dfb3f767c6324cddf41a335156ecf3f209f226481e17f2615ee012a09c8af73",
+          "body_hash": "0c62e99031877d31753a34f6b6c7aa67df9bc0b0e1b7c755f9aee661b76f7dd4"
+        },
+        "crates::jc2-output::src::joycon::steam_rumble_routes_by_side_and_honors_disable": {
+          "file": "crates/jc2-output/src/joycon.rs",
+          "signature_hash": "24bbac2d62dce8b6e4b2b7a16b611b629986c37a922be033aaf144ecbf993eb2",
+          "body_hash": "829c516e4cf6f38970a7f4edb6152e9bf6c5505479aa5e60b1c348b87d8dd8db"
         },
         "crates::jc2-output::src::joycon::usbip::common_soak_clock_is_opt_in": {
           "file": "crates/jc2-output/src/joycon/usbip.rs",
@@ -606,6 +631,11 @@
           "signature_hash": "9365e85b92afebbcead2208a7a251c787b44065c7768cd226e850357e44a5d54",
           "body_hash": "9536d79b582b449b520e023762bad19416c2d1636957201493b3eca9c42af9e0"
         },
+        "crates::jc2-app::src::runtime::trial::tests::late_sweep_counts_motion_until_seventy_seconds": {
+          "file": "crates/jc2-app/src/runtime/trial.rs",
+          "signature_hash": "a195eb805207666f2ea7312a0021181fbeeb277cd87bea3194e2d9855809adc0",
+          "body_hash": "a1c33e62b7a4d27e31d500f652ca730623f9917acc9c4826c6312d987e4b20c4"
+        },
         "crates::jc2-app::src::runtime::trial::tests::soak_uses_a_stationary_tail_and_never_enables_reads": {
           "file": "crates/jc2-app/src/runtime/trial.rs",
           "signature_hash": "ed6a025547580ac827b222b458c652f60b80b7370dae3ca306bc0e2141a7f213",
@@ -669,7 +699,7 @@
         "crates::jc2-output::src::viiper::tests::high_rate_joycon_output_does_not_wait_for_control_rpc": {
           "file": "crates/jc2-output/src/viiper.rs",
           "signature_hash": "1c327985dab2a8ccc21b6b7a3eb6a043d86f47e36310e3ddfa4dcec93b35c602",
-          "body_hash": "66111cb7abea656f0ae4568df750c428b988e0a7ca9ed808e6b583dd382fa148"
+          "body_hash": "5a591e19e18548bf3fed3e9ee394be59d15b710f1d05b4d6fc7d04a3ba532af3"
         },
         "crates::jc2-output::tests::viiper_protocol::accepted_nonblocking_socket_waits_for_delayed_and_fragmented_hid_input": {
           "file": "crates/jc2-output/tests/viiper_protocol.rs",
@@ -783,6 +813,11 @@
           "signature_hash": "0f56adabf1dd4a8d4150ff64c68fd852037a2933062ecd0a2134aff8a9c4540c",
           "body_hash": "4b0ff7b8129d456431a42d5b5c808f509dc0fb0ceffda88c467c89ff17fe1218"
         },
+        "crates::jc2-transport::src::native::rumble::ble_feedback_is_bounded_repeated_and_silent_on_stop": {
+          "file": "crates/jc2-transport/src/native/rumble.rs",
+          "signature_hash": "90c6faccf6bf54c5d10c08fc7e9a2496be44545a5467d8837942aae5283e98b0",
+          "body_hash": "101c4707dae94f2478aac198eb4211c1d02e65277972206430dc589e9f6d9fa8"
+        },
         "crates::jc2-transport::src::native::study::study_switches_only_at_three_boundaries_then_stops": {
           "file": "crates/jc2-transport/src/native/study.rs",
           "signature_hash": "fa3b77af356baf17e0b2460a3dc96ea14824972815ae1a78a8869f91891afe91",
@@ -831,12 +866,17 @@
         "crates::jc2-transport::src::native::wake::pairing_fields_validate_echo_and_exclude_key_bytes": {
           "file": "crates/jc2-transport/src/native/wake.rs",
           "signature_hash": "cc550cf785ad934ef98574130e19ea3d3ef7242e5c4d64baccc8f7e86e4726d2",
-          "body_hash": "d038becdfbee33556a036bdd1eac3bc1e41ffd8e08194de50661a74b7d7494a2"
+          "body_hash": "e02aa9c8706755a708d26f060f6ea2e5e08026a87915e49e1de96cd9989e1f99"
         },
         "crates::jc2-transport::src::native::wake::search_advertisement_has_one_saved_target": {
           "file": "crates/jc2-transport/src/native/wake.rs",
           "signature_hash": "925d7c625c4b04635cde313282335158491b2473c94708543fcf186ce945264f",
           "body_hash": "e89c7c50add8ee4777e606798b31ac2abb3b52107f758c6e6b69edb8b73d6bf7"
+        },
+        "crates::jc2-transport::src::native::wake::wake_initializes_before_exchange_and_never_rewrites_the_committed_key": {
+          "file": "crates/jc2-transport/src/native/wake.rs",
+          "signature_hash": "c847af94995acb179f8b83103a351dcd20b9b6905f7c79124d80119551a65f67",
+          "body_hash": "66867aae53718eef2c9bd3ddc618bc5bfff61368c7e4784c901f11c8e27db5e6"
         },
         "crates::jc2-transport::src::profile::registration_requires_bluetooth_ack_not_just_direction": {
           "file": "crates/jc2-transport/src/profile.rs",

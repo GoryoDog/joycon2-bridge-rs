@@ -562,7 +562,7 @@ impl NativeApp {
                     self.message = Some(match result {
                         Ok(side) => (
                             format!(
-                                "{side:?} adapter address verified in storage. Use Test button wake after the lights go out to check reconnection."
+                                "{side:?} adapter stored and first input received. After lights go out, test a regular button. Wake is not verified yet."
                             ),
                             false,
                         ),

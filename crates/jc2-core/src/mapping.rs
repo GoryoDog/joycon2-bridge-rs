@@ -1,15 +1,121 @@
 use crate::{
-    ControlInput, ControllerId, GamepadState, MappingSettings, OperatingMode, OutputEvent,
-    OutputProfile, Side,
+    Button, ControlInput, ControllerId, GamepadState, MappingSettings, OperatingMode, OutputEvent,
+    OutputProfile, SCROLL_DOWN, SCROLL_UP, Side,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone)]
 struct Source {
+    stick: StickState,
     input: ControlInput,
     imu: ([i16; 3], [i16; 3]),
     fraction_x: f64,
     fraction_y: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+struct StickState {
+    blocked: bool,
+    active: Option<Button>,
+    pending: Option<(Button, u64)>,
+    wheel: i16,
+    repeat_at: u64,
+}
+
+impl StickState {
+    fn update(&mut self, input: &ControlInput, deadzone: f64) {
+        let click = if input.side == Side::Left {
+            Button::StickLeft
+        } else {
+            Button::StickRight
+        };
+        let [x, y] = input.stick_raw.map(|v| axis(v, 0.0));
+        let magnitude = x.abs().max(y.abs());
+        let threshold = deadzone.max(0.45);
+        if input.buttons.contains(&click) {
+            self.blocked = true;
+            self.active = None;
+            self.pending = None;
+        } else if magnitude <= 0.25 {
+            self.active = None;
+            self.pending = None;
+            self.blocked = false;
+        } else if !self.blocked {
+            let dir = if x.abs() > y.abs() {
+                if x > 0.0 {
+                    Button::StickEast
+                } else {
+                    Button::StickWest
+                }
+            } else if y > 0.0 {
+                Button::StickUp
+            } else {
+                Button::StickDown
+            };
+            if self.active == Some(dir) && magnitude > threshold * 0.65 {
+                return;
+            }
+            self.active = None;
+            // Require a dominant axis and a stable tilt before committing a click or scroll.
+            if magnitude < threshold || x.abs().min(y.abs()) > magnitude * 0.85 {
+                self.pending = None;
+            } else if let Some((last, start)) = self.pending
+                && last == dir
+            {
+                if input.received_micros.saturating_sub(start) >= 24_000 {
+                    self.active = Some(dir);
+                    self.pending = None;
+                }
+            } else {
+                self.pending = Some((dir, input.received_micros));
+            }
+        }
+    }
+
+    fn scroll(&mut self, wheel: i16, now: u64) -> i16 {
+        if wheel != self.wheel {
+            self.wheel = wheel;
+            self.repeat_at = now.saturating_add(300_000);
+            wheel
+        } else if wheel != 0 && now >= self.repeat_at {
+            self.repeat_at = now.saturating_add(90_000);
+            wheel
+        } else {
+            0
+        }
+    }
+}
+
+impl Source {
+    fn pressed(&self, b: Button) -> bool {
+        if b.is_direction() {
+            self.stick.active == Some(b)
+        } else {
+            self.input.buttons.contains(&b)
+        }
+    }
+}
+
+impl MappingSettings {
+    fn routed(mut self) -> Self {
+        if self.profile == OutputProfile::OpticalMouse {
+            self.mouse_buttons = self
+                .optical_bindings
+                .take()
+                .unwrap_or_else(|| self.optical_defaults());
+        }
+        self
+    }
+    fn uses_directions(&self, side: Side) -> bool {
+        self.mouse_buttons
+            .iter()
+            .any(|b| b.side == side && b.button.is_direction())
+            || (self.profile == OutputProfile::KeyboardMouse
+                && self
+                    .keys
+                    .iter()
+                    .any(|b| b.side == side && b.button.is_direction()))
+    }
 }
 
 /// Stateful, source-aware mapping with no IO or wall-clock access. All time is
@@ -27,7 +133,7 @@ pub struct MappingEngine {
 impl MappingEngine {
     pub fn new(settings: MappingSettings, mode: OperatingMode) -> Self {
         Self {
-            settings,
+            settings: settings.routed(),
             mode,
             sources: BTreeMap::new(),
             watermarks: BTreeMap::new(),
@@ -50,6 +156,7 @@ impl MappingEngine {
     pub fn set_mode(&mut self, mode: OperatingMode) -> Vec<OutputEvent> {
         self.mode = mode;
         for source in self.sources.values_mut() {
+            source.stick = StickState::default();
             source.imu = ([0; 3], [0; 3]);
             source.fraction_x = 0.0;
             source.fraction_y = 0.0;
@@ -59,8 +166,9 @@ impl MappingEngine {
 
     pub fn set_settings(&mut self, settings: MappingSettings) -> Vec<OutputEvent> {
         let changed = self.settings.profile != settings.profile;
-        self.settings = settings;
+        self.settings = settings.routed();
         for source in self.sources.values_mut() {
+            source.stick = StickState::default();
             source.imu = ([0; 3], [0; 3]);
             source.fraction_x = 0.0;
             source.fraction_y = 0.0;
@@ -102,6 +210,7 @@ impl MappingEngine {
             .sources
             .entry(input.controller_id.clone())
             .or_insert_with(|| Source {
+                stick: StickState::default(),
                 input: input.clone(),
                 imu: ([0; 3], [0; 3]),
                 fraction_x: 0.0,
@@ -109,11 +218,37 @@ impl MappingEngine {
             });
         source.input = input;
         source.imu = (gyro, accel);
+        let side = source.input.side;
+        let mut wheel = 0;
+        if self.mode.includes(side) && self.settings.profile != OutputProfile::JoyConPair {
+            source
+                .stick
+                .update(&source.input, self.settings.stick_deadzone);
+            let mut step = 0;
+            for b in &self.settings.mouse_buttons {
+                if b.side == side && source.pressed(b.button) {
+                    step |= match b.mask {
+                        SCROLL_UP => 1,
+                        SCROLL_DOWN => 2,
+                        _ => 0,
+                    };
+                }
+            }
+            wheel = source.stick.scroll(
+                match step {
+                    1 => 1,
+                    2 => -1,
+                    _ => 0,
+                },
+                source.input.received_micros,
+            );
+        }
         let mut dx = 0.0;
         let mut dy = 0.0;
         if self.mode.includes(source.input.side) && source.input.side == Side::Right {
             if self.settings.profile == OutputProfile::KeyboardMouse
                 && self.settings.right_stick_mouse
+                && !self.settings.uses_directions(Side::Right)
             {
                 // Do not turn a stalled transport into a large catch-up movement.
                 let dt = elapsed.min(50_000) as f64 / 1_000_000.0;
@@ -134,7 +269,7 @@ impl MappingEngine {
             }
         }
         let (dx, dy) = consume_delta(source, dx, dy);
-        self.emit(dx, dy)
+        self.emit_motion(dx, dy, wheel)
     }
 
     /// Apply an already time-integrated calibrated motion observation. The
@@ -198,6 +333,13 @@ impl MappingEngine {
                 continue;
             }
             let profile = self.settings.profile;
+            if profile != OutputProfile::JoyConPair {
+                for b in &self.settings.mouse_buttons {
+                    if b.side == input.side && b.mask <= 31 && source.pressed(b.button) {
+                        mouse |= b.mask;
+                    }
+                }
+            }
             if profile == OutputProfile::JoyConPair
                 || (profile == OutputProfile::OpticalMouse && input.side == Side::Left)
             {
@@ -214,17 +356,15 @@ impl MappingEngine {
             }
             if profile == OutputProfile::KeyboardMouse {
                 for binding in &self.settings.keys {
-                    if binding.side == input.side && input.buttons.contains(&binding.button) {
+                    if binding.side == input.side && source.pressed(binding.button) {
                         keys.insert(binding.usage);
                     }
                 }
             }
-            for binding in &self.settings.mouse_buttons {
-                if binding.side == input.side && input.buttons.contains(&binding.button) {
-                    mouse |= binding.mask;
-                }
-            }
-            if self.settings.left_stick_wasd && input.side == Side::Left {
+            if self.settings.left_stick_wasd
+                && !self.settings.uses_directions(Side::Left)
+                && input.side == Side::Left
+            {
                 let x = axis(input.stick_raw[0], self.settings.stick_deadzone);
                 let y = axis(input.stick_raw[1], self.settings.stick_deadzone);
                 if x < 0.0 {
@@ -262,6 +402,9 @@ impl MappingEngine {
     }
 
     fn emit(&mut self, dx: i32, dy: i32) -> Vec<OutputEvent> {
+        self.emit_motion(dx, dy, 0)
+    }
+    fn emit_motion(&mut self, dx: i32, dy: i32, wheel: i16) -> Vec<OutputEvent> {
         let (keys, buttons, pad) = self.aggregate();
         let mut events = Vec::with_capacity(2);
         if keys != self.last_keys {
@@ -270,12 +413,12 @@ impl MappingEngine {
             });
             self.last_keys = keys;
         }
-        if buttons != self.last_buttons || dx != 0 || dy != 0 {
+        if buttons != self.last_buttons || dx != 0 || dy != 0 || wheel != 0 {
             events.push(OutputEvent::Mouse {
                 buttons,
                 dx,
                 dy,
-                wheel: 0,
+                wheel,
                 horizontal_wheel: 0,
             });
             self.last_buttons = buttons;
@@ -329,6 +472,118 @@ mod tests {
             stick_raw: [2048, 2048],
             optical: None,
         }
+    }
+    fn tilt(time: u64, xy: [u16; 2], click: bool) -> ControlInput {
+        let mut sample = input("r", Side::Right, time, &[]);
+        sample.stick_raw = xy;
+        if click {
+            sample.buttons.insert(Button::StickRight);
+        }
+        sample
+    }
+    fn mouse(buttons: u8, wheel: i16) -> Vec<OutputEvent> {
+        vec![OutputEvent::Mouse {
+            buttons,
+            dx: 0,
+            dy: 0,
+            wheel,
+            horizontal_wheel: 0,
+        }]
+    }
+    fn optical_engine() -> MappingEngine {
+        let settings: MappingSettings =
+            serde_json::from_str(r#"{"profile":"optical_mouse"}"#).unwrap();
+        MappingEngine::new(settings, OperatingMode::BothControllers)
+    }
+    #[test]
+    fn optical_stick_scrolls_by_time_and_navigates_once() {
+        for (xy, step) in [([2048, 3200], 1), ([2048, 900], -1)] {
+            let mut e = optical_engine();
+            assert!(e.apply(tilt(1, xy, false)).is_empty());
+            assert!(e.apply(tilt(24000, xy, false)).is_empty());
+            assert_eq!(e.apply(tilt(24001, xy, false)), mouse(0, step));
+            assert!(e.apply(tilt(324000, xy, false)).is_empty());
+            assert_eq!(e.apply(tilt(324001, xy, false)), mouse(0, step));
+            assert!(e.apply(tilt(414000, xy, false)).is_empty());
+            assert_eq!(e.apply(tilt(414001, xy, false)), mouse(0, step));
+            assert!(e.apply(tilt(414002, [2048; 2], false)).is_empty());
+        }
+        for (x, mask) in [(800, 8), (3300, 16)] {
+            let mut e = optical_engine();
+            assert!(e.apply(tilt(1, [x, 2048], false)).is_empty());
+            assert_eq!(e.apply(tilt(25001, [x, 2048], false)), mouse(mask, 0));
+            assert!(e.apply(tilt(600000, [x, 2048], false)).is_empty());
+            assert_eq!(e.release_controller(&"r".into()), mouse(0, 0));
+        }
+    }
+    #[test]
+    fn stick_click_blocks_wobble_until_neutral() {
+        let mut e = optical_engine();
+        for (time, xy) in [
+            (1, [2900, 2048]),
+            (30000, [2900, 2048]),
+            (60000, [3300; 2]),
+            (90000, [3300; 2]),
+            (100000, [3400, 2048]),
+        ] {
+            assert!(e.apply(tilt(time, xy, false)).is_empty());
+        }
+        assert_eq!(e.apply(tilt(119000, [3400, 2048], true)), mouse(4, 0));
+        assert!(e.apply(tilt(180000, [2048, 3900], true)).is_empty());
+        assert_eq!(e.apply(tilt(200000, [2048, 3900], false)), mouse(0, 0));
+        assert!(e.apply(tilt(270000, [2048, 3900], false)).is_empty());
+        assert!(e.apply(tilt(280000, [2048; 2], false)).is_empty());
+        assert!(e.apply(tilt(290000, [2048, 3900], false)).is_empty());
+        assert_eq!(e.apply(tilt(320000, [2048, 3900], false)), mouse(0, 1));
+    }
+    #[test]
+    fn custom_directions_replace_analog_fallbacks() {
+        let mut m = desktop();
+        m.keys.push(KeyBinding {
+            side: Side::Left,
+            button: Button::StickWest,
+            usage: 0x28,
+        });
+        m.mouse_buttons.push(crate::MouseBinding {
+            side: Side::Right,
+            button: Button::StickEast,
+            mask: 2,
+        });
+        let mut e = MappingEngine::new(m, OperatingMode::BothControllers);
+        let mut l = input("l", Side::Left, 1, &[]);
+        l.stick_raw = [700, 2048];
+        assert!(e.apply(l.clone()).is_empty());
+        l.received_micros = 25000;
+        assert_eq!(
+            e.apply(l),
+            [OutputEvent::Keyboard {
+                pressed: vec![0x28]
+            }]
+        );
+        assert!(e.apply(tilt(1, [3600, 2048], false)).is_empty());
+        assert_eq!(e.apply(tilt(25000, [3600, 2048], false)), mouse(2, 0));
+        assert_eq!(e.set_mode(OperatingMode::Paused).len(), 2);
+    }
+    #[test]
+    fn optical_left_binding_survives_save_and_does_not_replay_wheel() {
+        let mut config = crate::BridgeConfig::default();
+        config.mapping.profile = OutputProfile::OpticalMouse;
+        config.mapping.optical_bindings = Some(vec![crate::MouseBinding {
+            side: Side::Left,
+            button: Button::StickDown,
+            mask: SCROLL_DOWN,
+        }]);
+        let saved = serde_json::to_string(&config).unwrap();
+        let loaded: crate::BridgeConfig = serde_json::from_str(&saved).unwrap();
+        loaded.validate().unwrap();
+        let mut e = MappingEngine::new(loaded.mapping, OperatingMode::BothControllers);
+        let mut l = input("l", Side::Left, 1, &[]);
+        l.stick_raw = [2048, 700];
+        e.apply(l.clone());
+        l.received_micros = 25000;
+        assert_eq!(e.apply(l), mouse(0, -1));
+        assert!(e.apply(tilt(500000, [2048, 3500], false)).is_empty());
+        assert!(e.apply(tilt(550000, [2048, 3500], false)).is_empty());
     }
     fn desktop() -> MappingSettings {
         MappingSettings {

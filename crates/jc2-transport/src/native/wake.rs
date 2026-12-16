@@ -121,7 +121,7 @@ pub(super) fn confirmed_key(
     b: [u8; 16],
     mut challenge: [u8; 16],
     reply: &[u8],
-) -> Option<[u8; 16]> {
+) -> Option<()> {
     let key = std::array::from_fn(|i| a[15 - i] ^ b[15 - i]);
     challenge.reverse();
     let expected = aes_block(&key, &challenge)?;
@@ -130,18 +130,60 @@ pub(super) fn confirmed_key(
         .iter()
         .zip(expected)
         .fold(0u8, |d, (x, y)| d | (x ^ y));
-    (reply.first() == Some(&1) && diff == 0).then_some(key)
+    (reply.first() == Some(&1) && diff == 0).then_some(())
 }
-pub(super) fn store_commands(local: [u8; 6], key: [u8; 16]) -> [ControllerCommand; 2] {
-    let mut data = [0; 22];
-    data[..6].copy_from_slice(&local);
-    data[6..].copy_from_slice(&key);
+// Switch 2 BLE Joy-Con trace, before 15/01. Identification is read-only.
+pub(super) fn prelude() -> [ControllerCommand; 4] {
     [
-        ControllerCommand::new(3, 7, &data),
-        ControllerCommand::new(3, 9, &[]),
+        ControllerCommand::new(7, 1, &[]),
+        ControllerCommand::new(2, 4, &[0x40, 0x7e, 0, 0, 0, 0x30, 1, 0]),
+        ControllerCommand::new(0x10, 1, &[]),
+        ControllerCommand::new(0x16, 1, &[]),
     ]
 }
-
+pub(super) fn vibration_setup() -> ControllerCommand {
+    ControllerCommand::new(
+        0x0a,
+        8,
+        &[
+            1, 255, 255, 255, 255, 255, 255, 255, 255, 0x35, 0, 0x46, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+    )
+}
+pub(super) fn finish_setup(flags: u8) -> [ControllerCommand; 4] {
+    [
+        ControllerCommand::new(12, 2, &[flags, 0, 0, 0]),
+        vibration_setup(),
+        ControllerCommand::new(17, 1, &[]),
+        ControllerCommand::new(12, 4, &[flags, 0, 0, 0]),
+    ]
+}
+#[test]
+fn wake_initializes_before_exchange_and_never_rewrites_the_committed_key() {
+    let commands = prelude()
+        .into_iter()
+        .chain(wake_commands([1; 6], [[1; 16], [2; 16]]))
+        .chain(finish_setup(0x37));
+    let sequence = commands.map(|c| (c.id, c.bytes[3])).collect::<Vec<_>>();
+    assert_eq!(
+        sequence,
+        [
+            (7, 1),
+            (2, 4),
+            (16, 1),
+            (22, 1),
+            (21, 1),
+            (21, 4),
+            (21, 2),
+            (21, 3),
+            (12, 2),
+            (10, 8),
+            (17, 1),
+            (12, 4)
+        ]
+    );
+    assert_eq!(&prelude()[1].bytes[8..], &[64, 126, 0, 0, 0, 48, 1, 0]);
+}
 #[test]
 fn pairing_fields_validate_echo_and_exclude_key_bytes() {
     let local = [1, 2, 3, 4, 5, 6];
@@ -154,10 +196,6 @@ fn pairing_fields_validate_echo_and_exclude_key_bytes() {
     assert_eq!(classify(&[0; 6], local), "invalid");
     assert!(parse_field(&r, HOSTS[1], 6).is_none());
     assert!(parse_field(&r[..13], HOSTS[0], 6).is_none());
-    let commands = store_commands(local, [12; 16]);
-    assert_eq!(&commands[0].bytes[..8], &[3, 145, 1, 7, 0, 22, 0, 0]);
-    assert_eq!(&commands[0].bytes[8..14], &local);
-    assert_eq!(&commands[1].bytes, &[3, 145, 1, 9, 0, 0, 0, 0]);
 }
 
 #[cfg(windows)]

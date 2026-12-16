@@ -196,3 +196,5 @@ The compact layout test checks visibility of a mixed wake and connecting prompt.
 RC16 trial and wake previews rendered at normal, compact and scaled sizes. Verify the independent experimental action, registration warning and accessible results directory.
 
 RC17 trial preview rendered at normal, compact and 150% scale. The compact test checks the separate 05 soak action. Verify connection prompts and live Steam input on hardware.
+
+RC18 optical, wake and trial states were rendered at normal, compact and 150% scale. The narrower output list scrolls. Physical click rejection, vibration and wake after sleep require hardware.

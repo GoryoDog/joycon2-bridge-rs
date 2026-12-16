@@ -71,6 +71,20 @@ pub enum Button {
     DpadDown,
     DpadLeft,
     DpadRight,
+    // Mapping-only inputs. The binding side selects the physical stick.
+    StickUp,
+    StickDown,
+    StickWest,
+    StickEast,
+}
+
+impl Button {
+    pub fn is_direction(self) -> bool {
+        matches!(
+            self,
+            Self::StickUp | Self::StickDown | Self::StickWest | Self::StickEast
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

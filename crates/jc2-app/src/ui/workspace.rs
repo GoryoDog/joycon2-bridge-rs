@@ -4,7 +4,9 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke,
     StrokeKind, Ui, pos2, vec2,
 };
-use jc2_core::{Button, KeyBinding, MouseBinding, OperatingMode, OutputProfile, Side};
+use jc2_core::{
+    Button, KeyBinding, MouseBinding, OperatingMode, OutputProfile, SCROLL_DOWN, SCROLL_UP, Side,
+};
 use jc2_transport::BluetoothAddressKind;
 
 use super::{
@@ -384,7 +386,7 @@ impl NativeApp {
                 ui.add_space(16.);
                 ui.label("This saves the adapter in this Joy-Con 2 and can replace its Switch 2 pairing. Reattach it to the console to pair it there again.");
                 ui.add_space(8.);
-                ui.label("Register verifies the challenge, writes pairing data and checks the stored address. Hold SYNC within 30 seconds after choosing Register.");
+                ui.label("Register pairs once and checks storage and first input. Hold SYNC within 30 seconds after choosing Register.");
                 ui.add_space(16.);
                 ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                     accepted=widgets::button(ui,"wake-accept",ButtonSpec::primary("Register"),self.effects()).1;
@@ -998,7 +1000,12 @@ impl NativeApp {
                                 if side_picker(ui, &mut binding.side) {
                                     self.mapping_dirty = true;
                                 }
-                                if controller_button_picker(ui, binding.side, &mut binding.button) {
+                                if controller_button_picker(
+                                    ui,
+                                    binding.side,
+                                    &mut binding.button,
+                                    false,
+                                ) {
                                     self.mapping_dirty = true;
                                 }
                                 let before = binding.usage;
@@ -1047,26 +1054,44 @@ impl NativeApp {
                         self.mapping_dirty = true;
                     }
                     ui.add_space(24.0);
+                    caption(
+                        ui,
+                        "Direction bindings replace WASD or pointer movement on that stick.",
+                    );
                     self.mouse_bindings(ui, false);
                 });
         self.layout.bindings = Some(bindings.header_response.rect);
     }
 
-    pub(super) fn mouse_bindings(&mut self, ui: &mut Ui, right_only: bool) {
+    pub(super) fn mouse_bindings(&mut self, ui: &mut Ui, optical_mode: bool) {
         let effects = self.effects();
-        heading(ui, "Mouse buttons");
+        heading(ui, "Mouse actions");
+        let mapping = &mut self.config.mapping;
+        let mut optical;
+        let mut changed = false;
+        let rows = if optical_mode {
+            optical = mapping
+                .optical_bindings
+                .clone()
+                .unwrap_or_else(|| mapping.optical_defaults());
+            &mut optical
+        } else {
+            &mut mapping.mouse_buttons
+        };
         let mut remove = None;
-        for (index, binding) in self.config.mapping.mouse_buttons.iter_mut().enumerate() {
-            if right_only && binding.side != Side::Right {
-                continue;
-            }
+        for (index, binding) in rows.iter_mut().enumerate() {
             ui.push_id(("mouse", index), |ui| {
                 ui.horizontal(|ui| {
-                    if !right_only && side_picker(ui, &mut binding.side) {
-                        self.mapping_dirty = true;
+                    if side_picker(ui, &mut binding.side) {
+                        changed = true;
                     }
-                    if controller_button_picker(ui, binding.side, &mut binding.button) {
-                        self.mapping_dirty = true;
+                    if controller_button_picker(
+                        ui,
+                        binding.side,
+                        &mut binding.button,
+                        optical_mode && binding.side == Side::Left,
+                    ) {
+                        changed = true;
                     }
                     let before = binding.mask;
                     egui::ComboBox::from_id_salt("mouse-button")
@@ -1079,12 +1104,14 @@ impl NativeApp {
                                 (4, "Middle click"),
                                 (8, "Back"),
                                 (16, "Forward"),
+                                (SCROLL_UP, "Scroll up"),
+                                (SCROLL_DOWN, "Scroll down"),
                             ] {
                                 ui.selectable_value(&mut binding.mask, mask, label);
                             }
                         });
                     if before != binding.mask {
-                        self.mapping_dirty = true;
+                        changed = true;
                     }
                     if widgets::button(
                         ui,
@@ -1100,8 +1127,8 @@ impl NativeApp {
             });
         }
         if let Some(index) = remove {
-            self.config.mapping.mouse_buttons.remove(index);
-            self.mapping_dirty = true;
+            rows.remove(index);
+            changed = true;
         }
         ui.add_space(8.0);
         if widgets::button(
@@ -1112,12 +1139,16 @@ impl NativeApp {
         )
         .1
         {
-            self.config.mapping.mouse_buttons.push(MouseBinding {
+            rows.push(MouseBinding {
                 side: Side::Right,
                 button: Button::A,
                 mask: 1,
             });
-            self.mapping_dirty = true;
+            changed = true;
+        }
+        self.mapping_dirty |= changed;
+        if optical_mode && changed {
+            self.config.mapping.optical_bindings = Some(std::mem::take(rows));
         }
     }
 
@@ -1581,6 +1612,10 @@ fn side_buttons(side: Side) -> &'static [Button] {
             Button::Capture,
             Button::Sl,
             Button::Sr,
+            Button::StickUp,
+            Button::StickDown,
+            Button::StickWest,
+            Button::StickEast,
             Button::StickLeft,
             Button::DpadUp,
             Button::DpadDown,
@@ -1600,14 +1635,25 @@ fn side_buttons(side: Side) -> &'static [Button] {
             Button::Chat,
             Button::Sl,
             Button::Sr,
+            Button::StickUp,
+            Button::StickDown,
+            Button::StickWest,
+            Button::StickEast,
             Button::StickRight,
         ]
     }
 }
 
-fn controller_button_picker(ui: &mut Ui, side: Side, button: &mut Button) -> bool {
+fn controller_button_picker(
+    ui: &mut Ui,
+    side: Side,
+    button: &mut Button,
+    directions_only: bool,
+) -> bool {
     let previous = *button;
-    if !side_buttons(side).contains(button) {
+    if directions_only && !button.is_direction() {
+        *button = Button::StickUp;
+    } else if !side_buttons(side).contains(button) {
         *button = side_buttons(side)[0];
     }
     egui::ComboBox::from_id_salt("binding-button")
@@ -1615,6 +1661,9 @@ fn controller_button_picker(ui: &mut Ui, side: Side, button: &mut Button) -> boo
         .selected_text(button_label(*button))
         .show_ui(ui, |ui| {
             for value in side_buttons(side) {
+                if directions_only && !value.is_direction() {
+                    continue;
+                }
                 ui.selectable_value(button, *value, button_label(*value));
             }
         });
@@ -1639,6 +1688,10 @@ fn button_label(button: Button) -> &'static str {
         Button::Sl => "SL",
         Button::Sr => "SR",
         Button::StickLeft | Button::StickRight => "Stick click",
+        Button::StickUp => "Stick up",
+        Button::StickDown => "Stick down",
+        Button::StickWest => "Stick left",
+        Button::StickEast => "Stick right",
         Button::DpadUp => "D-pad up",
         Button::DpadDown => "D-pad down",
         Button::DpadLeft => "D-pad left",
@@ -1697,6 +1750,8 @@ fn mouse_label(mask: u8) -> &'static str {
         4 => "Middle click",
         8 => "Back",
         16 => "Forward",
+        SCROLL_UP => "Scroll up",
+        SCROLL_DOWN => "Scroll down",
         _ => "Combined buttons",
     }
 }
@@ -1714,4 +1769,22 @@ mod tests {
         assert!(!side_buttons(Side::Left).contains(&Button::A));
         assert_eq!(mouse_label(2), "Right click");
     }
+}
+
+#[test]
+fn both_pickers_distinguish_stick_directions_from_click_and_dpad() {
+    for side in [Side::Left, Side::Right] {
+        let labels: Vec<_> = side_buttons(side)
+            .iter()
+            .filter(|b| b.is_direction())
+            .copied()
+            .map(button_label)
+            .collect();
+        assert_eq!(
+            labels,
+            ["Stick up", "Stick down", "Stick left", "Stick right"]
+        );
+    }
+    assert_eq!(mouse_label(SCROLL_UP), "Scroll up");
+    assert_eq!(mouse_label(SCROLL_DOWN), "Scroll down");
 }

@@ -30,6 +30,8 @@ pub struct ViiperConfig {
     #[serde(skip)]
     pub trial: bool,
     #[serde(skip)]
+    pub motors: jc2_core::feedback::Motors,
+    #[serde(skip)]
     pub soak_reports: Option<Arc<[std::sync::atomic::AtomicU64; 2]>>,
 }
 
@@ -43,6 +45,7 @@ impl Default for ViiperConfig {
             operation_timeout_ms: 2_000,
             legacy_pro: false,
             trial: false,
+            motors: Default::default(),
             soak_reports: None,
         }
     }
@@ -455,6 +458,7 @@ impl Session {
                 bus,
                 self.config.trial,
                 self.config.soak_reports.clone(),
+                self.config.motors.clone(),
             )?));
             for (endpoint, id) in &pair.endpoints {
                 if self.attachments.iter().any(|a| a.bus_id == *id) {
@@ -635,6 +639,7 @@ fn gamepad_input(state: &GamepadState) -> Result<ns2pro::Ns2proInput> {
             Button::DpadRight => BUTTON_RIGHT,
             Button::Sl => BUTTON_GL,
             Button::Sr => BUTTON_GR,
+            Button::StickUp | Button::StickDown | Button::StickWest | Button::StickEast => 0,
         }
     });
     let [lx, ly] = state.left;
@@ -786,7 +791,7 @@ mod tests {
     }
     #[test]
     fn high_rate_joycon_output_does_not_wait_for_control_rpc() {
-        let pair = Arc::new(crate::joycon::Pair::start(7, true, None).unwrap());
+        let pair = Arc::new(crate::joycon::Pair::start(7, true, None, Default::default()).unwrap());
         let (sender, mut receiver) = requests::channel(1);
         // No control worker is servicing this channel.
         let mut sink = ViiperSink {
