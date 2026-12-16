@@ -1,5 +1,24 @@
 # Validation record
 
+## Published v0.1.0-rc.19
+
+[RC19](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.19) was published from `b310d4cba5e48933832551e87410ebb290a50b0d`.
+[All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49697269492). CI_VERIFIED workspace totals were
+[223 on Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49697269492/job/153085563578) and
+[213 on Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49697269492/job/153085563159). The [artifact audit](validation/rc19-artifact-audit.json)
+matched 198 source blobs, 69 ZIP members, the tag and four public digests.
+
+### Interrupt pacing
+
+The separate dual_interrupt_clock_comparison run measured the previous Tokio interval alone over two seconds and then 800 sequential interrupt reads on each of two concurrent loopback clients.
+
+| Runner | Previous interval Hz | New left Hz | New right Hz |
+| --- | ---: | ---: | ---: |
+| Windows | 65.4 | 400.0 | 400.0 |
+| Linux | 400.2 | 400.0 | 400.1 |
+
+RC18 serviced one pending interrupt per tick. Tokio 1.54.2 uses millisecond timeouts and skips ahead on late ticks with MissedTickBehavior::Skip. The older interval alone reproduced the observed ceiling on Windows. RC19 separates the high-resolution wait from asynchronous socket reads. The Windows run recorded zero missed slots. This is a short loopback measurement. Control exchanges and idle periods can cause gaps even with zero missed clock slots. Physical USB/IP host polling, Steam consumption, synchronization at startup and long-run reliability remain NOT_RUN for RC19. See the [diagnostic guide](trial.md#soak05).
+
 ## Published v0.1.0-rc.18
 
 [RC18](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.18) was published from `ebddcb856d235f3817f1947354329c380ccbf44b`.

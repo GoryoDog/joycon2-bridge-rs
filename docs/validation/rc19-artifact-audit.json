@@ -1,0 +1,46 @@
+{
+  "tag": "v0.1.0-rc.19",
+  "commit": "b310d4cba5e48933832551e87410ebb290a50b0d",
+  "release_id": 484153877,
+  "workflow": "https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49697269492",
+  "assets": {
+    "joycon2-bridge-v0.1.0-rc.19-corresponding-source.tar.gz": {
+      "bytes": 83739091,
+      "sha256": "77ae323f489fd94ac59b35d39105dd2315365d2b88268377a78b91a561436166"
+    },
+    "joycon2-bridge-v0.1.0-rc.19-windows-x64-setup.exe": {
+      "bytes": 10506962,
+      "sha256": "688d389dbf460a32d4a10d04467ab815f9e2f44c406d4bbee7e34e7659e2ce44"
+    },
+    "joycon2-bridge-v0.1.0-rc.19-windows-x64.zip": {
+      "bytes": 12126139,
+      "sha256": "fa686bb8ed75869ae7c69e7e97ced3352ad38e60afcd6af9b79a6d67c7c70e14"
+    },
+    "SHA256SUMS": {
+      "bytes": 348,
+      "sha256": "1b5717e6cf66122987aa9c7a49dc310684014e79f6d51c1339ada22871d450f5"
+    }
+  },
+  "app_sha256": "299a02c1c6dd78005cfc13ae465f5d29e7c801d15dbd7a02d1271cf76c157296",
+  "zip_members": 69,
+  "tracked_source_blobs": 198,
+  "hardware": "NOT_RUN",
+  "windows_mock": {
+    "tokio_baseline_hz": 65.4,
+    "loopback_hz": [
+      400.0,
+      400.0
+    ],
+    "missed_slots": [
+      0,
+      0
+    ]
+  },
+  "linux_mock": {
+    "tokio_baseline_hz": 400.2,
+    "loopback_hz": [
+      400.0,
+      400.1
+    ]
+  }
+}
