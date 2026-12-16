@@ -79,7 +79,7 @@ impl NativeApp {
                     ui.allocate_ui_with_layout(
                         egui::vec2(ui.available_width().min(672.0),48.0), Layout::top_down(Align::LEFT), |ui| {
                             let pick = widgets::segmented(ui, "paired-gyro", &mut self.config.mapping.gyro_source, [
-                                (GyroSource::Left, "Prefer left"), (GyroSource::Right, "Prefer right"),
+                                (GyroSource::Left, "Left only"), (GyroSource::Right, "Right only"),
                                 (GyroSource::Independent, "Independent"),
                             ], effects, ui.is_enabled());
                             self.layout.gyro = Some(pick.rects);
@@ -90,7 +90,7 @@ impl NativeApp {
                     caption(ui, if self.config.mapping.gyro_source == GyroSource::Independent {
                         "Each Joy-Con sends its own motion. Steam chooses the primary gyro."
                     } else {
-                        "Both halves share the selected motion. If that side disconnects, the other takes over."
+                        "Only the selected gyro is sent. The other stays at zero, even during a disconnect."
                     });
                 }
                 OutputProfile::OpticalMouse => {

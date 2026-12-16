@@ -25,7 +25,9 @@ fn schedule(sec: u64, soak: bool) -> &'static str {
         0..10 => "05 · Leave both flat and still",
         10..70 => "05 · Slowly rotate both on all axes",
         70..90 => "05 · Rest flat again",
-        90..120 => "05 · Test Steam controls and rumble",
+        90..100 => "05 · Move LEFT only",
+        100..110 => "05 · Move RIGHT only",
+        110..120 => "05 · Test Steam controls and rumble",
         _ => "05 · Use normally",
     }
 }
@@ -33,6 +35,19 @@ fn schedule(sec: u64, soak: bool) -> &'static str {
 struct Radio {
     motor: Arc<jc2_core::feedback::Motor>,
     probe: Arc<Probe>,
+    raw: jc2_output::GyroWindow,
+    corrected: jc2_output::GyroWindow,
+    active_bias: Option<[f64; 3]>,
+    muted: bool,
+    hid_nonzero: u64,
+    enabled_reports: u64,
+    motion_seen: bool,
+    hid_samples: u64,
+    pending_recovery: Option<u64>,
+    last_recovery_us: Option<u64>,
+    sweep_breaks: Vec<usize>,
+    extended: bool,
+    mag_status: &'static str,
     hid: u64,
     hid_windows: u64,
     hid_hz: f64,
@@ -78,6 +93,58 @@ fn hid_stats(m: &jc2_output::HidMeter) -> [u64; 4] {
     [&m.submitted, &m.ticks, &m.missed, &m.idle].map(|n| n.load(Relaxed))
 }
 impl Radio {
+    fn muted_verdict(&self) -> Option<bool> {
+        if !self.muted || self.hid_samples == 0 {
+            return None;
+        }
+        if self.hid_nonzero > 0 {
+            return Some(false);
+        }
+        (self.motion_seen && self.enabled_reports > 0).then_some(true)
+    }
+    fn corrected05(&mut self, raw: [i16; 3], age: u64) -> ([i16; 3], bool) {
+        self.raw.record(raw);
+        let value = if age >= 50_000 {
+            [0; 3]
+        } else if let Some(bias) = self.active_bias {
+            std::array::from_fn(|i| {
+                (f64::from(raw[i]) - bias[i].to_degrees() * 32767. / 2000.).round() as i16
+            })
+        } else {
+            raw
+        };
+        self.corrected.record(value);
+        (value, self.active_bias.is_some())
+    }
+    fn evaluate_magnetic(&mut self) {
+        if self.fit.is_some() || self.robust.is_some() {
+            return;
+        }
+        self.mag_status = "no_samples";
+        if let Some(sweep) = &self.sweep {
+            self.fit = sweep.strict();
+            self.mag_status = if self.fit.is_some() {
+                "strict"
+            } else {
+                match sweep.robust_result() {
+                    Ok(model) => {
+                        self.robust = Some(model);
+                        "robust_only"
+                    }
+                    Err(reason) => reason,
+                }
+            };
+        }
+    }
+    fn break_link(&mut self) {
+        self.rest.clear();
+        self.active_bias = None;
+        if let Some(s) = &self.sweep
+            && self.sweep_breaks.last() != Some(&s.count())
+        {
+            self.sweep_breaks.push(s.count());
+        }
+    }
     fn counter(&mut self, n: u8) {
         if let Some(last) = self.last_counter.replace(n) {
             match n.wrapping_sub(last) {
@@ -102,18 +169,24 @@ impl Radio {
             if let Some(last) = self.last_us.replace(us) {
                 self.max_gap = self.max_gap.max(us.saturating_sub(last));
             }
+            if let Some(start) = self.pending_recovery.take() {
+                self.last_recovery_us = Some(us.saturating_sub(start));
+            }
             self.online = true;
-            if (10..70).contains(&sec)
+            let end = if self.extended { 80 } else { 70 };
+            if (10..end).contains(&sec)
                 && self.fit.is_none()
+                && self.robust.is_none()
                 && let Some(v) = magnetic::xyz(bytes)
             {
                 self.sweep
                     .get_or_insert_with(|| magnetic::Sweep::start(us))
                     .collect(us, v);
             }
-            if (2..10).contains(&sec) || (73..90).contains(&sec) {
+            if (2..10).contains(&sec) || (end + 3..90).contains(&sec) {
                 let i = usize::from(sec >= 73);
-                if self.bias[i].is_none() && self.rest.len() < 6000 {
+                if (self.bias[i].is_none() || self.active_bias.is_none()) && self.rest.len() < 6000
+                {
                     self.rest.push(jc2_transport::trial::StudyFrame {
                         us,
                         common: true,
@@ -128,7 +201,10 @@ impl Radio {
                                 .collect::<Vec<_>>(),
                         )
                     {
-                        self.bias[i] = Some(v.map(f64::to_radians));
+                        // Only the explicitly guided flat windows qualify. Never use
+                        // a stored packed-report reference or learn during play.
+                        self.active_bias = Some(v.map(f64::to_radians));
+                        self.bias[i] = self.active_bias;
                         self.bias_sec[i] = Some(sec);
                     }
                 }
@@ -200,7 +276,7 @@ impl Radio {
         };
         if let Some(log) = &self.probe.soak {
             let rows = log.lock().unwrap();
-            return json!({"source":"05","rumble_columns":["requests","active","sent","errors","unsupported"],"rumble_total":self.motor.counts(),"magnetic_robust_candidate":self.robust,"magnetic_samples":self.sweep.as_ref().map_or(0,magnetic::Sweep::count),"magnetic_span_counts":self.sweep.as_ref().map(magnetic::Sweep::spans),"initial_wake":crate::protocol::wake_summary(&rows),"stages":*rows,"gyro_estimate_sec":self.bias_sec,"gyro_before_after_rad_s":self.bias,"residual_deg_s":residual,"magnetic_candidate":self.fit,"usbip_input_reports":self.hid,"usbip_380_420_windows":self.hid_windows,"near_400hz_at_2_5ms_windows":self.at_target,"advancing_windows":self.distinct_windows,"windows":self.windows,"repeats05":self.duplicates,"armed":self.probe.armed.load(Relaxed),"restored":self.probe.restored.load(Relaxed),"restore_pending":self.probe.active.load(Relaxed)});
+            return json!({"source":"05","gyro_muted":self.muted,"hid_gyro_nonzero":self.hid_nonzero,"hid_gyro_samples":self.hid_samples,"imu_enabled_reports":self.enabled_reports,"physical_motion_seen":self.motion_seen,"muted_zero_verified":self.muted_verdict(),"rotation_extended":self.extended,"magnetic_breaks_at_sample":self.sweep_breaks,"magnetic_status":self.mag_status,"recovery_us":self.last_recovery_us,"rumble_columns":["requests","active","sent","errors","unsupported"],"rumble_total":self.motor.counts(),"magnetic_robust_candidate":self.robust,"magnetic_samples":self.sweep.as_ref().map_or(0,magnetic::Sweep::count),"magnetic_span_counts":self.sweep.as_ref().map(magnetic::Sweep::spans),"initial_wake":crate::protocol::wake_summary(&rows),"stages":*rows,"gyro_estimate_sec":self.bias_sec,"gyro_before_after_rad_s":self.bias,"residual_deg_s":residual,"magnetic_candidate":self.fit,"usbip_input_reports":self.hid,"usbip_380_420_windows":self.hid_windows,"near_400hz_at_2_5ms_windows":self.at_target,"advancing_windows":self.distinct_windows,"windows":self.windows,"repeats05":self.duplicates,"armed":self.probe.armed.load(Relaxed),"restored":self.probe.restored.load(Relaxed),"restore_pending":self.probe.active.load(Relaxed)});
         }
         json!({"gyro_estimate_sec":self.bias_sec,"startup_notify05":self.startup_notify05,"live_notify05":self.live_notify05,"other_notify05":self.other_notify05,"near_200hz_at_5ms_windows":self.at_target,"windows":self.windows,"counter_missing":self.missing,"duplicates":self.duplicates,"losses_off_on":self.losses,"gyro_before_after_rad_s":self.bias,"residual_deg_s":residual,"magnetic_candidate":self.fit,
         "armed":self.probe.armed.load(Relaxed),"restored":self.probe.restored.load(Relaxed),"restore_pending":self.probe.active.load(Relaxed),"counts":self.probe.counts()})
@@ -263,6 +339,23 @@ impl Trial {
             max_send_us: 0,
             output_count: 0,
         })
+    }
+    pub(super) fn set_gyro_source(&mut self, source: jc2_core::GyroSource, s: &EngineSnapshot) {
+        for (id, r) in &mut self.radios {
+            r.muted = matches!(
+                (source, s.controllers[id].side),
+                (jc2_core::GyroSource::Right, Side::Left)
+                    | (jc2_core::GyroSource::Left, Side::Right)
+            );
+        }
+    }
+    pub(super) fn gyro05(
+        &mut self,
+        id: &ControllerId,
+        raw: [i16; 3],
+        age: u64,
+    ) -> ([i16; 3], bool) {
+        self.radios.get_mut(id).unwrap().corrected05(raw, age)
     }
     pub(super) fn set_motor(&mut self, id: &ControllerId, motor: Arc<jc2_core::feedback::Motor>) {
         self.radios.get_mut(id).unwrap().motor = motor;
@@ -341,7 +434,16 @@ impl Trial {
                         r.losses[usize::from(r.probe.keep.load(Relaxed))] += 1;
                     }
                     r.counter05 = None;
-                    r.rest.clear();
+                    if self.soak.is_some() {
+                        if r.online
+                            && let Some(t) = r.last_us
+                        {
+                            r.pending_recovery = Some(t);
+                        }
+                        r.break_link();
+                    } else {
+                        r.rest.clear();
+                    }
                     r.online = false;
                     r.first_side_us = None;
                     r.last_us = None;
@@ -350,7 +452,7 @@ impl Trial {
                     r.last_read = None;
                     r.probe.latest.lock().unwrap().take();
                     r.window = Default::default();
-                    if self.soak.is_none() || self.sec < 70 {
+                    if self.soak.is_none() {
                         r.sweep = None;
                     }
                     r.prev = None;
@@ -378,6 +480,37 @@ impl Trial {
             _ => {}
         }
         Ok(())
+    }
+    fn stage(&self, sec: u64) -> &'static str {
+        if (70..80).contains(&sec) && self.radios.values().any(|r| r.extended) {
+            "05 · Keep rotating both through new angles"
+        } else {
+            schedule(sec, self.soak.is_some())
+        }
+    }
+    fn check_rotation(&mut self, sec: u64) {
+        if self.soak.is_none() {
+            return;
+        }
+        let first = self.sec < 70 && sec >= 70;
+        if first || (self.sec < 80 && sec >= 80 && self.radios.values().any(|r| r.extended)) {
+            for r in self.radios.values_mut() {
+                r.evaluate_magnetic();
+            }
+            if first
+                && sec < 80
+                && self
+                    .radios
+                    .values()
+                    .any(|r| r.fit.is_none() && r.robust.is_none())
+            {
+                // Borrow ten seconds from the second rest. Both hands share
+                // the prompt but successful candidates remain frozen.
+                for r in self.radios.values_mut() {
+                    r.extended = true;
+                }
+            }
+        }
     }
     pub fn tick(&mut self, s: &mut EngineSnapshot, now: u64) -> Result<bool, String> {
         if self.start.is_none() {
@@ -423,6 +556,11 @@ impl Trial {
                     r.hid = m.completed.load(Relaxed);
                     r.hid_stats = hid_stats(m);
                     m.max_gap_us.store(0, Relaxed);
+                    *m.gyro.lock().unwrap() = Default::default();
+                    m.imu_enabled_reports.store(0, Relaxed);
+                    r.raw = Default::default();
+                    r.corrected = Default::default();
+                    r.mag_status = "pending";
                     r.changes05 = 0;
                     write_event(
                         &mut self.writer,
@@ -457,6 +595,9 @@ impl Trial {
             return Ok(false);
         }
         if sec != self.sec {
+            self.check_rotation(sec);
+            let previous = self.stage(self.sec);
+            let changed = previous != self.stage(sec);
             for (id, r) in &mut self.radios {
                 let v = s.controllers.get_mut(id).unwrap();
                 let counts = r.probe.counts();
@@ -466,14 +607,15 @@ impl Trial {
                 r.windows += 1;
                 if let Some(counts) = &self.soak {
                     let m = &counts[usize::from(v.side == Side::Right)];
-                    if self.sec < 70
-                        && sec >= 70
-                        && let Some(sweep) = &r.sweep
-                    {
-                        r.fit = sweep.strict();
-                        if r.fit.is_none() {
-                            r.robust = sweep.robust();
-                        }
+                    let wire = std::mem::take(&mut *m.gyro.lock().unwrap());
+                    r.hid_nonzero += wire.nonzero;
+                    r.hid_samples += wire.samples;
+                    let raw = std::mem::take(&mut r.raw);
+                    let corrected = std::mem::take(&mut r.corrected);
+                    let enabled = m.imu_enabled_reports.swap(0, Relaxed);
+                    r.enabled_reports += enabled;
+                    if enabled > 0 && corrected.peak.iter().any(|&x| x >= 164) {
+                        r.motion_seen = true;
                     }
                     let total = m.completed.load(Relaxed);
                     let stats = hid_stats(m);
@@ -498,11 +640,11 @@ impl Trial {
                     }
                     write_event(
                         &mut self.writer,
-                        &json!({"source":"05","rumble_total":r.motor.counts(),"sec":sec,"phase":schedule(self.sec,true),"side":v.side,"at_us":now,"rx05":rx-r.last_rx,"hz":hz,"changes_hz":advancing,"repeats_total":r.duplicates,"usbip_input_hz":output_hz,"usbip_submit_hz":requests as f64*scale,"usbip_tick_hz":ticks as f64*scale,"usbip_missed_slots":missed,"usbip_empty_slots":idle,"usbip_max_gap_us":m.max_gap_us.swap(0,Relaxed),"interval_us":v.connection_interval_us,"max_gap_us":r.max_gap,"max_queue_us":r.max_queue_us,"global_output_events":self.output_count,"global_max_send_us":self.max_send_us,"button_changes":r.button_changes,"stick_changes":r.stick_changes,"valid_mag":r.valid,"mag_changes":r.changed,"disconnects":v.disconnects,"online":r.online,"rssi_dbm":*r.probe.rssi.lock().unwrap(),"refreshes":r.probe.rearm_attempts.load(Relaxed)}),
+                        &json!({"source":"05","gyro_raw":raw,"gyro_corrected":corrected,"gyro_hid":wire,"imu_enabled_reports":enabled,"gyro_muted":r.muted,"gyro_bias_rad_s":r.active_bias,"magnetic_status":r.mag_status,"recovery_us":r.last_recovery_us,"refresh_errors":r.probe.rearm_errors.load(Relaxed),"rumble_total":r.motor.counts(),"sec":sec,"phase":previous,"side":v.side,"at_us":now,"rx05":rx-r.last_rx,"hz":hz,"changes_hz":advancing,"repeats_total":r.duplicates,"usbip_input_hz":output_hz,"usbip_submit_hz":requests as f64*scale,"usbip_tick_hz":ticks as f64*scale,"usbip_missed_slots":missed,"usbip_empty_slots":idle,"usbip_max_gap_us":m.max_gap_us.swap(0,Relaxed),"interval_us":v.connection_interval_us,"max_gap_us":r.max_gap,"max_queue_us":r.max_queue_us,"global_output_events":self.output_count,"global_max_send_us":self.max_send_us,"button_changes":r.button_changes,"stick_changes":r.stick_changes,"valid_mag":r.valid,"mag_changes":r.changed,"disconnects":v.disconnects,"online":r.online,"rssi_dbm":*r.probe.rssi.lock().unwrap(),"refreshes":r.probe.rearm_attempts.load(Relaxed)}),
                     )?;
                     r.hid = total;
                     r.changes05 = 0;
-                    if schedule(self.sec, true) != schedule(sec, true) {
+                    if changed {
                         r.rest.clear();
                     }
                 } else {
@@ -548,7 +690,7 @@ impl Trial {
         }
         s.phase = format!(
             "{} · {:02}:{:02} / 60:00",
-            schedule(sec, self.soak.is_some()),
+            self.stage(sec),
             sec / 60,
             sec % 60
         );
@@ -584,6 +726,83 @@ impl Trial {
 mod tests {
     use super::*;
     #[test]
+    fn incomplete_rotation_extends_once_without_polluting_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut snapshot = EngineSnapshot::new(true);
+        for (name, side) in [("l", Side::Left), ("r", Side::Right)] {
+            snapshot
+                .controllers
+                .insert(name.into(), ControllerView::new(side));
+        }
+        let mut t = Trial::create(dir.path(), &snapshot, Some(Default::default())).unwrap();
+        t.sec = 69;
+        t.check_rotation(70);
+        assert!(t.stage(72).contains("rotating"));
+        let mut b = [0; 63];
+        b[25] = 5;
+        for r in t.radios.values_mut() {
+            r.common(76, 76_000_000, &b, false);
+            assert!(r.rest.is_empty());
+            b[25] += 1;
+            r.common(77, 77_000_000, &b, false);
+        }
+        t.sec = 79;
+        t.check_rotation(80);
+        assert!(t.stage(80).contains("Rest"));
+        for r in t.radios.values_mut() {
+            assert_eq!(r.mag_status, "too_few_samples_or_short_sweep");
+            r.common(83, 83_000_000, &b, false);
+            assert_eq!(r.rest.len(), 1);
+        }
+    }
+    #[test]
+    fn muted_verdict_requires_motion_and_active_hid() {
+        let mut r = Radio {
+            muted: true,
+            hid_samples: 400,
+            ..Default::default()
+        };
+        assert_eq!(r.muted_verdict(), None);
+        r.motion_seen = true;
+        assert_eq!(r.muted_verdict(), None);
+        r.enabled_reports = 400;
+        assert_eq!(r.muted_verdict(), Some(true));
+        r.hid_nonzero = 1;
+        assert_eq!(r.muted_verdict(), Some(false));
+    }
+    #[test]
+    fn reconnect_keeps_sweep_but_clears_gyro_reference() {
+        let mut r = Radio {
+            probe: Arc::new(Probe {
+                hz400: true,
+                soak: Some(Default::default()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut b = [0; 63];
+        b[53] = 16;
+        b[56] = (-13i8) as u8;
+        b[57] = 255;
+        for i in 0..1200 {
+            r.common(3, 3_000_000 + 2500 * i, &b, false);
+        }
+        assert_eq!(r.corrected05([3, -13, 2], 0), ([3, 0, 2], true));
+        assert_eq!(r.corrected05([30, 25, -19], 50_000).0, [0; 3]);
+        for i in 1..=60 {
+            b[25] = i;
+            r.common(20, 20_000_000 + 20000 * u64::from(i), &b, false);
+        }
+        r.break_link();
+        assert_eq!(r.corrected05([3, -13, 2], 0), ([3, -13, 2], false));
+        for i in 61..=100 {
+            b[25] = i;
+            r.common(50, 50_000_000 + 20000 * u64::from(i), &b, false);
+        }
+        assert_eq!(r.sweep_breaks, [59]);
+        assert_eq!(r.sweep.unwrap().count(), 99);
+    }
+    #[test]
     fn late_sweep_counts_motion_until_seventy_seconds() {
         let mut r = Radio {
             probe: Arc::new(Probe {
@@ -603,7 +822,9 @@ mod tests {
         assert_eq!(r.summary()["magnetic_samples"], 99);
         assert_eq!(r.summary()["magnetic_span_counts"], json!([98, 0, 0]));
         assert!(schedule(69, true).contains("rotate"));
-        assert!(schedule(90, true).contains("rumble"));
+        assert!(schedule(90, true).contains("LEFT"));
+        assert!(schedule(100, true).contains("RIGHT"));
+        assert!(schedule(110, true).contains("rumble"));
     }
     #[test]
     fn soak_uses_a_stationary_tail_and_never_enables_reads() {

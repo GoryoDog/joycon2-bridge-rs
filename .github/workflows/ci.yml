@@ -16,7 +16,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  RELEASE_TAG: v0.1.0-rc.19
+  RELEASE_TAG: v0.1.0-rc.20
 
 jobs:
   linux:
@@ -154,8 +154,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/windows-release/joycon2-bridge-v0.1.0-rc.19-windows-x64.zip
-            dist/windows-release/joycon2-bridge-v0.1.0-rc.19-windows-x64-setup.exe
+            dist/windows-release/joycon2-bridge-v0.1.0-rc.20-windows-x64.zip
+            dist/windows-release/joycon2-bridge-v0.1.0-rc.20-windows-x64-setup.exe
             dist/windows-release/SHA256SUMS
 
   sources:
@@ -185,7 +185,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/source-release/joycon2-bridge-v0.1.0-rc.19-corresponding-source.tar.gz
+            dist/source-release/joycon2-bridge-v0.1.0-rc.20-corresponding-source.tar.gz
             dist/source-release/SHA256SUMS
 
   release:

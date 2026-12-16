@@ -14,6 +14,8 @@ pub use viiper::{ViiperConfig, ViiperSink};
 /// Interrupt activity per side, independent of radio and mapping throughput.
 #[derive(Debug, Default)]
 pub struct HidMeter {
+    pub gyro: Mutex<GyroWindow>,
+    pub imu_enabled_reports: std::sync::atomic::AtomicU64,
     pub completed: std::sync::atomic::AtomicU64,
     pub submitted: std::sync::atomic::AtomicU64,
     pub ticks: std::sync::atomic::AtomicU64,
@@ -22,6 +24,37 @@ pub struct HidMeter {
     pub max_gap_us: std::sync::atomic::AtomicU64,
 }
 
+/// Short-window evidence in sensor counts. HID axes follow the wire layout.
+#[derive(Default, Debug, serde::Serialize)]
+pub struct GyroWindow {
+    pub samples: u64,
+    pub nonzero: u64,
+    pub last: Option<[i16; 3]>,
+    pub peak: [u16; 3],
+    pub longest_constant_nonzero: u64,
+    #[serde(skip)]
+    run: u64,
+}
+impl GyroWindow {
+    pub fn record(&mut self, v: [i16; 3]) {
+        self.samples += 1;
+        if v == [0; 3] {
+            self.run = 0;
+        } else {
+            self.nonzero += 1;
+            self.run = if self.last == Some(v) {
+                self.run + 1
+            } else {
+                1
+            };
+            self.longest_constant_nonzero = self.longest_constant_nonzero.max(self.run);
+        }
+        self.last = Some(v);
+        for (m, x) in self.peak.iter_mut().zip(v) {
+            *m = (*m).max(x.unsigned_abs());
+        }
+    }
+}
 pub type Result<T> = std::result::Result<T, OutputError>;
 
 #[derive(Debug, thiserror::Error)]
