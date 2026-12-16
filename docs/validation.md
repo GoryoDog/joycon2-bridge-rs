@@ -1,5 +1,14 @@
 # Validation record
 
+## Published v0.1.0-rc.18
+
+[RC18](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.18) was published from `ebddcb856d235f3817f1947354329c380ccbf44b`.
+[All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49692481770). CI_VERIFIED workspace totals were
+[220 on Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49692481770/job/153069400114) and
+[210 on Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49692481770/job/153069400610). The [artifact audit](validation/rc18-artifact-audit.json)
+matched 195 source blobs, 69 ZIP members, the tag and four published digests.
+Hardware wake after sleep, actual vibration, magnetic calibration and stick use remain NOT_RUN.
+
 ## Published v0.1.0-rc.17
 
 [RC17](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.17) was published from `87394be76925ed652dda40f009215a8705a1b89e`.

@@ -13,8 +13,10 @@ Windows 11 x64 プレリリース。Stop で停止して終了し、SHA256SUMS �
 
 ## 統合試験は 1 回
 
+**地磁気の再解析には生入力が必要です。** 停止中に Diagnostics → Record controller input locally をオンにしてから開始します。時間外の動きも含め、同じ時刻の data\captures\capture-*.jsonl に記録されます。ボタンと動きが含まれるため短時間の記録を推奨します。
+
 1. 専用 UB500 2 台、Both controllers、Joy-Con ペア出力で Steam を開きます。左右消灯後に Diagnostics → Start 400 Hz · 05 を押します。案内に合わせて通常ボタンを押し、探索中は待ちます。対象の Bluetooth アドレスを含む探索広告が短時間送信される場合があります。hold SYNC と表示された側だけ長押しします。
 2. 左右がそろった後の時計で 0〜10 秒は静置、10〜70 秒は両方をゆっくり全方向に回転、70〜90 秒は静置、90〜120 秒は Steam で左右の振動を試します。
-3. 2 分経過後に Stop で短時間確認を終えられます。長時間確認はそのまま 60 分まで続けられます。記録は %LOCALAPPDATA%\GoryoDog\JoyCon2Bridge\data\soak05-*.jsonl に残ります。生入力の記録は不要です。
+3. 2 分経過後に Stop で短時間確認を終えられます。長時間確認はそのまま 60 分まで続けられます。記録は %LOCALAPPDATA%\GoryoDog\JoyCon2Bridge\data\soak05-*.jsonl に残ります。集計だけなら生入力の記録は不要です。
 
 試験では一時 v28 を使います。復元未確認の場合は終了後に該当 UB500 を抜き差ししてください。400 Hz は受信目標です。光学マウスは通常の Start で使用してください。
