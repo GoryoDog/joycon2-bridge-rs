@@ -553,7 +553,14 @@ fn soak_counts_completed_inputs_for_each_virtual_pad() {
     for n in counts.iter() {
         assert_eq!(n.completed.load(Ordering::Relaxed), 4);
         assert!(n.submitted.load(Ordering::Relaxed) >= 7);
+        assert_eq!(n.imu_enabled_reports.load(Ordering::Relaxed), 4);
+        assert_eq!(n.gyro.lock().unwrap().samples, 4);
     }
+    let left = counts[0].gyro.lock().unwrap();
+    assert_eq!(left.nonzero, 0);
+    let right = counts[1].gyro.lock().unwrap();
+    assert_eq!(right.nonzero, 4);
+    assert_eq!(right.last, Some([4660, -32768, -32767]));
 }
 
 fn check_pair(config: ViiperConfig) {

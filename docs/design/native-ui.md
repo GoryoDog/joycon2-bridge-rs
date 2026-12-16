@@ -81,7 +81,7 @@ Starting the bridge also saves the current configuration.
 
 | Output selection | Behavior with both controllers active |
 | --- | --- |
-| Joy-Con pair | New default and migration destination for the Pro profile. Two virtual Joy-Con devices. Paired gyro offers Prefer left, Prefer right (default) and Independent. Apply commits the draft. |
+| Joy-Con pair | New default and migration destination for the Pro profile. Two virtual Joy-Con devices. Paired gyro offers Left only, Right only (default) and Independent. Apply commits the draft. |
 | Optical mouse | Left side feeds the gamepad. The right optical sensor moves the pointer. Right-side mouse button assignments and optical sensitivity are shared with Keys & mouse. |
 | Keys & mouse | Keyboard and mouse assignments, pointer sources and movement controls are editable. Existing mappings without a profile retain this mode. |
 

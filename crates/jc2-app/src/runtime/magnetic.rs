@@ -41,7 +41,7 @@ impl Sweep {
     pub(super) fn collect(&mut self, now: u64, v: [i16; 3]) -> bool {
         if now.saturating_sub(self.last) < 15_000
             || self.samples.last() == Some(&v)
-            || self.count() >= 4000
+            || self.count() >= 4700
         {
             return false;
         }
@@ -179,17 +179,17 @@ impl Sweep {
     pub(super) fn strict(&self) -> Option<MagneticCalibration> {
         fit(&self.samples)
     }
-    pub(super) fn robust(&self) -> Option<RobustCandidate> {
+    pub(super) fn robust_result(&self) -> Result<RobustCandidate, &'static str> {
         let samples = &self.samples;
         if samples.len() < 1200 || self.last.saturating_sub(self.started) < 20_000_000 {
-            return None;
+            return Err("too_few_samples_or_short_sweep");
         }
         // Reserve blocks of 30 samples, not scattered neighboring duplicates.
         let validation = |i: usize| (i / 30) % 5 == 4;
         let mut weights: Vec<_> = (0..samples.len())
             .map(|i| f64::from(!validation(i)))
             .collect();
-        let mut model = solve(samples, |i| weights[i])?;
+        let mut model = solve(samples, |i| weights[i]).ok_or("degenerate_axes")?;
         for _ in 0..6 {
             for (i, &p) in samples.iter().enumerate() {
                 if !validation(i) {
@@ -197,7 +197,7 @@ impl Sweep {
                     weights[i] = (1. - d * d).max(0.).powi(2);
                 }
             }
-            model = solve(samples, |i| weights[i])?;
+            model = solve(samples, |i| weights[i]).ok_or("degenerate_axes")?;
         }
         let mut octants = [0usize; 8];
         let mut extremes = [0usize; 6];
@@ -231,18 +231,18 @@ impl Sweep {
             }
             octants[octant] += 1;
         }
-        if retained * 5 < samples.len() * 4
-            || validation_retained * 5 < validation_total * 4
-            || octants.iter().chain(&extremes).any(|&n| n < 8)
-        {
-            return None;
+        if retained * 5 < samples.len() * 4 || validation_retained * 5 < validation_total * 4 {
+            return Err("too_many_outliers");
+        }
+        if octants.iter().chain(&extremes).any(|&n| n < 8) {
+            return Err("incomplete_orientation_coverage");
         }
         model.rms = (sum / validation_retained as f64).sqrt();
         let validation_all_rms = (all / validation_total as f64).sqrt();
         if !model.valid() || validation_all_rms > 0.20 {
-            return None;
+            return Err("validation_error");
         }
-        Some(RobustCandidate {
+        Ok(RobustCandidate {
             model,
             retained,
             total: samples.len(),
@@ -275,7 +275,7 @@ mod tests {
             );
         }
         assert!(sweep.strict().is_none());
-        let result = sweep.robust().unwrap();
+        let result = sweep.robust_result().unwrap();
         assert!(result.retained < result.total && result.model.rms < 0.01);
         assert!(result.validation_all_rms > 0.1);
         for (i, p) in sweep.samples.iter_mut().enumerate() {
@@ -283,7 +283,7 @@ mod tests {
                 *p = [21, 51, -31];
             }
         }
-        assert!(sweep.robust().is_none());
+        assert!(sweep.robust_result().is_err());
     }
     #[test]
     fn common_payload_is_not_an_id_prefixed_control_report() {

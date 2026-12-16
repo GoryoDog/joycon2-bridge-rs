@@ -394,6 +394,13 @@ async fn exchange(
                         let n=len.min(data.len());
                         reply(&mut w,3,seq,0,n,&data[..n]).await?;
                         if input && n==data.len() && let Some(m)=meter{
+                           // All three IMU frames have the same sample. Read the serialized
+                           // gyro after a full successful interrupt reply, including IMU-off zeros.
+                           m.gyro.lock().unwrap().record(std::array::from_fn(|axis|{
+                               let i=19+axis*2;
+                               i16::from_le_bytes([data[i],data[i+1]])
+                           }));
+                           if h.imu { m.imu_enabled_reports.fetch_add(1,Relaxed); }
                            m.completed.fetch_add(1,Relaxed);
                            let now=Instant::now();
                            if let Some(prev)=last.replace(now){

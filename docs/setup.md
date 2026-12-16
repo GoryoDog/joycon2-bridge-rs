@@ -116,7 +116,7 @@ RC5 以前、ZIP 版、または再試行時は GUI で `Virtual gamepad, keyboa
 | Optical mouse | 左はゲームパッド、右は机の上で滑らせる光学マウス。感度とクリックの割り当てを編集可能。接地による自動判定は行いません。 |
 | Keys & mouse | キーやクリックを上書きし、スティック・光学・ジャイロの感度を調整できます。 |
 
-**Both controllers** と **Joy-Con pair** を選び、Steam の設定でコントローラを開いて左右の Joy-Con を結合します。Bridge は Steam 側の設定を変更しません。**Output → Paired gyro** の **Prefer right**（既定）または **Prefer left** で優先する側を選び、**Apply changes** を押します。選択した側の角速度と加速度を両方の仮想機器に送ります。片側の入力が失効すると残った側を使い、復帰すると元の設定に戻ります。個別に使う場合は **Independent** を選びます。ボタンとスティックの担当は変わりません。
+**Both controllers** と **Joy-Con pair** を選び、Steam の設定でコントローラを開いて左右の Joy-Con を結合します。Bridge は Steam 側の設定を変更しません。**Output → Paired gyro** で **Right only**（既定）または **Left only** を選び、**Apply changes** を押します。以前の優先側の設定をそのまま使います。非選択側の角速度はゼロです。選択側が切断されても他方からの代替出力はありません。**Independent** と片手モードでは各側が自分の角速度を使います。加速度、ボタン、スティックは左右別です。
 
 **Keys & mouse** で名前を入力し、**Save preset** で保存します。同名は **Update preset** で更新します。**Load preset** で読み込み、**Apply changes** を押してください。プリセットの読み込みで接続先や校正の許可は変化しません。右側のクリック割り当ては光学マウスと共用です。
 

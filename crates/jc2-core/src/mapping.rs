@@ -310,7 +310,12 @@ impl MappingEngine {
 
     pub fn expire(&mut self, now_micros: u64, timeout_micros: u64) -> Vec<OutputEvent> {
         self.sources.retain(|id, s| {
-            let fresh = now_micros.saturating_sub(s.input.received_micros) <= timeout_micros;
+            let age = now_micros.saturating_sub(s.input.received_micros);
+            // A missing report must not drive a continuous turn until the button timeout.
+            if age >= 50_000 {
+                s.imu.0 = [0; 3];
+            }
+            let fresh = age <= timeout_micros;
             if !fresh {
                 self.watermarks
                     .entry(id.clone())
@@ -383,21 +388,18 @@ impl MappingEngine {
         }
         use crate::GyroSource;
         let [left, right] = motion;
-        // Keep physical controls independent. Only the motion pair may be
-        // mirrored, and only in paired operation. A zero rate is valid rest.
-        let shared = if self.mode == OperatingMode::BothControllers
+        (pad.left_gyro, pad.left_accel) = left.unwrap_or_default();
+        (pad.gyro, pad.accel) = right.unwrap_or_default();
+        // Suppress only angular velocity. Never mirror or fail over to the other hand.
+        if self.mode == OperatingMode::BothControllers
             && self.settings.profile == OutputProfile::JoyConPair
         {
             match self.settings.gyro_source {
-                GyroSource::Left => left.or(right),
-                GyroSource::Right => right.or(left),
-                GyroSource::Independent => None,
+                GyroSource::Left => pad.gyro = [0; 3],
+                GyroSource::Right => pad.left_gyro = [0; 3],
+                GyroSource::Independent => {}
             }
-        } else {
-            None
-        };
-        (pad.left_gyro, pad.left_accel) = shared.or(left).unwrap_or_default();
-        (pad.gyro, pad.accel) = shared.or(right).unwrap_or_default();
+        }
         (keys, mouse, pad)
     }
 
@@ -794,6 +796,22 @@ mod routing {
         }
     }
     #[test]
+    fn gyro_loss_never_selects_the_other_hand_or_releases_fresh_buttons() {
+        let mut e = MappingEngine::new(MappingSettings::default(), OperatingMode::BothControllers);
+        e.apply_sample(held(Side::Right, 1), [12; 3], [3; 3]);
+        e.apply_sample(held(Side::Left, 49_000), [33; 3], [4; 3]);
+        assert_eq!(e.last_pad.left_gyro, [0; 3]);
+        assert_eq!(e.last_pad.gyro, [12; 3]);
+        e.expire(50_001, 500_000);
+        assert_eq!(e.last_pad.gyro, [0; 3]);
+        assert_eq!(e.last_pad.buttons.len(), 2);
+        e.release_controller(&"r".into());
+        assert_eq!(e.last_pad.left_gyro, [0; 3]);
+        e.apply_sample(held(Side::Right, 60_000), [23; 3], [3; 3]);
+        assert_eq!(e.last_pad.gyro, [23; 3]);
+        assert_eq!(e.last_pad.left_accel, [4; 3]);
+    }
+    #[test]
     fn default_pad_merges_both_sides_and_retires_only_the_missing_source() {
         let mut e = MappingEngine::new(MappingSettings::default(), OperatingMode::BothControllers);
         e.apply(held(Side::Left, 1));
@@ -905,16 +923,17 @@ mod paired {
             let p = &e.last_pad;
             assert_eq!((p.left, p.right, p.rails), ([123; 2], [345; 2], [32, 16]));
             let (l, r) = match priority {
-                GyroSource::Left => (1, 1),
-                GyroSource::Right => (2, 2),
+                GyroSource::Left => (1, 0),
+                GyroSource::Right => (0, 2),
                 GyroSource::Independent => (1, 2),
             };
             assert_eq!(
                 (p.left_gyro, p.gyro, p.left_accel, p.accel),
-                ([l; 3], [r; 3], [l * 10; 3], [r * 10; 3])
+                ([l; 3], [r; 3], [10; 3], [20; 3])
             );
             e.release_controller(&"l".into());
-            assert_eq!(e.last_pad.gyro, [2; 3]);
+            assert_eq!(e.last_pad.gyro, [r; 3]);
+            assert_eq!(e.last_pad.left_gyro, [0; 3]);
             assert_eq!(e.last_pad.left, [2048; 2]);
             assert_eq!(e.last_pad.rails, [0, 16]);
             e.expire(600_000, 500_000);

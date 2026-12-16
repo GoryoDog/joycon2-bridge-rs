@@ -559,14 +559,22 @@ impl Processor {
                         view.motion_samples += 1;
                         if !view.config_origin.starts_with("05 nominal") {
                             view.config_origin = "05 nominal ±2000 dps / ±8 g".into();
-                            view.calibration = "05 raw IMU · no saved bias applied".into();
+                            view.calibration = "05 · waiting for stationary reference".into();
                         }
                         view.gyro_rad_s =
                             Some(frame.gyro.map(|v| (v as f64 * 2000. / 32767.).to_radians()));
                         view.accel_m_s2 = Some(frame.accel.map(|v| v as f64 * 9.80665 / 4096.));
-                        let events =
-                            self.mapping
-                                .apply_sample(frame.controls, frame.gyro, frame.accel);
+                        let (gyro, calibrated) =
+                            trial.gyro05(id, frame.gyro, now - received_micros);
+                        let status = if calibrated {
+                            "05 · session gyro bias applied"
+                        } else {
+                            "05 · waiting for stationary reference"
+                        };
+                        if view.calibration != status {
+                            view.calibration = status.into();
+                        }
+                        let events = self.mapping.apply_sample(frame.controls, gyro, frame.accel);
                         self.output(events)?;
                     }
                 }
@@ -1118,7 +1126,10 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
     let mut processor = Processor::new(config, sink, options.mock)?;
     if options.trial {
         processor.trial = Some(if let Some(counts) = soak {
-            trial::Trial::create(&options.state_dir, &processor.snapshot, Some(counts))?
+            let mut trial =
+                trial::Trial::create(&options.state_dir, &processor.snapshot, Some(counts))?;
+            trial.set_gyro_source(processor.config.mapping.gyro_source, &processor.snapshot);
+            trial
         } else {
             trial::Trial::new(&options.state_dir, &processor.snapshot)?
         });

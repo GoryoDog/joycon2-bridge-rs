@@ -349,12 +349,17 @@
         "crates::jc2-core::src::mapping::paired::saved_pro_migrates_and_motion_priority_never_swaps_controls": {
           "file": "crates/jc2-core/src/mapping.rs",
           "signature_hash": "aa4bbb70423843edcce36c9ef161dc32f6411b884a5c4fb0f3f4b2430154bfb2",
-          "body_hash": "1c5ef68e2d4b89df3b6422fd2135dfddfc4a42d143d373eea1d81df0c25f95df"
+          "body_hash": "b55c8ff2e5dded1ae7e796ffc0d522a8b08e36bfe330ffeb3e8e472923d9693b"
         },
         "crates::jc2-core::src::mapping::routing::default_pad_merges_both_sides_and_retires_only_the_missing_source": {
           "file": "crates/jc2-core/src/mapping.rs",
           "signature_hash": "4678cfa32f318c439751ab09a7f7a303ebfe3b041be6638a27503606c2e61e91",
           "body_hash": "d125b7fd7b9520135505f332524f37d5cf77d87e99de262680f468fc41395a34"
+        },
+        "crates::jc2-core::src::mapping::routing::gyro_loss_never_selects_the_other_hand_or_releases_fresh_buttons": {
+          "file": "crates/jc2-core/src/mapping.rs",
+          "signature_hash": "e788445d1e181cdedbee36c2576542ca4a73bfd5ac174eb26a0ed18e6e72a645",
+          "body_hash": "d25dcc82e73ff52e16bdd02e3316f20b8cde02830a8a49623861813acdd055ba"
         },
         "crates::jc2-core::src::mapping::routing::legacy_mapping_retains_keyboard_mouse": {
           "file": "crates/jc2-core/src/mapping.rs",
@@ -414,7 +419,7 @@
         "crates::jc2-output::tests::viiper_protocol::soak_counts_completed_inputs_for_each_virtual_pad": {
           "file": "crates/jc2-output/tests/viiper_protocol.rs",
           "signature_hash": "12a907732202c1caa6e758edc9de944f37fc90f82964ccaefe4a4503bc6ea5ac",
-          "body_hash": "7332075e42ebe8ba8babfcae0990806c8cfca024c5eeb17433bd98b3abe71a46"
+          "body_hash": "06a8a150f5e18e91fbb74e137882ef38669037b7c30e315c058bb0652896322c"
         },
         "crates::jc2-output::tests::viiper_protocol::switch2_pro_stream_preserves_controls_imu_and_neutral_on_close": {
           "file": "crates/jc2-output/tests/viiper_protocol.rs",
@@ -594,7 +599,7 @@
         "crates::jc2-app::src::runtime::magnetic::tests::robust_blocks_handle_transient_disturbance_but_reject_widespread_errors": {
           "file": "crates/jc2-app/src/runtime/magnetic.rs",
           "signature_hash": "20a2fd6436859408f4a951e0b738e574ccbe84aa67dba731ee61f89973ca5dc7",
-          "body_hash": "8c1fb9d0bc899dac959d013f58b82a6eb43dc2e57a5e632b939902d796e79f70"
+          "body_hash": "b83b94aa94d73c71c74f8fbdea2793b49c414aa484f5e87c04edde4722e5a7e7"
         },
         "crates::jc2-app::src::runtime::study::motion_capture_separates_streams_and_rejects_missing_rest": {
           "file": "crates/jc2-app/src/runtime/study.rs",
@@ -646,10 +651,25 @@
           "signature_hash": "9365e85b92afebbcead2208a7a251c787b44065c7768cd226e850357e44a5d54",
           "body_hash": "9536d79b582b449b520e023762bad19416c2d1636957201493b3eca9c42af9e0"
         },
+        "crates::jc2-app::src::runtime::trial::tests::incomplete_rotation_extends_once_without_polluting_rest": {
+          "file": "crates/jc2-app/src/runtime/trial.rs",
+          "signature_hash": "dcedb21d6efe29fe7d2209a3cf558015bd19e32010cd256083404f96cf1bd86f",
+          "body_hash": "79cfd8a2ef0a089cc7959fa1fabf00c29598e4951a46dab6e24826517bada850"
+        },
         "crates::jc2-app::src::runtime::trial::tests::late_sweep_counts_motion_until_seventy_seconds": {
           "file": "crates/jc2-app/src/runtime/trial.rs",
           "signature_hash": "a195eb805207666f2ea7312a0021181fbeeb277cd87bea3194e2d9855809adc0",
-          "body_hash": "a1c33e62b7a4d27e31d500f652ca730623f9917acc9c4826c6312d987e4b20c4"
+          "body_hash": "f88590099eac93efd3280af6d176d5abe91b2eaad128e560f619a1558e086804"
+        },
+        "crates::jc2-app::src::runtime::trial::tests::muted_verdict_requires_motion_and_active_hid": {
+          "file": "crates/jc2-app/src/runtime/trial.rs",
+          "signature_hash": "9a9744e9ccdf75909d26717b920ac5f63ee073e370371ebc1614b18ba02edb30",
+          "body_hash": "8d6da95f51eed4913016576216a6cc49d6f3bf40f4c9f8318a8fd04dccc5bab9"
+        },
+        "crates::jc2-app::src::runtime::trial::tests::reconnect_keeps_sweep_but_clears_gyro_reference": {
+          "file": "crates/jc2-app/src/runtime/trial.rs",
+          "signature_hash": "e8dc4f902e3854f1b2e194936c39750b0a7cdc474eb5bf1be2998d0739d4ef7d",
+          "body_hash": "9f8febae61ce5bb30ec42938bef8ae002890e1f5a6554061af141b309b5a02dd"
         },
         "crates::jc2-app::src::runtime::trial::tests::soak_uses_a_stationary_tail_and_never_enables_reads": {
           "file": "crates/jc2-app/src/runtime/trial.rs",
@@ -842,6 +862,11 @@
           "file": "crates/jc2-transport/src/native.rs",
           "signature_hash": "280e4ad78289defc126de13de7176a190466724042227e1c4dd9db8426adc18e",
           "body_hash": "e7fca9d69a1589ea3bea525d5317b2d06f1bc5bdc96769b41a15578dca85356e"
+        },
+        "crates::jc2-transport::src::native::tests::common_recovery_bounds_only_established_05_gaps": {
+          "file": "crates/jc2-transport/src/native.rs",
+          "signature_hash": "5c6d26de466c2200fcec5566c359ae2b785bcb32f555b58e9985886a5125036d",
+          "body_hash": "eecd355dc4d9f9a8dae8ec118d28e4281c069191aa8caf4f1d0cfef1d8a524bb"
         },
         "crates::jc2-transport::src::native::tests::continuous_scan_waits_past_cli_limit_and_stops_on_request": {
           "file": "crates/jc2-transport/src/native.rs",

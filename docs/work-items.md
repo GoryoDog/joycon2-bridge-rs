@@ -251,3 +251,7 @@ Integrate PR #4 with the RC17 soak. Check a single pairing commit and first inpu
 ## RC19
 
 Integrator owns output pacing, telemetry, transport recovery, magnetic diagnostics and release. RC18 owner confirmed button wake and bilateral vibration. Preserve those paths. RC19 local workspace tests and two-pad loopback are MOCK_VERIFIED. Windows host polling, initial link reliability and physical calibration remain NOT_RUN for this revision.
+
+## RC20
+
+Integrator owns paired angular velocity, 05 rest correction, HID evidence, link recovery, sweep continuity, guidance and release. Synthetic loss, independent controls and dual-loopback checks are local mock evidence. No user captures are distributed. Physical Steam gyro routing, calibration and recovery require RC20 hardware confirmation.

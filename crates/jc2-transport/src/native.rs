@@ -852,6 +852,16 @@ fn is_packed_input(handle: u16, input_handle: u16, len: usize, collecting: bool)
 
 // Do not tear down a live link on the first notification gap. Release of
 // held input is independently enforced by the engine's shorter stale timer.
+// Only shorten a gap after the first 05 notification. Initial discovery,
+// manual calibration and the packed path keep their original budgets.
+fn stream_budget(common_only: bool, configured_ms: u64) -> [Duration; 3] {
+    if common_only {
+        [configured_ms.min(1000), 300, 900]
+    } else {
+        [configured_ms, 1000, 6000]
+    }
+    .map(Duration::from_millis)
+}
 #[derive(Default)]
 struct InputWatch {
     rearmed: bool,
@@ -1344,6 +1354,7 @@ async fn initialize_and_stream(
         .props
         .any(&[CharacteristicProp::WriteWithoutResponse]);
     let mut watch = InputWatch::default();
+    let [gap, ack, grace] = stream_budget(common_only, options.input_timeout_ms);
     let mut reported_bad_length = false;
     let mut streaming = false;
     let mut deadline =
@@ -1375,18 +1386,17 @@ async fn initialize_and_stream(
                 if watch.may_rearm(streaming, collecting) {
                     let _ = events.try_send(TransportEvent::Diagnostic {
                         adapter_id: binding.adapter_id.clone(),
-                        message: format!("{:?}: no control input for {} ms, restarting notifications on this link", binding.side, options.input_timeout_ms),
+                        message: format!("{:?}: no control input for {} ms, restarting notifications on this link", binding.side, gap.as_millis()),
                     });
                     if let Some(p)=&options.trial{p.rearm_attempts.fetch_add(1,Relaxed);}
-                    // Do not disable notifications on a marginal link. A lost ATT
-                    // response is not a disconnect. Leave the listener and HCI
-                    // runner alive through the 8 s supervision timeout.
-                    let rearm=tokio::time::timeout(Duration::from_secs(1),enable_notifications(client,input)).await;
+                    // Reassert the active CCCD once. A missing ACK alone never
+                    // retires the connection. Accept a recovered input during grace.
+                    let rearm=tokio::time::timeout(ack,enable_notifications(client,input)).await;
                     if !matches!(rearm,Ok(Ok(()))) {
                         if let Some(p)=&options.trial{p.rearm_errors.fetch_add(1,Relaxed);}
                         let _=events.try_send(TransportEvent::Diagnostic{adapter_id:binding.adapter_id.clone(),message:format!("{:?}: notification refresh not acknowledged, waiting for input or link loss",binding.side)});
                     }
-                    deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+                    deadline = tokio::time::Instant::now() + grace;
                     continue;
                 }
                 return Err(TransportError::Timeout(if common_only {"05-only input"}else if collecting {
@@ -1441,8 +1451,7 @@ async fn initialize_and_stream(
                     streaming = true;
                     first_input.notify_one();
                 }
-                deadline =
-                    tokio::time::Instant::now() + Duration::from_millis(options.input_timeout_ms);
+                deadline = tokio::time::Instant::now() + gap;
                 events
                     .try_send(TransportEvent::Common {
                         controller_id: binding.controller_id.clone(),
@@ -1749,6 +1758,22 @@ mod tests {
         assert_eq!(recovery_delay(&options, Purpose::Recover).as_millis(), 250);
         protocol::stage(log, "att_ready", serde_json::json!({}));
         assert_eq!(recovery_delay(&options, Purpose::Start).as_millis(), 250);
+    }
+    #[test]
+    fn common_recovery_bounds_only_established_05_gaps() {
+        let [gap, ack, grace] = stream_budget(true, 3000);
+        assert_eq!(gap + ack + grace, Duration::from_millis(2200));
+        assert_eq!(
+            stream_budget(false, 3000),
+            [3, 1, 6].map(Duration::from_secs)
+        );
+        assert_eq!(stream_budget(true, 500)[0], Duration::from_millis(500));
+        let mut w = InputWatch::default();
+        assert!(!w.may_rearm(false, false));
+        assert!(w.may_rearm(true, false));
+        assert!(!w.may_rearm(true, false));
+        assert!(w.received());
+        assert!(w.may_rearm(true, false));
     }
     #[test]
     fn a_stalled_stream_rearms_once_per_gap_and_only_on_the_affected_side() {

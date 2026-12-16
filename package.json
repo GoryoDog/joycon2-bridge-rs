@@ -1,7 +1,7 @@
 {
   "name": "joycon2-bridge-development-tools",
   "private": true,
-  "version": "0.1.0-rc.19",
+  "version": "0.1.0-rc.20",
   "description": "Development-only AEL tooling; not part of the native application runtime",
   "devDependencies": { "@0xff-ai/ael": "0.2.0" },
   "scripts": { "ael": "ael", "ael:check": "ael check --no-daemon --strict --depth" }
