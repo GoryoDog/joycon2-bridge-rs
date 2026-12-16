@@ -1,5 +1,19 @@
 # Validation record
 
+## Published v0.1.0-rc.20
+
+[RC20](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.20) was published from `25c6f68498dcf1e45da9f4e1635ad05ba88e0940`.
+[All four jobs passed](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49716293722). CI_VERIFIED workspace totals were
+[228 on Windows](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49716293722/job/153148718475) and
+[218 on Linux](https://github.com/GoryoDog/joycon2-bridge-rs/actions/runs/49716293722/job/153148718951). The [artifact audit](validation/rc20-artifact-audit.json)
+matched 200 source blobs, 69 ZIP members, the tag and four published digests.
+
+The dual_interrupt_clock_comparison test measured 400.0 Hz per client on both runners.
+The previous Tokio interval measured 65.5 Hz on Windows and 400.2 Hz on Linux.
+Each runner observed 804 IMU-enabled reports per virtual device, with all left gyro
+samples zero and all right samples nonzero using synthetic input. RC20 physical
+controllers, radio recovery, magnetic calibration and Steam behavior remain NOT_RUN.
+
 ## Published v0.1.0-rc.19
 
 [RC19](https://github.com/GoryoDog/joycon2-bridge-rs/releases/tag/v0.1.0-rc.19) was published from `b310d4cba5e48933832551e87410ebb290a50b0d`.
