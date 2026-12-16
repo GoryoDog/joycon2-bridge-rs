@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release": "v0.1.0-rc.18",
+  "release": "v0.1.0-rc.19",
   "target": "x86_64-pc-windows-msvc",
   "rust_toolchain": "1.100.1",
   "viiper": {

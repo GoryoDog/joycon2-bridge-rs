@@ -1,5 +1,6 @@
 //! Two independent first-generation Switch Joy-Con HID interfaces.
 //! See docs/research/pad.md for wire references and axis conventions.
+mod clock;
 mod usbip;
 use jc2_core::{Button, GamepadState, Side};
 use std::collections::VecDeque;

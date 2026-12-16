@@ -1,8 +1,10 @@
 //! Minimal USB/IP 1.1.1 import endpoints, each dedicated to one owned device.
 //! No device list, remote listeners, physical forwarding, or persistent writes.
+use super::clock::{self, Clock};
 use super::{Hid, Sample, Samples};
 use crate::{OutputError, Result};
 use jc2_core::{GamepadState, Side};
+use std::sync::atomic::Ordering::Relaxed;
 use std::{
     collections::VecDeque,
     io,
@@ -26,7 +28,7 @@ pub(crate) struct Pair {
     worker: Option<thread::JoinHandle<()>>,
 }
 
-type Counts = Arc<[std::sync::atomic::AtomicU64; 2]>;
+type Counts = Arc<[crate::HidMeter; 2]>;
 fn period(trial: bool, soak: bool) -> Duration {
     Duration::from_micros(if soak {
         2500
@@ -72,6 +74,10 @@ impl Pair {
         let [left, right] = samples.clone();
         let [l, r] = listeners;
         let [lm, rm] = motors;
+        let pulse = counts
+            .as_ref()
+            .map(|_| clock::start(period(true, true)))
+            .transpose()?;
         let (stop, rx) = oneshot::channel();
         let (ready, started) = std::sync::mpsc::sync_channel(1);
         let worker = thread::Builder::new()
@@ -98,8 +104,24 @@ impl Pair {
                         // Each host closes independently during reverse detach.
                         let pair = async {
                             tokio::join!(
-                                serve(l, Side::Left, bus, 3, left, (trial, counts.as_ref()), lm),
-                                serve(r, Side::Right, bus, 4, right, (trial, counts.as_ref()), rm)
+                                serve(
+                                    l,
+                                    Side::Left,
+                                    bus,
+                                    3,
+                                    left,
+                                    (trial, counts.as_ref(), pulse.clone()),
+                                    lm
+                                ),
+                                serve(
+                                    r,
+                                    Side::Right,
+                                    bus,
+                                    4,
+                                    right,
+                                    (trial, counts.as_ref(), pulse),
+                                    rm
+                                )
                             );
                         };
                         tokio::select! { _=rx=>{}, _=pair=>{} }
@@ -151,10 +173,10 @@ async fn serve(
     bus: u32,
     dev: u32,
     samples: Shared,
-    timing: (bool, Option<&Counts>),
+    timing: (bool, Option<&Counts>, Option<clock::Pulse>),
     motor: Arc<jc2_core::feedback::Motor>,
 ) {
-    let (trial, counts) = timing;
+    let (trial, counts, pulse) = timing;
     while let Ok((mut s, peer)) = listener.accept().await {
         if !peer.ip().is_loopback() {
             continue;
@@ -166,7 +188,7 @@ async fn serve(
             tokio::time::timeout(Duration::from_secs(3), import(&mut s, &h, bus, dev)).await,
             Ok(Ok(()))
         ) {
-            let _ = exchange(s, &mut h, &samples, (bus << 16) | dev, trial, counts).await;
+            let _ = exchange(s, &mut h, &samples, (bus << 16) | dev, trial, counts, pulse).await;
             break;
         }
     }
@@ -339,13 +361,15 @@ async fn exchange(
     devid: u32,
     trial: bool,
     counts: Option<&Counts>,
+    pulse: Option<clock::Pulse>,
 ) -> io::Result<()> {
     let (mut r, mut w) = s.into_split();
     let start = Instant::now();
     let timer = || (start.elapsed().as_millis() / 5) as u8;
     let mut queue: VecDeque<(u32, usize)> = VecDeque::new();
-    let mut clock = tokio::time::interval(period(trial, counts.is_some()));
-    clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let meter = counts.map(|v| &v[usize::from(devid & 0xffff == 4)]);
+    let mut clock = Clock::new(pulse, period(trial, meter.is_some()));
+    let mut last = None;
     loop {
         let mut header = [0; 48];
         {
@@ -355,13 +379,26 @@ async fn exchange(
             loop {
                 tokio::select! {
                     result=&mut read=>{result?;break}
-                    _=clock.tick(), if !queue.is_empty()=>{
+                    step=clock.tick(), if meter.is_some() || !queue.is_empty()=>{
+                        let missed=step?;
+                        if let Some(m)=meter {
+                            m.missed.fetch_add(missed,Relaxed);
+                            m.ticks.fetch_add(1,Relaxed);
+                            if queue.is_empty(){
+                                m.idle.fetch_add(1,Relaxed);
+                                continue;
+                            }
+                        }
                         let (seq,len)=queue.pop_front().unwrap();
                         let input=h.replies.is_empty();let data=h.replies.pop_front().unwrap_or_else(||h.input(samples.lock().unwrap().next(),timer()));
                         let n=len.min(data.len());
                         reply(&mut w,3,seq,0,n,&data[..n]).await?;
-                        if input && n==data.len() && let Some(counts)=counts{
-                           counts[usize::from(devid&0xffff==4)].fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+                        if input && n==data.len() && let Some(m)=meter{
+                           m.completed.fetch_add(1,Relaxed);
+                           let now=Instant::now();
+                           if let Some(prev)=last.replace(now){
+                               m.max_gap_us.fetch_max(now.duration_since(prev).as_micros() as u64,Relaxed);
+                           }
                         }
                     }
                 }
@@ -397,6 +434,9 @@ async fn exchange(
         if ep == 1 && dir == 1 {
             if queue.len() >= 64 {
                 return Err(io::ErrorKind::InvalidData.into());
+            }
+            if let Some(m) = meter {
+                m.submitted.fetch_add(1, Relaxed);
             }
             queue.push_back((seq, len));
             continue;

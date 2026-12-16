@@ -542,10 +542,7 @@ fn joycon_pair_imports_distinct_devices_and_routes_input_and_neutral() {
 #[test]
 fn soak_counts_completed_inputs_for_each_virtual_pad() {
     let server = Server::start();
-    let counts = Arc::new([
-        std::sync::atomic::AtomicU64::new(0),
-        std::sync::atomic::AtomicU64::new(0),
-    ]);
+    let counts: Arc<[jc2_output::HidMeter; 2]> = Arc::new(Default::default());
     check_pair(ViiperConfig {
         api_addr: server.addr,
         trial: true,
@@ -554,11 +551,55 @@ fn soak_counts_completed_inputs_for_each_virtual_pad() {
     });
     server.finish();
     for n in counts.iter() {
-        assert_eq!(n.load(std::sync::atomic::Ordering::Relaxed), 4);
+        assert_eq!(n.completed.load(Ordering::Relaxed), 4);
+        assert!(n.submitted.load(Ordering::Relaxed) >= 7);
     }
 }
 
 fn check_pair(config: ViiperConfig) {
+    run_pair(config, 0);
+}
+
+#[test]
+#[ignore = "real-time comparison run separately in CI"]
+fn dual_interrupt_clock_comparison() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let mut old = tokio::time::interval(Duration::from_micros(2500));
+        old.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let t = std::time::Instant::now();
+        let mut n = 0;
+        while t.elapsed() < Duration::from_secs(2) {
+            old.tick().await;
+            n += 1;
+        }
+        println!(
+            "RC18 Tokio tick baseline {:.1} Hz",
+            n as f64 / t.elapsed().as_secs_f64()
+        );
+    });
+    let server = Server::start();
+    let counts: Arc<[jc2_output::HidMeter; 2]> = Arc::new(Default::default());
+    run_pair(
+        ViiperConfig {
+            api_addr: server.addr,
+            trial: true,
+            soak_reports: Some(counts.clone()),
+            ..Default::default()
+        },
+        800,
+    );
+    server.finish();
+    for m in counts.iter() {
+        assert_eq!(m.completed.load(Ordering::Relaxed), 804);
+        println!("HID telemetry {m:?}");
+    }
+}
+
+fn run_pair(config: ViiperConfig, cycles: usize) {
     let soak = config.soak_reports.is_some();
     let motors = config.motors.clone();
     let ports = Ports::default();
@@ -624,6 +665,24 @@ fn check_pair(config: ViiperConfig) {
                 pad.submit(1, Some(0x30), &[]);
             }
         }
+    }
+    if cycles > 0 {
+        std::thread::scope(|scope| {
+            for (i, pad) in pads.iter_mut().enumerate() {
+                scope.spawn(move || {
+                    let start = std::time::Instant::now();
+                    for _ in 0..cycles {
+                        pad.submit(1, Some(0x30), &[]);
+                    }
+                    let hz = cycles as f64 / start.elapsed().as_secs_f64();
+                    println!("RC19 loopback pad {i}: {hz:.1} Hz");
+                    assert!(
+                        (200.0..=425.0).contains(&hz),
+                        "gross interrupt pacing regression {hz}"
+                    );
+                });
+            }
+        });
     }
     sink.neutralize().unwrap();
     for pad in &mut pads {

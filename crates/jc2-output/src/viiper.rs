@@ -32,7 +32,7 @@ pub struct ViiperConfig {
     #[serde(skip)]
     pub motors: jc2_core::feedback::Motors,
     #[serde(skip)]
-    pub soak_reports: Option<Arc<[std::sync::atomic::AtomicU64; 2]>>,
+    pub soak_reports: Option<Arc<[crate::HidMeter; 2]>>,
 }
 
 impl Default for ViiperConfig {

@@ -16,7 +16,7 @@ fn phase(sec: u64) -> &'static str {
     }
 }
 
-type Counts = Arc<[std::sync::atomic::AtomicU64; 2]>;
+type Counts = Arc<[jc2_output::HidMeter; 2]>;
 fn schedule(sec: u64, soak: bool) -> &'static str {
     if !soak {
         return phase(sec);
@@ -34,6 +34,9 @@ struct Radio {
     motor: Arc<jc2_core::feedback::Motor>,
     probe: Arc<Probe>,
     hid: u64,
+    hid_windows: u64,
+    hid_hz: f64,
+    hid_stats: [u64; 4],
     counter05: Option<u32>,
     changes05: u64,
     distinct_windows: u64,
@@ -65,10 +68,14 @@ struct Radio {
     prev: Option<[i16; 3]>,
     sweep: Option<magnetic::Sweep>,
     fit: Option<jc2_core::MagneticCalibration>,
+    robust: Option<magnetic::RobustCandidate>,
     window: jc2_codec::RestWindow,
     bias: [Option<[f64; 3]>; 2],
     last_len: Option<usize>,
     online: bool,
+}
+fn hid_stats(m: &jc2_output::HidMeter) -> [u64; 4] {
+    [&m.submitted, &m.ticks, &m.missed, &m.idle].map(|n| n.load(Relaxed))
 }
 impl Radio {
     fn counter(&mut self, n: u8) {
@@ -100,10 +107,9 @@ impl Radio {
                 && self.fit.is_none()
                 && let Some(v) = magnetic::xyz(bytes)
             {
-                self.fit = self
-                    .sweep
+                self.sweep
                     .get_or_insert_with(|| magnetic::Sweep::start(us))
-                    .push(us, v);
+                    .collect(us, v);
             }
             if (2..10).contains(&sec) || (73..90).contains(&sec) {
                 let i = usize::from(sec >= 73);
@@ -194,7 +200,7 @@ impl Radio {
         };
         if let Some(log) = &self.probe.soak {
             let rows = log.lock().unwrap();
-            return json!({"source":"05","rumble_columns":["requests","active","sent","errors","unsupported"],"rumble_total":self.motor.counts(),"magnetic_samples":self.sweep.as_ref().map_or(0,magnetic::Sweep::count),"magnetic_span_counts":self.sweep.as_ref().map(magnetic::Sweep::spans),"initial_wake":crate::protocol::wake_summary(&rows),"stages":*rows,"gyro_estimate_sec":self.bias_sec,"gyro_before_after_rad_s":self.bias,"residual_deg_s":residual,"magnetic_candidate":self.fit,"usbip_input_reports":self.hid,"near_400hz_at_2_5ms_windows":self.at_target,"advancing_windows":self.distinct_windows,"windows":self.windows,"repeats05":self.duplicates,"armed":self.probe.armed.load(Relaxed),"restored":self.probe.restored.load(Relaxed),"restore_pending":self.probe.active.load(Relaxed)});
+            return json!({"source":"05","rumble_columns":["requests","active","sent","errors","unsupported"],"rumble_total":self.motor.counts(),"magnetic_robust_candidate":self.robust,"magnetic_samples":self.sweep.as_ref().map_or(0,magnetic::Sweep::count),"magnetic_span_counts":self.sweep.as_ref().map(magnetic::Sweep::spans),"initial_wake":crate::protocol::wake_summary(&rows),"stages":*rows,"gyro_estimate_sec":self.bias_sec,"gyro_before_after_rad_s":self.bias,"residual_deg_s":residual,"magnetic_candidate":self.fit,"usbip_input_reports":self.hid,"usbip_380_420_windows":self.hid_windows,"near_400hz_at_2_5ms_windows":self.at_target,"advancing_windows":self.distinct_windows,"windows":self.windows,"repeats05":self.duplicates,"armed":self.probe.armed.load(Relaxed),"restored":self.probe.restored.load(Relaxed),"restore_pending":self.probe.active.load(Relaxed)});
         }
         json!({"gyro_estimate_sec":self.bias_sec,"startup_notify05":self.startup_notify05,"live_notify05":self.live_notify05,"other_notify05":self.other_notify05,"near_200hz_at_5ms_windows":self.at_target,"windows":self.windows,"counter_missing":self.missing,"duplicates":self.duplicates,"losses_off_on":self.losses,"gyro_before_after_rad_s":self.bias,"residual_deg_s":residual,"magnetic_candidate":self.fit,
         "armed":self.probe.armed.load(Relaxed),"restored":self.probe.restored.load(Relaxed),"restore_pending":self.probe.active.load(Relaxed),"counts":self.probe.counts()})
@@ -344,7 +350,9 @@ impl Trial {
                     r.last_read = None;
                     r.probe.latest.lock().unwrap().take();
                     r.window = Default::default();
-                    r.sweep = None;
+                    if self.soak.is_none() || self.sec < 70 {
+                        r.sweep = None;
+                    }
                     r.prev = None;
                 }
                 write_event(
@@ -411,7 +419,10 @@ impl Trial {
             for (id, r) in &mut self.radios {
                 let v = &s.controllers[id];
                 if let Some(counts) = &self.soak {
-                    r.hid = counts[usize::from(v.side == Side::Right)].load(Relaxed);
+                    let m = &counts[usize::from(v.side == Side::Right)];
+                    r.hid = m.completed.load(Relaxed);
+                    r.hid_stats = hid_stats(m);
+                    m.max_gap_us.store(0, Relaxed);
                     r.changes05 = 0;
                     write_event(
                         &mut self.writer,
@@ -454,8 +465,27 @@ impl Trial {
                 let rx = r.probe.received.load(Relaxed);
                 r.windows += 1;
                 if let Some(counts) = &self.soak {
-                    let total = counts[usize::from(v.side == Side::Right)].load(Relaxed);
+                    let m = &counts[usize::from(v.side == Side::Right)];
+                    if self.sec < 70
+                        && sec >= 70
+                        && let Some(sweep) = &r.sweep
+                    {
+                        r.fit = sweep.strict();
+                        if r.fit.is_none() {
+                            r.robust = sweep.robust();
+                        }
+                    }
+                    let total = m.completed.load(Relaxed);
+                    let stats = hid_stats(m);
+                    let [requests, ticks, missed, idle] =
+                        std::array::from_fn(|i| stats[i] - r.hid_stats[i]);
+                    r.hid_stats = stats;
                     let scale = 1e6 / (now - self.last) as f64;
+                    let output_hz = (total - r.hid) as f64 * scale;
+                    r.hid_hz = output_hz;
+                    if (380.0..=420.0).contains(&output_hz) {
+                        r.hid_windows += 1;
+                    }
                     let advancing = r.changes05 as f64 * scale;
                     if r.online && v.state == "streaming" {
                         v.report_rate_hz = Some(hz);
@@ -468,7 +498,7 @@ impl Trial {
                     }
                     write_event(
                         &mut self.writer,
-                        &json!({"source":"05","rumble_total":r.motor.counts(),"sec":sec,"phase":schedule(self.sec,true),"side":v.side,"at_us":now,"rx05":rx-r.last_rx,"hz":hz,"changes_hz":advancing,"repeats_total":r.duplicates,"usbip_input_hz":(total-r.hid) as f64*scale,"interval_us":v.connection_interval_us,"max_gap_us":r.max_gap,"max_queue_us":r.max_queue_us,"global_output_events":self.output_count,"global_max_send_us":self.max_send_us,"button_changes":r.button_changes,"stick_changes":r.stick_changes,"valid_mag":r.valid,"mag_changes":r.changed,"disconnects":v.disconnects,"online":r.online,"rssi_dbm":*r.probe.rssi.lock().unwrap(),"refreshes":r.probe.rearm_attempts.load(Relaxed)}),
+                        &json!({"source":"05","rumble_total":r.motor.counts(),"sec":sec,"phase":schedule(self.sec,true),"side":v.side,"at_us":now,"rx05":rx-r.last_rx,"hz":hz,"changes_hz":advancing,"repeats_total":r.duplicates,"usbip_input_hz":output_hz,"usbip_submit_hz":requests as f64*scale,"usbip_tick_hz":ticks as f64*scale,"usbip_missed_slots":missed,"usbip_empty_slots":idle,"usbip_max_gap_us":m.max_gap_us.swap(0,Relaxed),"interval_us":v.connection_interval_us,"max_gap_us":r.max_gap,"max_queue_us":r.max_queue_us,"global_output_events":self.output_count,"global_max_send_us":self.max_send_us,"button_changes":r.button_changes,"stick_changes":r.stick_changes,"valid_mag":r.valid,"mag_changes":r.changed,"disconnects":v.disconnects,"online":r.online,"rssi_dbm":*r.probe.rssi.lock().unwrap(),"refreshes":r.probe.rearm_attempts.load(Relaxed)}),
                     )?;
                     r.hid = total;
                     r.changes05 = 0;
@@ -522,6 +552,14 @@ impl Trial {
             sec / 60,
             sec % 60
         );
+        if self.soak.is_some() && sec > 0 {
+            let mut hz = [0.; 2];
+            for (id, r) in &self.radios {
+                hz[usize::from(s.controllers[id].side == Side::Right)] = r.hid_hz;
+            }
+            s.phase
+                .push_str(&format!(" · USB/IP L {:.0} R {:.0} Hz", hz[0], hz[1]));
+        }
         Ok(sec >= 3600)
     }
     pub fn finish(&mut self, s: &EngineSnapshot, failed: bool) -> Result<(), String> {

@@ -1,6 +1,6 @@
 # Release contents and verification
 
-The current candidate is **v0.1.0-rc.18**, a Windows x64 prerelease. Hardware
+The current candidate is **v0.1.0-rc.19**, a Windows x64 prerelease. Hardware
 acceptance is **NOT_RUN**. Automated
 tests and a successful native Windows build do not establish radio timing,
 controller interoperability, successful driver loading, or coexistence with a

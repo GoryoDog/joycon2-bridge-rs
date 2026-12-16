@@ -1062,12 +1062,8 @@ pub fn run_engine(options: EngineOptions) -> Result<EngineSnapshot, String> {
     {
         return Err("Select Joy-Con pair output for the 05 soak".into());
     }
-    let soak = options.soak05.then(|| {
-        Arc::new([
-            std::sync::atomic::AtomicU64::new(0),
-            std::sync::atomic::AtomicU64::new(0),
-        ])
-    });
+    let soak: Option<Arc<[jc2_output::HidMeter; 2]>> =
+        options.soak05.then(|| Arc::new(Default::default()));
     if options.trial
         && (options.mock
             || options.run_for_ms.is_some()
@@ -2207,12 +2203,27 @@ mod tests {
             let now = start + i * 2500;
             p.event(make(Side::Left, now, true), now).unwrap();
         }
-        counts[0].store(275, std::sync::atomic::Ordering::Relaxed);
+        counts[0]
+            .submitted
+            .store(280, std::sync::atomic::Ordering::Relaxed);
+        counts[0]
+            .ticks
+            .store(396, std::sync::atomic::Ordering::Relaxed);
+        counts[0]
+            .idle
+            .store(116, std::sync::atomic::Ordering::Relaxed);
+        counts[0]
+            .missed
+            .store(4, std::sync::atomic::Ordering::Relaxed);
+        counts[0]
+            .completed
+            .store(275, std::sync::atomic::Ordering::Relaxed);
         p.trial
             .as_mut()
             .unwrap()
             .tick(&mut p.snapshot, start + 1_000_000)
             .unwrap();
+        assert!(p.snapshot.phase.contains("USB/IP L 275 R 0 Hz"));
         assert_eq!(p.snapshot.controllers[&left].report_rate_hz, Some(400.));
         let now = start + 1_000_001;
         p.event(
@@ -2241,7 +2252,13 @@ mod tests {
         let data = std::fs::read_to_string(path).unwrap();
         assert!(data.lines().any(|line| {
             let v: serde_json::Value = serde_json::from_str(line).unwrap();
-            v["hz"] == 400. && v["usbip_input_hz"] == 275. && v["changes_hz"] == 400.
+            v["hz"] == 400.
+                && v["usbip_input_hz"] == 275.
+                && v["usbip_submit_hz"] == 280.
+                && v["usbip_tick_hz"] == 396.
+                && v["usbip_empty_slots"] == 116
+                && v["usbip_missed_slots"] == 4
+                && v["changes_hz"] == 400.
         }));
     }
     #[test]

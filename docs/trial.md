@@ -128,9 +128,9 @@ completed は手順と復帰確認の結果です。両通知の成立は outcom
 [所有者の v30 試験](https://github.com/GoryoDog/UB500-Joycon2/blob/185366c62e32e878bd7e715166329e83202a74d6/30_Bumble_JoyCon2_Interval2_Soak.py) の 2.5 ms を狙います。通常入力単独を 4 秒測ってから 0x05 単独と購読順の比較へ進みます。接続・復元を除き約 16〜36 秒です。左右別に radios[].rate_control.native と common を確認します。先頭 1 秒を除く 3 秒間、観測したリンク間隔が 2500 µs で、通知数とカウンター変化数がどちらも毎秒 340〜460 件なら near_400 が true です。mean_hz は通知の平均です。欠測時は判定を保留してください。単独の成功から並列受信、長時間の安定性、Steam への出力速度は判断できません。通常運転の設定は変わりません。
 
 <a id="soak05"></a>
-## RC18 で 0x05 だけを使う統合試験
+## RC19 で 0x05 だけを使う統合試験
 
-**Start 400 Hz · 05** は Steam 向け出力を伴う 60 分試験です。CLI は `engine --soak05`。短時間の **Test 400 Hz + 05** は出力を止めた購読比較用です。両方を実行する必要はありません。[実施手順](../release/notes-v0.1.0-rc.18.md)に沿って 1 回だけ開始します。
+**Start 400 Hz · 05** は Steam 向け出力を伴う 60 分試験です。CLI は `engine --soak05`。短時間の **Test 400 Hz + 05** は出力を止めた購読比較用です。両方を実行する必要はありません。[実施手順](../release/notes-v0.1.0-rc.19.md)に沿って 1 回だけ開始します。
 
 **地磁気を後から再計算する場合は、停止中に Diagnostics → Record controller input locally をオンにしてから試験を開始してください。** 集計だけなら不要です。10〜70 秒は両方の表・裏・四つの側面を順に上へ向け、斜めの姿勢も通るようゆっくり回します。時間をはみ出しても記録を続けてください。2 分を過ぎて操作が終わったら Stop で終了し、同時刻の `data\captures\capture-*.jsonl` と `data\soak05-*.jsonl` を保管します。生記録にはボタンや動きも含まれます。
 
@@ -145,5 +145,25 @@ completed は手順と復帰確認の結果です。両通知の成立は outcom
 - 仮想機器は試験時だけ USB full-speed の IN 間隔を 2 ms、ソフトウェアの応答周期を 2.5 ms に設定します。通常は 4 ms と 8 ms、200 Hz 試験は 4 ms と 5 ms です。120 秒時点と長時間の途中経過、終了時に集計します。completed は時間と終了処理の判定です。切断回数や到達レートは別に確認します。
 - 参照した[探索広告](https://github.com/ndeadly/switch2_controller_research/blob/a3306b473acff0d6844fb1e288883a3940df0baf/bluetooth_interface.md)と[共通レポート](https://github.com/ndeadly/switch2_controller_research/blob/a3306b473acff0d6844fb1e288883a3940df0baf/hid_reports.md)は公開解析資料です。共通特性の 60/63 バイトを先頭から扱い、ID は除去しません。公称 ±8 g、±2000 dps を前提にします。光学絶対位置は相対移動へ変換しません。
 
-- magnetic_samples と magnetic_span_counts は候補が成立するまでに採用した測定数と各軸の最大値と最小値の差です。70 秒で採取を終了します。
+- magnetic_samples と magnetic_span_counts は回転区間で収集した測定数と各軸の最大値と最小値の差です。70 秒で採取を終了します。
 - rumble_total は左右別の累積値です。順に解釈できた要求、うち非ゼロ、停止を含む BLE 書き込み成功、準備または書き込みエラー、未対応形式の非ゼロ語を数えます。書き込み成功だけでは振動の体感は判定できません。固定周波数の 2 帯域に制限し、20 ms 周期で最新の強度を反映します。更新が 180 ms 途絶えると停止します。[参考実装](https://github.com/joshbirnholz/switch2-pico/blob/b90bf7ac0f1d7db957a9f33240d4c899b3b91ed6/core/src/s2_link.c)
+
+### RC19 の出力診断
+
+USB/IP の表示は直前の集計窓で完了した左右別の通常入力応答です。短時間の出力確認は両側がそろってから 30 秒で Stop を押せます。手動停止では completed は false になります。
+
+| 指標 | 意味 |
+| --- | --- |
+| hz / changes_hz | 無線側の処理数と先頭カウンターの変化頻度 |
+| usbip_submit_hz | ホストが要求した割り込み IN の頻度。制御転送は含まない |
+| usbip_tick_hz | USB/IP 処理が実際に受け取った周期通知の頻度 |
+| usbip_empty_slots | 周期通知時に未処理の IN 要求がなかった回数 |
+| usbip_missed_slots | 時計や処理の遅れで飛ばした周期の数 |
+| usbip_input_hz / usbip_max_gap_us | 完全な通常入力の応答頻度と最大応答間隔 |
+| usbip_380_420_windows | 毎秒 380〜420 件を返した集計窓の数 |
+
+周期が約 400 Hz で空きが多い場合はホストの要求間隔を、周期自体が低く欠落が多い場合はタイマーや処理待ちを調べます。要求には初期化応答、短い転送、取り消しもあり得ます。完了数に含むのは通常入力の全長を返した場合だけです。複数の値は独立したカウンターで、窓の境界で計上秒がずれる場合があります。
+
+旧経路は非同期タイマーの進行を待ってから応答していました。新経路は [Windows の高精度タイマー](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw) を専用スレッドで再設定し、単調時計から求める共通の期限に合わせます。USB/IP の要求がなければ送信しません。CI の dual_interrupt_clock_comparison は旧周期のタイマー単体と、左右各 800 回読み取る新しいループバックを比較します。実際のホストドライバーと Steam はこの試験に含みません。
+
+地磁気候補の読み方は[校正手順](research/calibration.md)を参照してください。

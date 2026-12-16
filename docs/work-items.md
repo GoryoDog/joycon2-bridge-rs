@@ -247,3 +247,7 @@ Integrator owns PR #4 integration, wake registration, feedback, common trial cal
 ## RC18
 
 Integrate PR #4 with the RC17 soak. Check a single pairing commit and first input, bound per-side feedback and distinguish USB requests from BLE delivery. Accept late movement during the full minute of rotation. Local mock and layout checks passed. Hardware NOT_RUN.
+
+## RC19
+
+Integrator owns output pacing, telemetry, transport recovery, magnetic diagnostics and release. RC18 owner confirmed button wake and bilateral vibration. Preserve those paths. RC19 local workspace tests and two-pad loopback are MOCK_VERIFIED. Windows host polling, initial link reliability and physical calibration remain NOT_RUN for this revision.

@@ -11,6 +11,17 @@ use std::sync::{Arc, Mutex};
 
 pub use viiper::{ViiperConfig, ViiperSink};
 
+/// Interrupt activity per side, independent of radio and mapping throughput.
+#[derive(Debug, Default)]
+pub struct HidMeter {
+    pub completed: std::sync::atomic::AtomicU64,
+    pub submitted: std::sync::atomic::AtomicU64,
+    pub ticks: std::sync::atomic::AtomicU64,
+    pub missed: std::sync::atomic::AtomicU64,
+    pub idle: std::sync::atomic::AtomicU64,
+    pub max_gap_us: std::sync::atomic::AtomicU64,
+}
+
 pub type Result<T> = std::result::Result<T, OutputError>;
 
 #[derive(Debug, thiserror::Error)]

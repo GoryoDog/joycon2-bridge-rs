@@ -238,6 +238,7 @@ pub(crate) async fn run_adapter(
                     .await;
                     break;
                 }
+                let delay = recovery_delay(&options, purpose);
                 purpose = Purpose::Recover;
                 if state(&events, &binding, AdapterState::Reconnecting, None)
                     .await
@@ -248,7 +249,7 @@ pub(crate) async fn run_adapter(
                 tokio::select! {
                     biased;
                     _ = cancelled(&mut shutdown) => break,
-                    _ = tokio::time::sleep(Duration::from_millis(options.reconnect_delay_ms.min(250))) => {}
+                    _ = tokio::time::sleep(delay) => {}
                 }
             }
         }
@@ -274,6 +275,25 @@ pub(crate) async fn run_adapter(
     if !failed {
         let _ = state(&events, &binding, AdapterState::Stopped, None).await;
     }
+}
+
+// Only shorten the first pre-ATT recovery. Do not turn a recurring
+// connection failure into a rapid reset loop or change the SYNC policy.
+fn recovery_delay(options: &TransportOptions, purpose: Purpose) -> Duration {
+    let early = purpose == Purpose::Start
+        && options
+            .trial
+            .as_ref()
+            .and_then(|p| p.soak.as_ref())
+            .is_some_and(|log| {
+                let rows = log.lock().unwrap();
+                rows.iter().any(|r| r["wake_stage"] == "connected")
+                    && !rows.iter().any(|r| r["wake_stage"] == "att_ready")
+            });
+    Duration::from_millis(options.reconnect_delay_ms.min(if early { 50 } else { 250 }))
+}
+fn needs_initial_update(hz400: bool, interval: u64, latency: u16) -> bool {
+    !hz400 || interval != 2500 || latency != 0
 }
 
 fn requested_params(options: &TransportOptions) -> RequestedConnParams {
@@ -617,12 +637,26 @@ async fn run_session(
             }
         };
         let acquisition = async {
-            // Request the normal supported interval, then exchange MTU BEFORE
-            // discovery and controller startup, as required by the v12 baseline.
-            connection
-                .update_connection_params(&stack, &requested_params(options))
-                .await
-                .map_err(ble)?;
+            // v28 may already have shortened the link before MTU exchange.
+            // Do not start a redundant link update during synchronization.
+            let params = connection.params();
+            let update = needs_initial_update(
+                options.trial.as_ref().is_some_and(|p| p.hz400),
+                params.conn_interval.as_micros(),
+                params.peripheral_latency,
+            );
+            if let Some(log) = log {
+                protocol::record(
+                    log,
+                    serde_json::json!({"initial_interval_update":update,"at_us":host_micros()}),
+                );
+            }
+            if update {
+                connection
+                    .update_connection_params(&stack, &requested_params(options))
+                    .await
+                    .map_err(ble)?;
+            }
             let client = tokio::time::timeout(
                 Duration::from_millis(options.command_timeout_ms),
                 Client::new(&stack, &connection),
@@ -1695,6 +1729,27 @@ pub(crate) async fn run_scan(
 mod tests {
     use super::*;
 
+    #[test]
+    fn v28_skips_only_matching_links_and_limits_fast_recovery() {
+        assert!(!needs_initial_update(true, 2500, 0));
+        assert!(needs_initial_update(true, 7500, 0));
+        assert!(needs_initial_update(true, 2500, 1));
+        assert!(needs_initial_update(false, 2500, 0));
+        let options = TransportOptions {
+            trial: Some(std::sync::Arc::new(crate::trial::Probe {
+                hz400: true,
+                soak: Some(Default::default()),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let log = options.trial.as_ref().unwrap().soak.as_ref().unwrap();
+        protocol::stage(log, "connected", serde_json::json!({}));
+        assert_eq!(recovery_delay(&options, Purpose::Start).as_millis(), 50);
+        assert_eq!(recovery_delay(&options, Purpose::Recover).as_millis(), 250);
+        protocol::stage(log, "att_ready", serde_json::json!({}));
+        assert_eq!(recovery_delay(&options, Purpose::Start).as_millis(), 250);
+    }
     #[test]
     fn a_stalled_stream_rearms_once_per_gap_and_only_on_the_affected_side() {
         let mut left = InputWatch::default();

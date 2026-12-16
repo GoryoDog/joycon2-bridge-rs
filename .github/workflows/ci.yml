@@ -16,7 +16,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  RELEASE_TAG: v0.1.0-rc.18
+  RELEASE_TAG: v0.1.0-rc.19
 
 jobs:
   linux:
@@ -50,6 +50,7 @@ jobs:
       - name: Unit and integration tests
         run: |
           cargo test --workspace --all-targets --locked
+          cargo test --locked -p jc2-output --test viiper_protocol dual_interrupt_clock_comparison -- --ignored --exact --nocapture
           cargo test --manifest-path release/extractor/Cargo.toml --locked --target-dir dist/extractor-target
           node --test scripts/package-release.test.mjs scripts/prepare-driver-bundle.test.mjs
       - name: Deterministic command-line smoke
@@ -88,6 +89,7 @@ jobs:
         shell: bash
         run: |
           cargo test --workspace --all-targets --locked
+          cargo test --locked -p jc2-output --test viiper_protocol dual_interrupt_clock_comparison -- --ignored --exact --nocapture
           cargo test --manifest-path release/extractor/Cargo.toml --locked --target-dir dist/extractor-target
           node --test scripts/package-release.test.mjs scripts/prepare-driver-bundle.test.mjs
       - name: Build actual native GUI release executable
@@ -152,8 +154,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/windows-release/joycon2-bridge-v0.1.0-rc.18-windows-x64.zip
-            dist/windows-release/joycon2-bridge-v0.1.0-rc.18-windows-x64-setup.exe
+            dist/windows-release/joycon2-bridge-v0.1.0-rc.19-windows-x64.zip
+            dist/windows-release/joycon2-bridge-v0.1.0-rc.19-windows-x64-setup.exe
             dist/windows-release/SHA256SUMS
 
   sources:
@@ -183,7 +185,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/source-release/joycon2-bridge-v0.1.0-rc.18-corresponding-source.tar.gz
+            dist/source-release/joycon2-bridge-v0.1.0-rc.19-corresponding-source.tar.gz
             dist/source-release/SHA256SUMS
 
   release:
